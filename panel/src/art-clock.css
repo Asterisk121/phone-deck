@@ -1,0 +1,64 @@
+/*
+ * The analog clock face, and the day dial under the clock, drawn in each art style's own way. The round face is the same SVG in every style;
+ * here each style hides or shows different parts of it (ring, a square frame, a brush circle, hexagons, numerals), changes how the hands are drawn
+ * and, for some, how the whole face moves. (Fonts for the numerals come from the style's own tokens.)
+ */
+.analog .a-sq, .analog .a-sq2, .analog .a-enso, .analog .a-num { display: none; }
+.analog { overflow: visible; }
+
+/* ---------------- Ink Wash: a brush circle that is never closed, four dots, hands in thick and thin brush strokes ---------------- */
+:root[data-theme="ink"] .analog .a-ring { display: none; }
+:root[data-theme="ink"] .analog .a-enso { display: block; fill: none; stroke: var(--tile-fg); stroke-width: 5; stroke-linecap: round; opacity: .9; }
+:root[data-theme="ink"] .analog .a-tick:not(.major) { display: none; }
+:root[data-theme="ink"] .analog .a-tick.major { stroke-width: 4.2; stroke-linecap: round; opacity: .8; }
+:root[data-theme="ink"] .analog .a-hand.h { stroke-width: 5.5; }
+:root[data-theme="ink"] .analog .a-hand.m { stroke-width: 3; }
+:root[data-theme="ink"] .analog .a-hand.s { stroke-width: 1.4; }
+:root[data-theme="ink"] .analog .a-pin { r: 4.5; }
+:root[data-theme="ink"] .dial .d-track { stroke-width: 4; opacity: .7; }
+:root[data-theme="ink"] .dial .d-past { stroke-width: 7; }
+
+/* ---------------- Surreal: the face melts. It sags and stretches from its top edge, and only 12 and 6 are numbered ---------------- */
+
+
+
+
+
+
+
+
+
+/* ---------------- Manga: a square panel, four numbers, hard square-ended hands ---------------- */
+
+
+
+
+
+
+
+
+
+
+
+
+/* ---------------- Dot Matrix: everything is dots: a dotted ring, dotted hands, no ticks ---------------- */
+:root[data-theme="matrix"] .analog .a-ring { stroke: var(--tile-fg); stroke-width: 3.2; stroke-dasharray: .1 5.9; stroke-linecap: round; opacity: .8; }
+:root[data-theme="matrix"] .analog .a-tick { display: none; }
+:root[data-theme="matrix"] .analog .a-hand { stroke-dasharray: .1 6.5; stroke-linecap: round; }
+:root[data-theme="matrix"] .analog .a-hand.h { stroke-width: 5.5; }
+:root[data-theme="matrix"] .analog .a-hand.m { stroke-width: 4.5; }
+:root[data-theme="matrix"] .analog .a-hand.s { stroke-width: 3.2; }
+:root[data-theme="matrix"] .dial .d-track { stroke-dasharray: .1 8; stroke-width: 4; }
+:root[data-theme="matrix"] .dial .d-past { stroke-dasharray: .1 8; stroke-width: 4; opacity: .9; }
+
+/* ---------------- Glazed Tile: an eight-pointed star made of two squares, turned against each other ---------------- */
+:root[data-theme="glaze"] .analog .a-ring { display: none; }
+:root[data-theme="glaze"] .analog .a-sq, :root[data-theme="glaze"] .analog .a-sq2 { display: block; fill: none; stroke: var(--tile-fill); stroke-width: 2.4; transform-box: fill-box; transform-origin: 50% 50%; }
+:root[data-theme="glaze"] .analog .a-sq2 { transform: rotate(45deg); stroke-width: 1.6; opacity: .8; }
+:root[data-theme="glaze"] .analog .a-tick:not(.major) { display: none; }
+:root[data-theme="glaze"] .analog .a-tick.major { stroke-width: 3.4; stroke-linecap: butt; }
+:root[data-theme="glaze"] .analog .a-hand { stroke-linecap: butt; }
+:root[data-theme="glaze"] .analog .a-hand.h { stroke-width: 5; }
+:root[data-theme="glaze"] .analog .a-hand.m { stroke-width: 3.4; }
+
+@media (prefers-reduced-motion: reduce) { :root[data-theme] .analog, :root[data-theme] .analog * { animation: none !important; } }

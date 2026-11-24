@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-15T00:00:00Z",
+  "title": "Design System: PhoneBox Safe",
+  "extensions": {
+    "colorMeta": {
+      "live-orange": { "role": "primary", "displayName": "Live Orange", "canonical": "#ff7a1a", "tonalRamp": ["#3a1a05", "#6b2d08", "#a63d0a", "#c4470a", "#ff7a1a", "#ff9a4d", "#ffb27a", "#ffd9bd"] },
+      "graphite-tile": { "role": "neutral", "displayName": "Graphite Tile", "canonical": "#221f1c", "tonalRamp": ["#100f0e", "#1a1816", "#221f1c", "#2a2723", "#35312c", "#403b35", "#5a544c", "#a8a094"] },
+      "lamp-yellow": { "role": "secondary", "displayName": "Lamp Yellow", "canonical": "#f2c14b", "tonalRamp": ["#3a2e10", "#5e4a14", "#8a6c1c", "#b8922a", "#f2c14b", "#f5d174", "#f7d98a", "#fbeab9"] }
+    },
+    "typographyMeta": {
+      "clock": { "displayName": "Clock", "purpose": "The time, the anchor of Home." },
+      "stat": { "displayName": "Stat", "purpose": "The one big number in a tile." },
+      "label": { "displayName": "Label", "purpose": "Tile headings in warm grey." }
+    },
+    "shadows": [
+      { "name": "toast", "value": "0 8px 24px rgba(0,0,0,.5)", "purpose": "Floating confirmation messages." },
+      { "name": "save-bar", "value": "0 -10px 28px rgba(0,0,0,.4)", "purpose": "The Settings save bar above scrolling cards." }
+    ],
+    "motion": [
+      { "name": "meter-fill", "value": "width .4s", "purpose": "Meters ease to new values." },
+      { "name": "flap-turn", "value": "rotateX .28s cubic-bezier(.2,.7,.2,1)", "purpose": "Concourse style only: a changed clock digit turns in." },
+      { "name": "reduced-motion", "value": "all durations .001ms", "purpose": "Honours prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "bento-4", "value": "600px or landscape with height <= 600px" },
+      { "name": "rail", "value": "landscape with height <= 600px, or width >= 900px" },
+      { "name": "settings-2col", "value": "1000px" },
+      { "name": "settings-strip", "value": "860px" }
+    ],
+    "styles": [
+      { "id": "graphite", "name": "Graphite Desk Radio", "default": true, "ground": "#100f0e", "signal": "#ff7a1a" },
+      { "id": "glaze", "name": "Glazed Tile", "ground": "#0e1411", "tones": { "system": "#1f5a45", "sky": "#17606b", "prayer": "#2a4a8a", "actions": "#9a4224", "time": "#e0a82e", "info": "#5c2f4f", "clock": "#efe6cf" } },
+      { "id": "concourse", "name": "Concourse Board", "ground": "#0a0a0a", "signal": "#ffb000" },
+      { "id": "executive", "name": "Executive", "ground": "#0e1013", "signal": "#d9b86c", "gradients": true },
+      { "id": "playful", "name": "Playful", "ground": "#17131f", "tones": { "clock": "#ffd84d", "system": "#6fe3b0", "sky": "#6cc4ff", "prayer": "#b79cff", "actions": "#ff8a7a", "time": "#ffbe86", "info": "#e6defa" } }
+    ]
+  },
+  "components": [
+    {
+      "name": "Stat Tile", "kind": "card", "refersTo": "tile",
+      "description": "A label, one big number and a meter, with a lamp when it needs attention.",
+      "html": "<section class=\"ds-tile\"><i class=\"ds-lamp\"></i><h3>Memory</h3><div class=\"ds-big\">87%</div><div class=\"ds-meter\"><span></span></div></section>",
+      "css": ".ds-tile{position:relative;display:flex;flex-direction:column;background:#221f1c;color:#f3eee6;border-radius:20px;padding:16px 18px;min-height:116px;width:180px}.ds-tile h3{margin:0 0 6px;font:500 13px system-ui,sans-serif;color:#a8a094}.ds-big{font:600 38px system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:2px 0 10px}.ds-meter{height:6px;border-radius:3px;background:#3a352f;margin-top:auto;overflow:hidden}.ds-meter span{display:block;width:87%;height:100%;background:#f2c14b;border-radius:3px}.ds-lamp{position:absolute;top:14px;right:14px;width:12px;height:12px;border-radius:50%;background:#f2c14b}"
+    },
+    {
+      "name": "Day Dial", "kind": "custom", "refersTo": "tile-clock",
+      "description": "The day as one scale: prayer ticks, event dots, a live pointer at now.",
+      "html": "<div class=\"ds-dial\"><svg viewBox=\"0 0 300 34\"><line x1=\"4\" x2=\"296\" y1=\"14\" y2=\"14\" stroke=\"#3a352f\" stroke-width=\"3\" stroke-linecap=\"round\"/><line x1=\"4\" x2=\"235\" y1=\"14\" y2=\"14\" stroke=\"#cfc7ba\" stroke-width=\"3\" stroke-linecap=\"round\" opacity=\".55\"/><line x1=\"60\" x2=\"60\" y1=\"4\" y2=\"24\" stroke=\"#cfc7ba\" stroke-width=\"2\"/><line x1=\"150\" x2=\"150\" y1=\"4\" y2=\"24\" stroke=\"#cfc7ba\" stroke-width=\"2\"/><line x1=\"260\" x2=\"260\" y1=\"4\" y2=\"24\" stroke=\"#f3eee6\" stroke-width=\"3\"/><line x1=\"235\" x2=\"235\" y1=\"0\" y2=\"28\" stroke=\"#ff7a1a\" stroke-width=\"3\" stroke-linecap=\"round\"/><circle cx=\"235\" cy=\"0\" r=\"3.5\" fill=\"#ff7a1a\"/></svg><div>Next: Isha in 0h 44m</div></div>",
+      "css": ".ds-dial{width:280px;padding:16px;background:#2a2723;border-radius:20px;color:#a8a094;font:13px system-ui,sans-serif}.ds-dial svg{display:block;width:100%;height:34px;overflow:visible}"
+    },
+    {
+      "name": "Shortcut Key", "kind": "button", "refersTo": "shortcut",
+      "description": "One-tap shortcut on the phone.",
+      "html": "<button class=\"ds-key\">Calculator</button>",
+      "css": ".ds-key{min-height:64px;min-width:140px;padding:10px 12px;border:0;border-radius:14px;background:#35312c;color:#cfc7ba;font:600 16px system-ui,sans-serif}.ds-key:active{background:#403b35}.ds-key:focus-visible{outline:2px solid #ffb27a;outline-offset:2px}"
+    },
+    {
+      "name": "Confirm Shortcut Key", "kind": "button", "refersTo": "shortcut-confirm",
+      "description": "A risky shortcut that needs a 1.5 second hold.",
+      "html": "<button class=\"ds-confirm\">Lock PC<small>Hold to confirm</small></button>",
+      "css": ".ds-confirm{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:64px;min-width:140px;border:0;border-radius:14px;background:#3d1b25;color:#ffb3c1;font:600 16px system-ui,sans-serif}.ds-confirm small{font-size:12px;font-weight:400;opacity:.85}"
+    },
+    {
+      "name": "Alert Chip", "kind": "chip", "refersTo": "chip-warn",
+      "description": "A plain-language warning.",
+      "html": "<span class=\"ds-chip\">Drive C: is 82% full</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border-radius:18px;background:#3a2e10;color:#f7d98a;font:500 14px system-ui,sans-serif}"
+    },
+    {
+      "name": "Primary Button", "kind": "button", "refersTo": "button-primary",
+      "description": "The main action on a sheet or the Settings save bar.",
+      "html": "<button class=\"ds-primary\">Review and save…</button>",
+      "css": ".ds-primary{min-height:44px;padding:10px 16px;border:0;border-radius:12px;background:#c4470a;color:#fff;font:500 15px system-ui,sans-serif}.ds-primary:focus-visible{outline:2px solid #ffb27a;outline-offset:2px}"
+    },
+    {
+      "name": "Style Card", "kind": "custom", "refersTo": "button",
+      "description": "One style in the picker, with swatches.",
+      "html": "<button class=\"ds-style\"><span><i style=\"background:#100f0e\"></i><i style=\"background:#35312c\"></i><i style=\"background:#ff7a1a\"></i></span><b>Graphite Desk Radio</b><small>Warm graphite with one orange live signal and a Day Dial.</small></button>",
+      "css": ".ds-style{display:flex;flex-direction:column;align-items:flex-start;gap:8px;width:220px;padding:12px;border:2px solid #ff7a1a;border-radius:14px;background:#35312c;color:#f3eee6;text-align:left;font:15px system-ui,sans-serif}.ds-style span{display:flex;gap:4px}.ds-style i{width:20px;height:20px;border-radius:6px;border:1px solid rgba(255,255,255,.18)}.ds-style small{color:#cfc7ba;font-size:12px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Desk Radio",
+    "overview": "A 1960s clock-radio, rebuilt for a spare phone: warm graphite, rounded-square keys, one grotesque, and a single orange that means live. Its signature is the Day Dial, a 24-hour scale with prayer times as ticks, calendar events as dots and a pointer at now. It refuses the generic dark-blue dashboard, neon and anything childish. Five styles share one token system: Graphite Desk Radio (default), Glazed Tile, Concourse Board, Executive and Playful.",
+    "keyCharacteristics": [
+      "Dark and warm by default; every style is dark because the scene is a dim room.",
+      "One orange for live; lamps and washes for state.",
+      "Flat tonal tiles with soft rounding; no resting shadows.",
+      "Numbers are the hero: tabular figures, 38px stats, a light clock.",
+      "44px touch targets; hold-to-confirm for risky actions.",
+      "Stale data dims and says how old it is."
+    ],
+    "rules": [
+      { "name": "The One Lamp Rule", "body": "Orange means live; a state lamp always sits beside the number and meter, never alone.", "section": "colors" },
+      { "name": "The Warm Dark Rule", "body": "No blue-tinted darks; any cool colour belongs to a tone, never the ground.", "section": "colors" },
+      { "name": "The Opaque Chrome Rule", "body": "Fixed bars are opaque so scrolling tiles never show through.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "Every changing number uses tabular figures so values never jitter.", "section": "typography" },
+      { "name": "The Sentence-Case Rule", "body": "Labels are sentence case; no all-caps eyebrows or letter-spaced kickers.", "section": "typography" }
+    ],
+    "dos": [
+      "Do read every colour, radius and type voice from a token so a style change never touches a component.",
+      "Do keep orange for live and pair every state colour with a lamp, word or icon.",
+      "Do use 44px or larger targets and tabular figures for anything that changes.",
+      "Do dim and label stale data, and say how old it is.",
+      "Do keep tile counts balanced so the bento grid has no empty cell.",
+      "Do keep dark type on bright tiles in Playful and on Glazed Tile's light glazes, and check contrast in every style."
+    ],
+    "donts": [
+      "Don't use blue-tinted darks or a cool accent as the default.",
+      "Don't add neon, glow halos, gradient text or glass.",
+      "Don't use emoji as icons or coloured side-stripes to mark danger.",
+      "Don't use all-caps eyebrow labels or letter-spaced kickers.",
+      "Don't make fixed bars translucent or let any page scroll sideways at 320px."
+    ]
+  }
+}

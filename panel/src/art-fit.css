@@ -1,0 +1,45 @@
+/*
+ * Sizing for each art style's own faces. Every style's numbers and clock are set in a face that is wider or taller than the default,
+ * so the fixed sizes in panel.css are brought down here so that nothing is cut off at any tile size from one cell to the full screen.
+ */
+:root:is([data-theme="ink"], [data-theme="matrix"], [data-theme="glaze"]) .clock .time { margin-bottom: .12em; }
+:root:is([data-theme="ink"]) .big { line-height: 1.2; }
+:root:is([data-theme="ink"]) .stat .big { margin-bottom: 8px; }
+
+/* Manga: a heavy, wide numeral face */
+
+:root:is([data-theme="ink"]) .lay .tile.clock:is([data-sw="xxs"], [data-sw="xs"]) .time { font-size: 17px; letter-spacing: 0; }
+
+/* Dot Matrix: a dotted numeral face */
+:root[data-theme="matrix"] .big { font-size: max(16px, min(26px, 22cqw)); }
+:root[data-theme="matrix"] .stat .big { font-size: max(16px, min(30px, 24cqw)); }
+:root[data-theme="matrix"] .lay .tile.clock:is([data-sw="xxs"], [data-sw="xs"]) .time { font-size: 17px; }
+
+/* one cell: every style keeps its numbers inside */
+:root:is([data-theme="ink"], [data-theme="matrix"], [data-theme="glaze"]) .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sh="xxs"]) .big { font-size: 16px; letter-spacing: 0; }
+:root:is([data-theme="ink"], [data-theme="matrix"], [data-theme="glaze"]) .lay .tile:is([data-sw="xxs"], [data-sh="xxs"]) .row .dim { font-size: 13px; }
+
+/* the longer lines (GPU memory, camera note) wrap in the wider faces instead of running out of the tile */
+:root:is([data-theme="ink"], [data-theme="matrix"]) .row.wrapit { flex-wrap: wrap; }
+:root:is([data-theme="ink"], [data-theme="matrix"]) .row.wrapit .dim { white-space: normal; text-align: right; }
+:root:is([data-theme="glaze"], [data-theme="ink"]) .fit-rows.lay .tile[data-sh="s"] .ca .note { display: none; }
+
+/* the surreal clock: the dial text in full strength on the sand-coloured tile */
+
+/* the wider faces need a little more air under a big number */
+:root:is([data-theme="ink"]) .wx .big { line-height: 1.05; }
+:root:is([data-theme="ink"]) .wx { margin-bottom: 4px; }
+:root:is([data-theme="ink"]) .stat .sub { margin-top: 2px; }
+
+/* the tall faces get a full line for the clock and for the weather number, so the line under them never touches the glyphs */
+:root:is([data-theme="ink"], [data-theme="glaze"], [data-theme="matrix"]) .clock .time { line-height: 1.25; }
+:root:is([data-theme="ink"], [data-theme="glaze"], [data-theme="matrix"]) .wx .big { line-height: 1.25; }
+/* one cell: the charging bolt beside a number makes way for the number */
+:root:is([data-theme="ink"], [data-theme="glaze"], [data-theme="matrix"]) .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .big svg { display: none; }
+:root:is([data-theme="ink"], [data-theme="glaze"], [data-theme="matrix"]) .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) { padding-left: 8px; padding-right: 8px; }
+:root:is([data-theme="ink"]) .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sh="xxs"]) .big { font-size: 13px; letter-spacing: 0; }
+/* Manga: the prayer line (Next: Fajr 04:50) in a small tile */
+
+/* the digital clock in a tile three cells wide and two high: the larger figure and its line height pushed the day dial out of the tile */
+:root:is([data-theme="glaze"], [data-theme="ink"], [data-theme="matrix"]) .lay .tile.clock[data-sh="m"]:is([data-sw="m"], [data-sw="l"], [data-sw="xl"]) .time { font-size: min(44px, 13cqw); line-height: 1.1; margin-bottom: 0; }
+:root:is([data-theme="glaze"], [data-theme="ink"]) .lay .tile.clock[data-sh="l"]:is([data-sw="m"], [data-sw="l"], [data-sw="xl"]) .time { font-size: min(56px, 14cqw); line-height: 1.1; }

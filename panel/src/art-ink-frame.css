@@ -1,0 +1,120 @@
+/* ================= Ink Wash: frame, lettering, strokes and data-driven motion =================
+   Rules for this style: no shadows anywhere, no ruler-straight lines (every line is a brush stroke), one brush face for all text,
+   nothing decorative behind text. Motion lives in the strokes that belong to a widget and is driven by that widget's own number. */
+
+/* ---- no shadows, ever ---- */
+:root[data-theme="ink"] *, :root[data-theme="ink"] *::before, :root[data-theme="ink"] *::after { text-shadow: none !important; box-shadow: none !important; }
+:root[data-theme="ink"] .amb, :root[data-theme="ink"] .liquid::before { display: none !important; }
+
+/* ---- the frame: a hand-painted brush box. Heavy at the bottom, thin on top, open at the top right where the brush lifts. Still. ---- */
+:root[data-theme="ink"] .tile::before, :root[data-theme="ink"] .lay > .tile:nth-child(3n + 2)::before, :root[data-theme="ink"] .lay > .tile:nth-child(3n)::before {
+  background-origin: border-box; border: 12px solid transparent; border-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27100%27%20height%3D%27100%27%20viewBox%3D%270%200%20100%20100%27%3E%3Cg%20fill%3D%27%231d1b18%27%20fill-opacity%3D%27.92%27%3E%3Cpath%20d%3D%27M9%209%20Q40%205%2066%208%20T88%207%20L88%2011%20Q60%2012.5%2036%2011.5%20T9%2013Z%27%2F%3E%3Cpath%20d%3D%27M7%2011%20Q5%2050%208%2091%20L13.5%2090%20Q12%2050%2012%2013Z%27%2F%3E%3Cpath%20d%3D%27M5%2091%20Q30%2085.5%2060%2089.5%20T97%2087%20L98%2096%20Q62%2099.5%2030%2097%20T6%2099Z%27%2F%3E%3Cpath%20d%3D%27M91%2027%20Q93.5%2058%2090%2088%20L95%2088%20Q97%2058%2095.5%2029Z%27%2F%3E%3C%2Fg%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27%231d1b18%27%20stroke-opacity%3D%27.5%27%20stroke-width%3D%271.2%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M16%2094.5%20H58%27%2F%3E%3Cpath%20d%3D%27M66%2093%20H88%27%20stroke-dasharray%3D%276%204%27%2F%3E%3Cpath%20d%3D%27M3%2022%20V70%27%20stroke-dasharray%3D%279%205%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") 22 / 12px stretch; border-radius: 0; filter: none;
+  /* the paper follows the brush: its edge wanders with the stroke instead of ending in a ruler-straight box */
+  clip-path: polygon(4px 6px, 12% 4px, 34% 5px, 58% 3.5px, 80% 5px, calc(100% - 14px) 4px, calc(100% - 3px) 24px, calc(100% - 4px) 48%, calc(100% - 2px) 78%, calc(100% - 3px) calc(100% - 1px), 74% calc(100% - 3px), 46% calc(100% - 1px), 22% calc(100% - 3px), 5px calc(100% - 1px), 2.5px 82%, 4px 52%, 2.5px 26%);
+}
+:root[data-theme="ink"] .tile:is([data-tone="clock"], [data-tone="system"], [data-tone="actions"])::before { border-image-source: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27100%27%20height%3D%27100%27%20viewBox%3D%270%200%20100%20100%27%3E%3Cg%20fill%3D%27%23f1ead9%27%20fill-opacity%3D%27.88%27%3E%3Cpath%20d%3D%27M9%209%20Q40%205%2066%208%20T88%207%20L88%2011%20Q60%2012.5%2036%2011.5%20T9%2013Z%27%2F%3E%3Cpath%20d%3D%27M7%2011%20Q5%2050%208%2091%20L13.5%2090%20Q12%2050%2012%2013Z%27%2F%3E%3Cpath%20d%3D%27M5%2091%20Q30%2085.5%2060%2089.5%20T97%2087%20L98%2096%20Q62%2099.5%2030%2097%20T6%2099Z%27%2F%3E%3Cpath%20d%3D%27M91%2027%20Q93.5%2058%2090%2088%20L95%2088%20Q97%2058%2095.5%2029Z%27%2F%3E%3C%2Fg%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27%23f1ead9%27%20stroke-opacity%3D%27.5%27%20stroke-width%3D%271.2%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M16%2094.5%20H58%27%2F%3E%3Cpath%20d%3D%27M66%2093%20H88%27%20stroke-dasharray%3D%276%204%27%2F%3E%3Cpath%20d%3D%27M3%2022%20V70%27%20stroke-dasharray%3D%279%205%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"); }
+/* the content stays clear of the frame */
+:root[data-theme="ink"] .tile { padding: 12px 20px 14px; }
+:root[data-theme="ink"] .home-fit .tile, :root[data-theme="ink"] .fit-rows .tile { padding: 12px 20px 14px; }
+
+/* ---- lettering: one brush face. Titles shrink with the tile, so nothing is cut off ---- */
+:root[data-theme="ink"] { --font: "Potta One", "Zen Old Mincho", "Yu Mincho", serif; }
+:root[data-theme="ink"] .tile > h3 .tl { font-size: clamp(.8125rem, 6.2cqw, .9375rem); letter-spacing: 0; }
+:root[data-theme="ink"] .tile .dim, :root[data-theme="ink"] .tile small, :root[data-theme="ink"] .tile .t { font-size: .8125rem; letter-spacing: 0; }
+:root[data-theme="ink"] .tile .up { color: var(--tile-fg); } :root[data-theme="ink"] .tile .down { color: var(--tile-crit); }
+:root[data-theme="ink"] .tile.tile .prog { grid-template-columns: minmax(56px, 38%) minmax(20px, 1fr) auto; }
+:root[data-theme="ink"] .tile.tile .trend { grid-template-columns: minmax(56px, 22%) minmax(20px, 1fr) auto; }
+
+/* ---- strokes in place of straight lines ---- */
+/* every key and button: a brush underline drawn as its own shape */
+:root[data-theme="ink"] .tile :is(.shortcut, .mx-ring, .mx-mic, .media button, .power button, .btn, .btnrow button, .pill) { position: relative; background: none; border-radius: 0; color: var(--tile-fg); }
+:root[data-theme="ink"] .tile :is(.shortcut, .mx-ring, .mx-mic, .media button, .power button, .btn, .btnrow button, .pill)::after {
+  content: ""; position: absolute; left: 4%; right: 4%; bottom: 0; height: 5px; background: currentColor; opacity: .62; pointer-events: none; clip-path: polygon(0 52%, 5% 28%, 28% 16%, 62% 14%, 90% 30%, 100% 46%, 96% 66%, 66% 84%, 32% 88%, 6% 74%);
+}
+:root[data-theme="ink"] .tile .pill { padding: 0 0 5px; min-height: 0; font-size: .875rem; }
+:root[data-theme="ink"] .tile .pill::after { left: 0; right: 0; height: 4px; }
+:root[data-theme="ink"] .tile :is(.shortcut, .media button, .power button, .btnrow button):active { background: color-mix(in srgb, var(--tile-fg) 10%, transparent); }
+:root[data-theme="ink"] .tile .pill.bad, :root[data-theme="ink"] .tile .shortcut.danger, :root[data-theme="ink"] .tile .shortcut.danger svg { color: var(--tile-crit); background: none; }
+:root[data-theme="ink"] .tile .btnrow { flex-wrap: wrap; row-gap: 2px; }
+:root[data-theme="ink"] .tile .btnrow button { padding-inline: 8px; min-width: 0; min-height: 30px; }
+:root[data-theme="ink"] .tile .btnrow button.on::after { height: 8px; background: #aa3827; opacity: .9; }
+/* the strip of alerts: a paper slip with a brush mark on its side and a brush stroke below */
+:root[data-theme="ink"] .chip, :root[data-theme="ink"] .chip.notice, :root[data-theme="ink"] .chip.warn, :root[data-theme="ink"] .chip.crit { position: relative; background: #f4efe3; color: #1d1b18; border-radius: 0; padding-left: 16px; }
+:root[data-theme="ink"] .chip::before { content: ""; position: absolute; left: 4px; top: 20%; bottom: 20%; width: 5px; background: #1d1b18; opacity: .7; clip-path: polygon(30% 0, 90% 12%, 70% 52%, 100% 88%, 30% 100%, 0 60%, 20% 30%); }
+:root[data-theme="ink"] .chip.warn::before { background: #8a6414; opacity: 1; } :root[data-theme="ink"] .chip.crit::before { background: #aa3827; opacity: 1; }
+:root[data-theme="ink"] .chip::after { content: ""; position: absolute; left: 6%; right: 6%; bottom: 0; height: 4px; background: #1d1b18; opacity: .4; clip-path: polygon(0 52%, 5% 28%, 28% 16%, 62% 14%, 90% 30%, 100% 46%, 96% 66%, 66% 84%, 32% 88%, 6% 74%); }
+/* the list divider in Events and the meter track */
+:root[data-theme="ink"] .tile .ev { border-top: 0; position: relative; }
+:root[data-theme="ink"] .tile .ev + .ev::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--tile-fg); opacity: .28; clip-path: polygon(0 52%, 5% 28%, 28% 16%, 62% 14%, 90% 30%, 100% 46%, 96% 66%, 66% 84%, 32% 88%, 6% 74%); }
+:root[data-theme="ink"] .meter::before { height: 5px; top: 50%; transform: translateY(-50%); background: var(--tile-fg); opacity: .14; clip-path: polygon(0 52%, 5% 28%, 28% 16%, 62% 14%, 90% 30%, 100% 46%, 96% 66%, 66% 84%, 32% 88%, 6% 74%); }
+:root[data-theme="ink"] .tile .slider::-webkit-slider-runnable-track { height: 8px; border-radius: 0; clip-path: polygon(0 52%, 5% 28%, 28% 16%, 62% 14%, 90% 30%, 100% 46%, 96% 66%, 66% 84%, 32% 88%, 6% 74%); }
+:root[data-theme="ink"] .tile textarea { font-family: var(--font); background: #f8f4e8 url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20200%208%27%20preserveAspectRatio%3D%27none%27%3E%3Cpath%20d%3D%27M1%205%20Q40%201%20100%204%20T199%203%20Q150%207.5%2090%207%20T1%205Z%27%20fill%3D%27%231d1b18%27%20fill-opacity%3D%27.7%27%2F%3E%3C%2Fsvg%3E") bottom / 100% 7px no-repeat; color: var(--tile-fg); border: 0; border-radius: 0; resize: none; }
+
+/* ---- statuses: ink, and one vermilion ---- */
+:root[data-theme="ink"] .pill.good, :root[data-theme="ink"] .pill { color: var(--tile-fg); }
+:root[data-theme="ink"] .pill.bad { color: var(--tile-crit); }
+:root[data-theme="ink"] .pill svg { opacity: .85; }
+:root[data-theme="ink"] .tile.tile .trend { grid-template-columns: max-content minmax(20px, 1fr) max-content; column-gap: 10px; }
+:root[data-theme="ink"] .tile .row.wrapit .dim { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; }
+
+:root[data-theme="ink"] .tile.tile :is(.row, .trend, .prog, .ev, .mt, .zone, .shortcut) { font-size: .8125rem; }
+:root[data-theme="ink"] .tile.tile :is(.trend, .prog) :is(.name, .now) { font-size: .8125rem; }
+:root[data-theme="ink"] .tile .mt b { font-size: 1rem; }
+:root[data-theme="ink"] .tile.tile .prog { grid-template-columns: minmax(56px, 46%) minmax(20px, 1fr) auto; }
+:root[data-theme="ink"] .tile { padding-block: 10px 12px; }
+/* nothing is cut with an ellipsis: long text wraps */
+:root[data-theme="ink"] .tile { line-height: 1.18; }
+:root[data-theme="ink"] .tile :is(.ev > div, .dim, .mt > *, .name, .small, .tl) { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+:root[data-theme="ink"] .tile .tl { overflow: visible; }
+:root[data-theme="ink"] .tile .row { align-items: center; gap: 8px; }
+:root[data-theme="ink"] .tile.tile .row { min-height: 20px; flex-wrap: wrap; }
+:root[data-theme="ink"] .tile.tile > h3 { margin-bottom: 6px; }
+:root[data-theme="ink"] .tile { padding-block: 10px 11px; }
+:root[data-theme="ink"] .tile { padding-block: 9px 10px; }
+:root[data-theme="ink"] .tile.tile > h3 { padding-bottom: 7px; margin-bottom: 4px; }
+:root[data-theme="ink"] .fit-rows .mk { grid-template-rows: repeat(var(--lines, 3), 22px); }
+:root[data-theme="ink"] .fit-rows .tile .row { min-height: 22px; }
+
+/* lighter lettering: the heavy brush face is kept for titles, big figures and keys; everything small is set in a lighter gothic */
+:root[data-theme="ink"] { --font: "Zen Kaku Gothic New", "Yu Gothic", system-ui, sans-serif; --font-brush: "Potta One", "Zen Kaku Gothic New", sans-serif; }
+:root[data-theme="ink"] .tile :is(.row, .ev, .mt, .zone, .trend, .prog, .dim, small, .sub, .next, .name) { font-family: var(--font); font-weight: 500; }
+:root[data-theme="ink"] .tile .name { font-weight: 700; }
+:root[data-theme="ink"] .tile :is(.row, .trend, .prog, .ev, .mt, .zone) :is(.dim, .t, .next) { font-weight: 500; }
+:root[data-theme="ink"] .tile .row > span:first-child:not(.big) { font-family: var(--font); font-weight: 700; }
+:root[data-theme="ink"] .tile :is(.row, .dim, .ev, .mt, .zone, .trend, .prog) { font-size: .84375rem; }
+:root[data-theme="ink"] .tile textarea { font-family: var(--font); font-weight: 500; }
+:root[data-theme="ink"] .chip, :root[data-theme="ink"] .chip .t { font-family: var(--font); font-weight: 700; }
+:root[data-theme="ink"] .tile .pill { font-family: var(--font-brush); }
+
+/* ---- lettering, round 4: Potta One for titles, big figures and pills; Reggae One (a lighter bold brush) for everything small ---- */
+@font-face { font-family: "Reggae One"; font-style: normal; font-display: swap; font-weight: 400; src: url("../node_modules/@fontsource/reggae-one/files/reggae-one-latin-400-normal.woff2") format("woff2"); }
+:root[data-theme="ink"] { --font: "Reggae One", "Potta One", serif; --font-brush: "Potta One", "Reggae One", serif; font-synthesis: none; }
+:root[data-theme="ink"] .tile :is(.row, .ev, .mt, .zone, .trend, .prog, .dim, small, .sub, .next, .name, .small, .now, .t, b, .shortcut, .btn, .btnrow button, .mx-ring, .mx-mic, .media button, .power button, .pill, textarea), :root[data-theme="ink"] .chip, :root[data-theme="ink"] .chip .t { font-family: var(--font); font-weight: 400; }
+:root[data-theme="ink"] .tile :is(.row, .ev, .mt, .zone, .trend, .prog, .dim, .name, .small, .next, .shortcut, .btn, .btnrow button, .pill) { font-size: .9375rem; letter-spacing: .01em; }
+:root[data-theme="ink"] .tile .row > span:first-child:not(.big) { font-weight: 400; }
+:root[data-theme="ink"] .tile .name { font-weight: 400; }
+/* narrow tiles: long names break rather than run out of the tile */
+:root[data-theme="ink"] .tile :is(.ev, .ev *, .mt, .mt *, .cam-msg, .zone, .zone *) { overflow-wrap: anywhere; min-width: 0; white-space: normal; }
+/* small tiles: smaller lettering that scales with the tile, secondary lines dropped, long names wrap */
+:root[data-theme="ink"] .tile :is(.row, .ev, .mt) { font-size: clamp(.78125rem, 6cqw, .9375rem); }
+:root[data-theme="ink"] .tile .row .name { white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; flex: 1 1 0; min-width: 0; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) :is(.ev .t, .mt .dim, .mt small, .ev small) { display: none; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .ev + .ev { display: none; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .mt b { font-size: .8125rem; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sh="xxs"], [data-sh="xs"]) :is(.ev > div:first-child, .mt b, .row .name, .row > span:first-child) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+:root[data-theme="ink"] .tile > h3 .tl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+
+:root[data-theme="ink"] .tile:has(> .ca) > h3 { position: relative !important; }
+:root[data-theme="ink"] .tile .prog .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; flex: none; }
+/* the wider small face: names keep their whole word, bars keep their room, timer presets sit closer */
+:root[data-theme="ink"] .tile .row .name { overflow-wrap: break-word; flex: 1 1 auto; }
+:root[data-theme="ink"] .tile.tile :is(.trend, .prog) { grid-template-columns: max-content minmax(24px, 1fr) max-content; column-gap: 8px; }
+:root[data-theme="ink"] .tile .btnrow { column-gap: 2px; }
+:root[data-theme="ink"] .tile .btnrow button { padding-inline: 4px; font-size: .875rem; }
+/* one cell wide in Ink Wash: a little less side padding, and preset keys may break "10 min" onto two lines instead of running into each other */
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) { padding-inline: 16px; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.presets button { flex: 1 1 40%; font-size: .8125rem; padding-inline: 2px; white-space: normal; line-height: 1.05; }
+:root[data-theme="ink"] .lay .camtile[data-sh="xxs"] .cam-msg { -webkit-line-clamp: 2; line-clamp: 2; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .power { grid-template-columns: minmax(0, 1fr); }
+/* one cell wide: name and value on a line, the bar under them (the wider 3-column grid above is for wider tiles) */
+:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) :is(.trend, .prog) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; }

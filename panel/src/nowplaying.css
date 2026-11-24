@@ -1,0 +1,159 @@
+/* Now Playing, audio devices, panic mute and push-to-talk. Colours come from each style's tile tokens. */
+
+.tile.np { display: flex; flex-direction: column; min-height: 0; }
+.np-in { flex: 1; min-width: 0; min-height: 0; display: grid; gap: 4px 14px; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: "art text" "art seek" "art keys"; align-items: center; }
+
+.np-art { grid-area: art; position: relative; display: grid; place-items: center; align-self: stretch; height: 100%; max-height: 100%; aspect-ratio: 1; min-width: 0; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--tile-fg) 10%, transparent); color: var(--tile-data); }
+.np-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
+
+.np-text { grid-area: text; min-width: 0; display: flex; flex-direction: column; align-self: center; gap: 1px; }
+.np-src { display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--tile-label); font-size: 12px; line-height: 1.3; }
+.np-src > span, span.np-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.np-src { min-height: 24px; }
+button.np-src i { flex: none; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+.np-t { color: var(--tile-fg); font-size: 19px; font-weight: 600; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.np-a { color: var(--tile-data); font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.np-seek { grid-area: seek; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; color: var(--tile-data); font-size: 12px; font-variant-numeric: tabular-nums; }
+.np-seek .slider { height: 28px; }
+.np-seek .slider::-webkit-slider-runnable-track { height: 4px; }
+.np-seek .slider::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; }
+.np-seek .slider:disabled::-webkit-slider-thumb { visibility: hidden; }
+
+.np-keys { grid-area: keys; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.np-keys button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--tile-fg); transition: transform 100ms var(--ease-out); }
+.np-keys button:active:not(:disabled) { transform: scale(.94); }
+.np-keys button:disabled { opacity: .3; }
+.np-keys .np-play { width: 52px; height: 52px; background: var(--tile-fg); color: var(--tile-bg); }
+
+/* one cell: the cover, with the play key over it */
+.np-in[data-np="mini"] { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); grid-template-areas: "a"; place-items: center; }
+.np-in[data-np="mini"] > * { grid-area: a; }
+.np-in[data-np="mini"] .np-text, .np-in[data-np="mini"] .np-seek { display: none; }
+.np-in[data-np="mini"] .np-art { width: 100%; height: 100%; aspect-ratio: auto; }
+.np-in[data-np="mini"] .np-art[data-has]::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, .35); }
+.np-in[data-np="mini"] .np-art:not([data-has]) svg { display: none; }
+.np-in[data-np="mini"] .np-keys { position: relative; z-index: 1; }
+.np-in[data-np="mini"] .np-play { width: 44px; height: 44px; }
+
+/* one row: cover, words, keys */
+.np-in[data-np="strip"] { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); grid-template-areas: "art text keys"; gap: 10px; }
+.np-in[data-np="strip"] .np-seek, .np-in[data-np="strip"] .np-src { display: none; }
+.np-in[data-np="strip"] .np-t { font-size: 15px; -webkit-line-clamp: 1; line-clamp: 1; }
+.np-in[data-np="strip"] .np-a { font-size: 12px; }
+.np-in[data-np="strip"] .np-keys { gap: 2px; }
+.np-in[data-np="strip"] .np-keys button { width: 40px; height: 40px; }
+.tile.np[data-sw="xs"] .np-in[data-np="strip"] .np-art, .tile.np[data-sw="s"] .np-in[data-np="strip"] .np-keys button:not(.np-play) { display: none; }
+
+/* two by two: a small cover beside the words, then the bar and the keys across */
+.np-in[data-np="compact"] { gap: 2px 10px; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: minmax(0, auto) auto auto; grid-template-areas: "art text" "seek seek" "keys keys"; align-content: space-between; }
+.np-in[data-np="compact"] .np-art { width: 52px; height: 52px; }
+.np-in[data-np="compact"] .np-t { font-size: 14px; -webkit-line-clamp: 1; line-clamp: 1; }
+.np-in[data-np="compact"] .np-a { font-size: 12px; }
+.np-in[data-np="compact"] .np-src { font-size: 11px; }
+.np-in[data-np="compact"] button.np-src { min-height: 18px; }
+.np-in[data-np="compact"] .np-seek { gap: 5px; font-size: 11px; }
+.np-in[data-np="compact"] .np-seek .slider { height: 20px; }
+.np-in[data-np="compact"] .np-keys button { width: 40px; height: 40px; }
+.np-in[data-np="compact"] .np-play { width: 44px; height: 44px; }
+
+/* narrow and tall: everything in one column, the cover on top */
+.np-in[data-np="column"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto auto; grid-template-areas: "art" "text" "seek" "keys"; justify-items: stretch; }
+.np-in[data-np="column"] .np-art { justify-self: center; }
+.np-in[data-np="column"] .np-text { text-align: center; align-items: center; }
+.np-in[data-np="column"] .np-src { align-self: center; }
+.np-in[data-np="column"] .np-t { font-size: 15px; }
+.tile.np[data-sw="xxs"] .np-in[data-np="column"] .np-seek, .tile.np[data-sw="xs"] .np-in[data-np="column"] .np-seek span { display: none; }
+.tile.np[data-sw="xs"] .np-in[data-np="column"] .np-seek { grid-template-columns: minmax(0, 1fr); }
+.tile.np:is([data-sw="xxs"], [data-sw="xs"]) .np-in[data-np="column"] .np-src { display: none; }
+.tile.np:is([data-sw="xxs"], [data-sw="xs"]) .np-in[data-np="column"] .np-t { font-size: 13px; }
+.tile.np:is([data-sw="xxs"], [data-sw="xs"]) .np-in[data-np="column"] .np-a { font-size: 12px; max-width: 100%; }
+.tile.np:is([data-sw="xxs"], [data-sw="xs"]) .np-in[data-np="column"] .np-play { width: 40px; height: 40px; }
+
+/* big tiles get a big title */
+.tile.np:is([data-sh="l"], [data-sh="xl"]) .np-in[data-np="hero"] .np-t { font-size: 26px; }
+.tile.np:is([data-sh="l"], [data-sh="xl"]) .np-in[data-np="hero"] .np-a { font-size: 17px; }
+.tile.np:is([data-sh="l"], [data-sh="xl"]) .np-in[data-np="hero"] .np-play { width: 64px; height: 64px; }
+.tile.np[data-sh="s"] .np-in[data-np="hero"] .np-t { font-size: 16px; -webkit-line-clamp: 1; line-clamp: 1; }
+.tile.np[data-sh="s"] .np-in[data-np="hero"] { row-gap: 0; }
+.tile.np[data-sh="s"] .np-in[data-np="hero"] .np-seek .slider { height: 20px; }
+.tile.np[data-sh="s"] .np-in[data-np="hero"] .np-keys button { width: 38px; height: 38px; }
+.tile.np[data-sh="s"] .np-in[data-np="hero"] .np-play { width: 42px; height: 42px; }
+/* held upright the tile has no fixed height, so the cover needs one of its own */
+.bento.lay .np-in[data-np="hero"] .np-art { width: 112px; height: 112px; }
+
+/* sound devices */
+.tile.devs { display: flex; flex-direction: column; min-height: 0; }
+.dev-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.dev-list { display: flex; flex-direction: column; gap: 3px; }
+.dev-h { margin: 8px 0 3px; color: var(--tile-label, var(--muted)); font-size: 12px; font-weight: 500; }
+.dev { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--tile-fg, var(--text)); font-size: 14px; text-align: left; }
+.dev[aria-checked="true"] { background: color-mix(in srgb, var(--tile-fg, var(--text)) 12%, transparent); font-weight: 600; }
+.dev svg { flex: none; }
+.dev-n { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dev-n small { color: var(--tile-data, var(--muted)); font-size: 11px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.dev-cur { flex: 1; min-height: 0; background: color-mix(in srgb, var(--tile-fg) 10%, transparent); font-size: 13px; }
+.dev-cur .dev-n { display: block; text-overflow: ellipsis; }
+
+/* panic and push-to-talk: one key that fills the tile */
+.tile.panic, .tile.talk { display: flex; flex-direction: column; min-height: 0; }
+.big-key { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 4px; border: 0; border-radius: var(--r-key, 12px); background: var(--tile-key); color: var(--tile-key-fg); box-shadow: var(--key-edge); font-size: 14px; font-weight: 600; overflow: hidden; transition: transform 100ms var(--ease-out), background-color 120ms var(--ease-out); }
+.big-key:active { transform: scale(.97); }
+.big-key span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panic .big-key { background: var(--danger-key, var(--tile-key)); color: var(--danger-key-fg, var(--tile-key-fg)); }
+.panic .big-key[data-on] { background: var(--tile-fg); color: var(--tile-bg); }
+.ptt-key { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ptt-key[data-on] { background: var(--tile-crit); color: var(--tile-bg); }
+.ptt-key[data-live] { color: var(--tile-data); }
+/* a short key puts the symbol beside the word */
+.tile:is(.panic, .talk)[data-sh="xxs"]:not([data-sw="xxs"], [data-sw="xs"]) .big-key { flex-direction: row; gap: 8px; }
+/* one cell: the key takes the whole tile, the word stays and the heading goes */
+.lay .tile.tile:is(.panic, .talk)[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) { padding: 6px; }
+.lay .tile.tile:is(.panic, .talk)[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) > h3 { display: none; }
+.lay .tile.tile:is(.panic, .talk)[data-sw="xxs"] .big-key { font-size: 12px; }
+.lay .tile.tile.devs[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) > h3 { display: none; }
+.lay .tile.tile.devs[data-sh="xxs"] { padding: 6px; }
+
+/* Dot Matrix: square keys, one red accent */
+:root[data-theme="matrix"] .np-art, :root[data-theme="matrix"] .dev, :root[data-theme="matrix"] .big-key { border-radius: 0; }
+:root[data-theme="matrix"] .np-art img { filter: grayscale(1) contrast(1.05); }
+:root[data-theme="matrix"] .np-keys .np-play { background: #f2f2f2; color: #0a0a0a; }
+:root[data-theme="matrix"] .ptt-key[data-on] { background: #c42c32; color: #fff; }
+:root[data-theme="matrix"] .panic .big-key { background: rgba(196, 44, 50, .18); color: #ff8f93; }
+:root[data-theme="matrix"] .panic .big-key[data-on] { background: #c42c32; color: #fff; }
+:root[data-theme="matrix"] .np-t { font-family: "JetBrains Mono", ui-monospace, monospace; letter-spacing: -.02em; }
+/* Glazed Tile: a tile-like corner; Ink Wash: the picture sits in the paper, no shine */
+:root[data-theme="glaze"] .np-art, :root[data-theme="glaze"] .dev, :root[data-theme="glaze"] .big-key { border-radius: 3px; }
+:root[data-theme="ink"] .np-art { border-radius: 2px; }
+:root[data-theme="ink"] .np-art img { filter: saturate(.55) sepia(.12); }
+:root[data-theme="ink"] .big-key, :root[data-theme="ink"] .dev { border-radius: 3px; }
+:root[data-theme="ink"] .np-keys .np-play { background: var(--tile-fg); color: var(--tile-bg); }
+
+@media (prefers-reduced-motion: reduce) { .np-keys button, .big-key { transition: none; } }
+
+/* the key's word: the full one, or a short one in the narrowest tiles */
+.big-key .s { display: none; }
+.tile:is(.panic, .talk):is([data-sw="xxs"], [data-sw="xs"]) .big-key .w { display: none; }
+.tile:is(.panic, .talk):is([data-sw="xxs"], [data-sw="xs"]) .big-key .s { display: block; }
+
+/* the cover's size is worked out from the tile */
+.np-in[style*="--np-art"]:is([data-np="hero"], [data-np="column"], [data-np="strip"]) .np-art { width: var(--np-art); height: var(--np-art); align-self: center; justify-self: center; }
+.np-in[data-np="column"] .np-text { width: 100%; }
+.np-in[data-np="column"] .np-t, .np-in[data-np="column"] .np-a { max-width: 100%; }
+.np-text > * { max-width: 100%; }
+.np-in[data-np="hero"] .np-keys { min-width: 0; }
+
+/* a two-row tile on the phone: one line of title, tighter keys */
+.np-in[data-np="hero"][data-short] { row-gap: 0; }
+.np-in[data-np="hero"][data-short] .np-t { font-size: 16px; -webkit-line-clamp: 1; line-clamp: 1; }
+.np-in[data-np="hero"][data-short] .np-seek .slider { height: 20px; }
+.np-in[data-np="hero"][data-short] .np-keys button { width: 38px; height: 38px; }
+.np-in[data-np="hero"][data-short] .np-keys .np-play { width: 42px; height: 42px; }
+.np-t { width: 100%; min-width: 0; }
+.np-in[data-np="column"] .np-t { text-align: center; }
+
+.dev-n > span { overflow: hidden; text-overflow: ellipsis; }
+.tile.devs:is([data-sw="xxs"], [data-sw="xs"]) .dev { padding-inline: 5px; gap: 3px; font-size: 13px; }
+.tile.devs:is([data-sw="xxs"], [data-sw="xs"]) .dev-n small { display: none; }
+.tile.devs:is([data-sw="xxs"], [data-sw="xs"]) .dev svg { width: 14px; height: 14px; }
+:root[data-theme="ink"] .np-t { padding-inline-end: 3px; box-sizing: border-box; word-break: break-word; }

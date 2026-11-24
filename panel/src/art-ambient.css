@@ -1,0 +1,253 @@
+/*
+ * The widget ambients (weather, clock, wi-fi, network, trends, prices, timers, prayer times ...). Geometry and placement of the default style
+ * are in ambient.css; every art style here throws that away and draws each ambient its own way, with its own KIND of motion,
+ * not only its own colours:
+ *   Ink Wash   blooms and brush strokes that draw themselves, then fade     (opacity, reveal; no scrolling)
+ *   Surreal    orbits, bubbles that rise and sway, eyes that blink, pendulums, blobs that melt
+ *   Impression ripples seen at an angle, glints, reflections that wobble, dabs that fade through
+ *   Manga      single frames: shock rings, streaks that shoot across, star flashes, tone that flickers
+ *   Dot Matrix LED logic: progress rings that fill, equalizer columns, waves through a dot grid, noise
+ *   Anime      glowing light: flares, petals and meteors, bloom, light streaks, twinkling stars
+ * Like ambient.css, these draw only where a tile has empty space and never when reduced motion is asked for.
+ */
+@property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --gx { syntax: "<percentage>"; inherits: false; initial-value: 50%; }
+@property --b1 { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --b2 { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --b3 { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --b4 { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --e1 { syntax: "<percentage>"; inherits: false; initial-value: 10%; }
+@property --e2 { syntax: "<percentage>"; inherits: false; initial-value: 10%; }
+@property --e3 { syntax: "<percentage>"; inherits: false; initial-value: 10%; }
+@property --e4 { syntax: "<percentage>"; inherits: false; initial-value: 10%; }
+@property --e5 { syntax: "<percentage>"; inherits: false; initial-value: 10%; }
+
+/* every art style starts from a blank ambient and builds its own */
+:root:is([data-theme="ink"], [data-theme="matrix"], [data-theme="glaze"]) .amb::before, :root:is([data-theme="ink"], [data-theme="matrix"], [data-theme="glaze"]) .amb::after {
+  content: ""; position: absolute; inset: auto; width: auto; height: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; filter: none;
+  -webkit-mask: none; mask: none; background: none; opacity: 1; transform: none; clip-path: none; animation: none; mix-blend-mode: normal;
+}
+:root[data-theme="ink"] .tile { --ac: color-mix(in srgb, var(--tile-fg) 30%, transparent); --ac2: color-mix(in srgb, var(--tile-fill) 58%, transparent); }
+
+
+:root[data-theme="glaze"] .tile { --ac: color-mix(in srgb, var(--tile-fg) 14%, transparent); --ac2: color-mix(in srgb, var(--tile-fg) 30%, transparent); }
+:root[data-theme="matrix"] .tile { --ac: color-mix(in srgb, var(--tile-fg) 14%, transparent); --ac2: color-mix(in srgb, var(--tile-fg) 27%, transparent); }
+
+/* ================= Ink Wash: things are painted in, then dry and fade. Nothing scrolls; everything blooms, draws itself, or breathes. ================= */
+
+
+@keyframes ink-blots {
+  0% { --b1: 0px; --b2: 0px; --b3: 0px; --b4: 0px; } 12% { --b1: 26px; } 28% { --b1: 40px; --b2: 0px; } 34% { --b1: 0px; --b2: 24px; } 48% { --b2: 38px; --b3: 0px; } 54% { --b2: 0px; --b3: 24px; }
+  66% { --b3: 38px; --b4: 0px; } 72% { --b3: 0px; --b4: 24px; } 86% { --b4: 38px; } 96%, 100% { --b4: 0px; }
+}
+:root[data-theme="ink"] :is(.amb-wx-rain)::before, :root[data-theme="ink"] :is(.amb-wx-storm)::before, :root[data-theme="ink"] :is(.amb-wx-snow)::before, :root[data-theme="ink"] :is(.amb-flow)::before { inset: 0; background: radial-gradient(circle at 18% 30%, var(--ac2) 0, transparent var(--b1)), radial-gradient(circle at 72% 22%, var(--ac2) 0, transparent var(--b2)), radial-gradient(circle at 44% 76%, var(--ac2) 0, transparent var(--b3)), radial-gradient(circle at 86% 68%, var(--ac2) 0, transparent var(--b4)); animation: ink-blots 7s ease-out infinite; }
+:root[data-theme="ink"] :is(.amb-wx-rain)::before, :root[data-theme="ink"] :is(.amb-flow)::before { animation-duration: 3.6s; }
+:root[data-theme="ink"] :is(.amb-wx-storm)::before { animation-duration: 2.6s; }
+:root[data-theme="ink"] :is(.amb-wx-snow)::before { animation-duration: 11s; }
+:root[data-theme="ink"] :is(.amb-wx-storm)::after { inset: 0; background: var(--ac2); opacity: 0; animation: pb-flash 7s linear infinite; }
+@keyframes ink-bleed { 0% { transform: scale(.05); opacity: .8; } 35% { transform: scale(1); opacity: .45; } 62%, 100% { transform: scale(1.08); opacity: 0; } }
+:root[data-theme="ink"] :is(.amb-ripple)::before { right: -10cqw; bottom: -10cqw; width: 44cqw; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, var(--ac) 0 40%, transparent 70%); filter: blur(2px); transform: scale(.05); animation: ink-bleed 9s ease-out infinite; }
+:root[data-theme="ink"] :is(.amb-ripple)::after { right: -10cqw; bottom: -10cqw; width: 44cqw; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--ac2); filter: blur(.6px); transform: scale(.05); animation: ink-bleed 9s ease-out infinite; animation-delay: 1.6s; }
+@keyframes ink-ring { 0% { transform: translate(-50%, -50%) scale(1); opacity: .7; } 55%, 100% { transform: translate(-50%, -50%) scale(14); opacity: 0; } }
+:root[data-theme="ink"] :is(.amb-ring)::before, :root[data-theme="ink"] :is(.amb-ring)::after { left: 50%; top: 56%; width: 10px; height: 10px; border-radius: 50%; background: var(--ac2); filter: blur(1px); animation: ink-ring 7s ease-out infinite; }
+:root[data-theme="ink"] :is(.amb-ring)::after { animation-delay: -3.5s; }
+@keyframes ink-draw { 0% { transform: scaleX(0); opacity: 1; } 42% { transform: scaleX(1); opacity: 1; } 78%, 100% { transform: scaleX(1); opacity: 0; } }
+:root[data-theme="ink"] :is(.amb-scan)::before { left: 6%; right: 6%; top: 50%; height: 12px; border-radius: 6px; transform-origin: 0 50%; background: linear-gradient(90deg, transparent, var(--ac2) 14%, var(--ac) 86%, transparent); filter: blur(1px); animation: ink-draw 8s ease-in-out infinite; }
+@keyframes ink-reveal { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 50% { clip-path: inset(0 0 0 0); opacity: 1; } 86%, 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
+:root[data-theme="ink"] :is(.amb-beat)::before { left: 0; right: 0; bottom: 6%; height: 36px; background: var(--ac2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px; animation: ink-reveal 6s ease-in-out infinite; }
+:root[data-theme="ink"] :is(.amb-ticker)::before { left: 0; right: 0; bottom: 8%; height: 46%; background: var(--ac2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px; animation: ink-reveal 7s ease-in-out infinite; }
+@keyframes ink-wash { 0%, 100% { opacity: .1; transform: scale(.92); } 50% { opacity: .85; transform: scale(1.08); } }
+:root[data-theme="ink"] :is(.amb-wx-cloud, .amb-wx-fog)::before, :root[data-theme="ink"] :is(.amb-haze)::before { left: 6%; bottom: 8%; width: 70%; height: 42%; border-radius: 50%; background: radial-gradient(closest-side, var(--ac), transparent); filter: blur(9px); animation: ink-wash 10s ease-in-out infinite; }
+:root[data-theme="ink"] :is(.amb-wx-cloud, .amb-wx-fog)::after, :root[data-theme="ink"] :is(.amb-haze)::after { left: 34%; bottom: 36%; width: 56%; height: 34%; border-radius: 50%; background: radial-gradient(closest-side, var(--ac), transparent); filter: blur(9px); animation: ink-wash 13s ease-in-out infinite; animation-delay: -6s; }
+@keyframes ink-spots { 0% { --b1: 0px; --b2: 0px; --b3: 0px; --b4: 0px; } 20% { --b1: 5px; } 40% { --b1: 5px; --b2: 4px; } 60% { --b2: 5px; --b3: 4px; } 80% { --b3: 5px; --b4: 4px; } 100% { --b1: 0px; --b2: 0px; --b3: 0px; --b4: 0px; } }
+:root[data-theme="ink"] :is(.amb-stars)::before { right: 10%; top: 8%; width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--ac2); border-bottom-color: transparent; filter: blur(.5px); animation: ink-wash 12s ease-in-out infinite; }
+:root[data-theme="ink"] :is(.amb-stars)::after { inset: 0; background: radial-gradient(circle at 20% 72%, var(--ac2) 0, transparent var(--b1)), radial-gradient(circle at 52% 84%, var(--ac2) 0, transparent var(--b2)), radial-gradient(circle at 78% 62%, var(--ac2) 0, transparent var(--b3)), radial-gradient(circle at 90% 88%, var(--ac2) 0, transparent var(--b4)); animation: ink-spots 9s ease-in-out infinite; }
+
+/* clock: a drop of ink falls and lands as a flat ripple */
+@keyframes ink-drop { 0% { top: -10px; opacity: 0; } 8% { opacity: 1; } 40% { top: 62%; opacity: 1; } 42%, 100% { top: 62%; opacity: 0; } }
+@keyframes ink-land { 0%, 40% { transform: scale(.1); opacity: 0; } 42% { opacity: .8; } 80%, 100% { transform: scale(2.4); opacity: 0; } }
+:root[data-theme="ink"] :is(.amb-sweep)::before { left: 78%; top: -10px; width: 7px; height: 10px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: var(--ac2); animation: ink-drop 6s ease-in infinite; }
+:root[data-theme="ink"] :is(.amb-sweep)::after { left: calc(78% - 20px); top: 62%; width: 46px; height: 12px; border-radius: 50%; border: 1.5px solid var(--ac2); transform: scale(.1); opacity: 0; animation: ink-land 6s ease-out infinite; }
+/* sun: a red sun rises slowly behind a haze */
+@keyframes ink-rise { 0% { transform: translateY(60%); opacity: 0; } 40%, 70% { opacity: .75; } 100% { transform: translateY(-70%); opacity: 0; } }
+:root[data-theme="ink"] :is(.amb-wx-sun)::before { right: 8cqw; bottom: -4cqw; width: 22cqw; aspect-ratio: 1; border-radius: 50%; background: var(--ac2); animation: ink-rise 14s ease-in-out infinite; }
+:root[data-theme="ink"] :is(.amb-wx-sun)::after { left: 0; right: 0; bottom: 0; height: 30%; background: linear-gradient(transparent, var(--ac)); filter: blur(4px); }
+/* GPU: a folding paper fan swings */
+@keyframes ink-fan { from { transform: rotate(-16deg); } to { transform: rotate(10deg); } }
+:root[data-theme="ink"] :is(.amb-fan)::before { right: -6cqw; bottom: -6cqw; width: 52cqw; aspect-ratio: 1; transform-origin: 100% 100%; background: repeating-conic-gradient(from 180deg at 100% 100%, var(--ac2) 0 3deg, var(--ac) 3deg 11deg); -webkit-mask: radial-gradient(circle at 100% 100%, #000 0 95%, transparent 100%), conic-gradient(from 180deg at 100% 100%, #000 0 90deg, transparent 90deg); -webkit-mask-composite: source-in; mask: radial-gradient(circle at 100% 100%, #000 0 95%, transparent 100%), conic-gradient(from 180deg at 100% 100%, #000 0 90deg, transparent 90deg); mask-composite: intersect; animation: ink-fan 3.6s ease-in-out infinite alternate; }
+/* world clock: a red seal is pressed onto the page */
+@keyframes ink-press { 0%, 48% { opacity: 0; transform: scale(1.9) rotate(6deg); } 56% { opacity: .85; transform: scale(1) rotate(6deg); } 90% { opacity: .85; transform: scale(1) rotate(6deg); } 100% { opacity: 0; transform: scale(1) rotate(6deg); } }
+:root[data-theme="ink"] :is(.amb-globe)::before { right: 8cqw; top: 8cqw; width: 14cqw; aspect-ratio: 1; border-radius: 2px; background: var(--ac2); animation: ink-press 9s ease-in infinite; }
+:root[data-theme="ink"] :is(.amb-globe)::after { right: 10cqw; top: 10cqw; width: 10cqw; aspect-ratio: 1; border: 2px solid var(--tile-bg); opacity: .6; animation: ink-press 9s ease-in infinite; }
+
+/* ================= Surreal: gravity and time are loose. Orbits, bubbles that rise, eyes that blink, pendulums, blobs that melt. ================= */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* clock: a melting clock sags over the edge of the tile, its minute hand still turning */
+
+
+
+/* sun: two suns, one slowly passes in front of the other */
+
+
+
+/* GPU: nested squares turn like an impossible staircase */
+
+
+
+/* world clock: a sphere floats above its own shadow */
+
+
+
+
+
+/* ================= Manga: single drawn frames. Shock rings, streaks that shoot across, star flashes, flickering tone. All of it on steps or cuts. ================= */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* clock: the sound effect, TICK then TOCK, struck in single frames */
+
+
+
+
+/* sun: burst lines */
+
+/* GPU: speed lines rushing past */
+
+
+/* world clock: a jagged shock star turning in jumps */
+
+
+/* ================= Dot Matrix: LED logic. Rings that fill up in segments, equalizer columns, waves running through a dot grid, flickering noise. ================= */
+@keyframes mx-progress { from { --a: 0deg; } to { --a: 360deg; } }
+@keyframes mx-eq { 0% { --e1: 20%; --e2: 70%; --e3: 40%; --e4: 90%; --e5: 30%; } 25% { --e1: 80%; --e2: 30%; --e3: 90%; --e4: 40%; --e5: 60%; } 50% { --e1: 40%; --e2: 90%; --e3: 20%; --e4: 70%; --e5: 90%; } 75% { --e1: 90%; --e2: 50%; --e3: 70%; --e4: 20%; --e5: 40%; } 100% { --e1: 30%; --e2: 80%; --e3: 50%; --e4: 60%; --e5: 80%; } }
+:root[data-theme="matrix"] :is(.amb-wx-rain)::before, :root[data-theme="matrix"] :is(.amb-wx-storm)::before, :root[data-theme="matrix"] :is(.amb-wx-snow)::before, :root[data-theme="matrix"] :is(.amb-flow)::before {
+  left: auto; right: 12px; width: 26cqw; bottom: 10px; height: 32%;
+  background: linear-gradient(var(--ac2), var(--ac2)) 0% 100% / 17% var(--e1) no-repeat, linear-gradient(var(--ac2), var(--ac2)) 25% 100% / 17% var(--e2) no-repeat, linear-gradient(var(--ac2), var(--ac2)) 50% 100% / 17% var(--e3) no-repeat, linear-gradient(var(--ac2), var(--ac2)) 75% 100% / 17% var(--e4) no-repeat, linear-gradient(var(--ac2), var(--ac2)) 100% 100% / 17% var(--e5) no-repeat;
+  -webkit-mask: radial-gradient(circle at 4px 4px, #000 2.2px, transparent 2.8px) 0 0 / 8px 8px; mask: radial-gradient(circle at 4px 4px, #000 2.2px, transparent 2.8px) 0 0 / 8px 8px;
+  animation: mx-eq 1.6s steps(5, end) infinite alternate;
+}
+:root[data-theme="matrix"] :is(.amb-wx-rain)::before, :root[data-theme="matrix"] :is(.amb-flow)::before { animation-duration: 1s; }
+:root[data-theme="matrix"] :is(.amb-wx-snow)::before { animation-duration: 3.2s; }
+:root[data-theme="matrix"] :is(.amb-wx-storm)::after { inset: 0; background: var(--ac2); opacity: 0; animation: pb-flash 7s steps(1, end) infinite; }
+@keyframes mx-wave { from { --r: 0px; } to { --r: 130cqw; } }
+:root[data-theme="matrix"] :is(.amb-ripple)::before { inset: 0; background: radial-gradient(circle, var(--ac2) 1.5px, transparent 2px) 0 0 / 8px 8px; -webkit-mask: radial-gradient(circle at 100% 100%, transparent var(--r), #000 calc(var(--r) + 6px), transparent calc(var(--r) + 22px)); mask: radial-gradient(circle at 100% 100%, transparent var(--r), #000 calc(var(--r) + 6px), transparent calc(var(--r) + 22px)); animation: mx-wave 3.4s steps(18, end) infinite; }
+:root[data-theme="matrix"] :is(.amb-ring)::before, :root[data-theme="matrix"] :is(.amb-ring)::after { left: 50%; top: 56%; width: 10px; height: 10px; border-radius: 50%; border: 3px dotted var(--ac2); animation: ink-ring 3.4s steps(10, end) infinite; }
+:root[data-theme="matrix"] :is(.amb-ring)::after { animation-delay: -1.7s; }
+:root[data-theme="matrix"] :is(.amb-scan)::before { inset: 0; background: radial-gradient(circle, var(--ac2) 1.5px, transparent 2px) 0 0 / 8px 8px; -webkit-mask: linear-gradient(90deg, transparent 0 40%, #000 50%, transparent 60%) 0 0 / 300% 100% no-repeat; mask: linear-gradient(90deg, transparent 0 40%, #000 50%, transparent 60%) 0 0 / 300% 100% no-repeat; animation: mx-beam 5s steps(30, end) infinite; }
+:root[data-theme="matrix"] :is(.amb-beat)::before { left: 0; right: 0; bottom: 6%; height: 36px; background: var(--ac2); opacity: .5; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-dasharray='.1 7'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-dasharray='.1 7'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px; animation: pb-beat 2.4s steps(12, end) infinite; }
+:root[data-theme="matrix"] :is(.amb-ticker)::before { left: 0; right: 0; bottom: 8%; height: 46%; background: var(--ac2); opacity: .5; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-dasharray='.1 7'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-dasharray='.1 7'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px; animation: pb-tick 7s steps(14, end) infinite; }
+@keyframes mx-noise { 0% { -webkit-mask-position: 3px 5px; mask-position: 3px 5px; } 25% { -webkit-mask-position: 7px 1px; mask-position: 7px 1px; } 50% { -webkit-mask-position: 1px 9px; mask-position: 1px 9px; } 75% { -webkit-mask-position: 9px 4px; mask-position: 9px 4px; } }
+:root[data-theme="matrix"] :is(.amb-wx-cloud, .amb-wx-fog)::before, :root[data-theme="matrix"] :is(.amb-haze)::before { inset: 0; background: radial-gradient(circle, var(--ac) 1.4px, transparent 1.9px) 0 0 / 8px 8px; -webkit-mask: radial-gradient(circle, #000 1.6px, transparent 2.1px) 3px 5px / 11px 13px; mask: radial-gradient(circle, #000 1.6px, transparent 2.1px) 3px 5px / 11px 13px; animation: mx-noise 1s steps(1, end) infinite; }
+@keyframes mx-blink { 0%, 100% { opacity: 1; } 50% { opacity: .08; } }
+:root[data-theme="matrix"] :is(.amb-stars)::before { right: 12cqw; top: 8cqw; width: 4px; height: 4px; border-radius: 50%; background: var(--ac2); box-shadow: -14px 10px 0 0 var(--ac2), 8px 22px 0 0 var(--ac2), -26px 28px 0 0 var(--ac2); animation: mx-blink 2.6s steps(1, end) infinite; }
+:root[data-theme="matrix"] :is(.amb-stars)::after { left: 14cqw; bottom: 10cqw; width: 4px; height: 4px; border-radius: 50%; background: var(--ac2); box-shadow: 14px -8px 0 0 var(--ac2), 30px 4px 0 0 var(--ac2), 8px -20px 0 0 var(--ac2); animation: mx-blink 3.4s steps(1, end) infinite; animation-delay: -1.3s; }
+
+/* clock: a row of 60 dots fills once a minute, one dot a second */
+@keyframes mx-second { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+:root[data-theme="matrix"] :is(.amb-sweep)::before, :root[data-theme="matrix"] :is(.amb-sweep)::after { right: 14px; top: 14px; width: 34cqw; height: 6px; background: var(--ac2); -webkit-mask: radial-gradient(circle at 3px 3px, #000 2px, transparent 2.6px) 0 0 / 7px 6px repeat-x; mask: radial-gradient(circle at 3px 3px, #000 2px, transparent 2.6px) 0 0 / 7px 6px repeat-x; }
+:root[data-theme="matrix"] :is(.amb-sweep)::before { animation: mx-second 60s steps(60, end) infinite; }
+:root[data-theme="matrix"] :is(.amb-sweep)::after { opacity: .22; }
+/* sun: a ring filling up in segments */
+:root[data-theme="matrix"] :is(.amb-wx-sun)::before { right: -8cqw; top: -14cqw; width: 46cqw; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(from 0deg, var(--ac2) 0 4deg, transparent 4deg 10deg); -webkit-mask: radial-gradient(circle, transparent 0 60%, #000 61% 74%, transparent 75%), conic-gradient(from 0deg, #000 0 var(--a), transparent var(--a)); -webkit-mask-composite: source-in; mask: radial-gradient(circle, transparent 0 60%, #000 61% 74%, transparent 75%), conic-gradient(from 0deg, #000 0 var(--a), transparent var(--a)); mask-composite: intersect; animation: mx-progress 6s steps(36, end) infinite; }
+/* GPU: a radar beam lighting a disc of dots */
+:root[data-theme="matrix"] :is(.amb-fan)::before { right: -8cqw; top: -14cqw; width: 46cqw; aspect-ratio: 1; clip-path: circle(50%); background: radial-gradient(circle, var(--ac2) 1.5px, transparent 2px) 0 0 / 8px 8px; -webkit-mask: conic-gradient(from var(--a), #000 0 50deg, transparent 50deg); mask: conic-gradient(from var(--a), #000 0 50deg, transparent 50deg); animation: mx-progress 3.2s steps(24, end) infinite; }
+/* world clock: three rows of dots lit by a moving beam */
+:root[data-theme="matrix"] :is(.amb-globe)::before { right: 14px; top: 38px; width: 34cqw; height: 18px; background: radial-gradient(circle at 3px 3px, var(--ac2) 2px, transparent 2.6px) 0 0 / 7px 6px; -webkit-mask: linear-gradient(90deg, transparent 0 40%, #000 50%, transparent 60%) 0 0 / 300% 100% no-repeat; mask: linear-gradient(90deg, transparent 0 40%, #000 50%, transparent 60%) 0 0 / 300% 100% no-repeat; animation: mx-beam 5s steps(20, end) infinite; }
+
+/* ================= Glazed Tile: zellige. Eight-pointed stars, lattices of tile, glaze catching the light. ================= */
+@keyframes gz-turn { to { transform: rotate(360deg); } }
+@keyframes gz-turn-r { to { transform: rotate(-360deg); } }
+@keyframes gz-breathe { from { transform: scale(.85); opacity: .55; } to { transform: scale(1.08); opacity: 1; } }
+/* clock: an eight-pointed star turns slowly in the corner, with a smaller one turning the other way inside it */
+:root[data-theme="glaze"] :is(.amb-sweep)::before { right: -6cqw; top: -6cqw; width: 34cqw; aspect-ratio: 1; background: var(--ac); clip-path: polygon(50.0% 0.0%, 60.3% 25.1%, 85.4% 14.6%, 74.9% 39.7%, 100.0% 50.0%, 74.9% 60.3%, 85.4% 85.4%, 60.3% 74.9%, 50.0% 100.0%, 39.7% 74.9%, 14.6% 85.4%, 25.1% 60.3%, 0.0% 50.0%, 25.1% 39.7%, 14.6% 14.6%, 39.7% 25.1%); animation: gz-turn 80s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-sweep)::after { right: 3cqw; top: 3cqw; width: 16cqw; aspect-ratio: 1; background: var(--ac2); clip-path: polygon(50.0% 0.0%, 60.3% 25.1%, 85.4% 14.6%, 74.9% 39.7%, 100.0% 50.0%, 74.9% 60.3%, 85.4% 85.4%, 60.3% 74.9%, 50.0% 100.0%, 39.7% 74.9%, 14.6% 85.4%, 25.1% 60.3%, 0.0% 50.0%, 25.1% 39.7%, 14.6% 14.6%, 39.7% 25.1%); animation: gz-turn-r 40s linear infinite; }
+/* sun: a star that breathes, with a ring of eight small lozenges */
+:root[data-theme="glaze"] :is(.amb-wx-sun)::before { right: -4cqw; top: -4cqw; width: 30cqw; aspect-ratio: 1; background: var(--ac2); clip-path: polygon(50.0% 0.0%, 60.3% 25.1%, 85.4% 14.6%, 74.9% 39.7%, 100.0% 50.0%, 74.9% 60.3%, 85.4% 85.4%, 60.3% 74.9%, 50.0% 100.0%, 39.7% 74.9%, 14.6% 85.4%, 25.1% 60.3%, 0.0% 50.0%, 25.1% 39.7%, 14.6% 14.6%, 39.7% 25.1%); animation: gz-breathe 6s ease-in-out infinite alternate; }
+:root[data-theme="glaze"] :is(.amb-wx-sun)::after { right: -10cqw; top: -10cqw; width: 42cqw; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(from 0deg, var(--ac) 0 6deg, transparent 6deg 45deg); -webkit-mask: radial-gradient(circle, transparent 0 62%, #000 63% 80%, transparent 82%); mask: radial-gradient(circle, transparent 0 62%, #000 63% 80%, transparent 82%); animation: gz-turn 60s linear infinite; }
+/* GPU: a khatam: two squares turning against each other */
+:root[data-theme="glaze"] :is(.amb-fan)::before, :root[data-theme="glaze"] :is(.amb-fan)::after { right: 4cqw; top: -2cqw; width: 26cqw; aspect-ratio: 1; border: 2px solid var(--ac2); animation: gz-turn 12s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-fan)::after { border-color: var(--ac); animation: gz-turn-r 12s linear infinite; transform: rotate(45deg); }
+/* world clock: octagons turning in opposite directions */
+:root[data-theme="glaze"] :is(.amb-globe)::before { right: 6cqw; top: 6cqw; width: 26cqw; aspect-ratio: 1; background: var(--ac); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); animation: gz-turn 30s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-globe)::after { right: 11cqw; top: 11cqw; width: 16cqw; aspect-ratio: 1; background: var(--ac2); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); animation: gz-turn-r 20s linear infinite; }
+/* rain, snow, flow: a lattice of tile edges and small lozenges sliding */
+@keyframes gz-lattice { to { background-position: 28px 28px; } }
+:root[data-theme="glaze"] :is(.amb-wx-rain)::before, :root[data-theme="glaze"] :is(.amb-wx-storm)::before { inset: 0; background: linear-gradient(45deg, transparent 47%, var(--ac) 48% 52%, transparent 53%) 0 0 / 28px 28px, linear-gradient(135deg, transparent 47%, var(--ac) 48% 52%, transparent 53%) 0 0 / 28px 28px; -webkit-mask: linear-gradient(transparent, #000 35%, #000 70%, transparent); mask: linear-gradient(transparent, #000 35%, #000 70%, transparent); animation: gz-lattice 2.4s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-wx-storm)::after { inset: 0; background: var(--ac2); opacity: 0; animation: pb-flash 7s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-wx-snow)::before { inset: 0; background: conic-gradient(from 45deg at 50% 50%, var(--ac2) 0 25%, transparent 25% 100%) 0 0 / 9px 9px; -webkit-mask: radial-gradient(circle at 14px 14px, #000 3px, transparent 3.6px) 0 0 / 30px 34px; mask: radial-gradient(circle at 14px 14px, #000 3px, transparent 3.6px) 0 0 / 30px 34px; animation: gz-lattice 9s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-flow)::before, :root[data-theme="glaze"] :is(.amb-flow)::after { top: 0; bottom: 0; width: 12px; background: linear-gradient(var(--ac2) 0 50%, transparent 50%) 0 0 / 12px 24px repeat-y; opacity: .6; }
+:root[data-theme="glaze"] :is(.amb-flow)::before { right: 16px; animation: pb-flow-down 1.8s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-flow)::after { right: 38px; animation: pb-flow-up 2.6s linear infinite; opacity: .35; }
+/* wi-fi, latency: a square and the same square turned an eighth of a turn, spreading together as an eight-pointed ripple */
+@keyframes gz-ripple { 0% { transform: scale(.1); opacity: .8; } 100% { transform: scale(1); opacity: 0; } }
+:root[data-theme="glaze"] :is(.amb-ripple)::before, :root[data-theme="glaze"] :is(.amb-ripple)::after { right: -4cqw; bottom: -4cqw; width: 44cqw; aspect-ratio: 1; border: 2px solid var(--ac2); transform: scale(.1); animation: gz-ripple 4.6s ease-out infinite; }
+:root[data-theme="glaze"] :is(.amb-ripple)::after { transform: scale(.1) rotate(45deg); animation-name: gz-ripple-b; animation-delay: -.4s; }
+@keyframes gz-ripple-b { 0% { transform: scale(.1) rotate(45deg); opacity: .8; } 100% { transform: scale(1) rotate(45deg); opacity: 0; } }
+@keyframes gz-ring { 0% { transform: translate(-50%, -50%) scale(1); opacity: .8; } 100% { transform: translate(-50%, -50%) scale(14); opacity: 0; } }
+:root[data-theme="glaze"] :is(.amb-ring)::before, :root[data-theme="glaze"] :is(.amb-ring)::after { left: 50%; top: 56%; width: 10px; height: 10px; border: 2px solid var(--ac2); animation: gz-ring 3.4s ease-out infinite; }
+:root[data-theme="glaze"] :is(.amb-ring)::after { transform: translate(-50%, -50%) rotate(45deg); animation-delay: -1.7s; }
+/* trends: a bright glaze highlight slides along */
+@keyframes gz-glint { 0% { transform: translateX(-100px) skewX(-24deg); opacity: 0; } 8% { opacity: 1; } 42%, 100% { transform: translateX(calc(100cqw + 100px)) skewX(-24deg); opacity: 0; } }
+:root[data-theme="glaze"] :is(.amb-scan)::before { top: 0; bottom: 0; left: 0; width: 22px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .5), transparent); box-shadow: 30px 0 0 -8px rgba(255, 255, 255, .22); animation: gz-glint 6s ease-in-out infinite; }
+:root[data-theme="glaze"] :is(.amb-beat)::before { left: 0; right: 0; bottom: 6%; height: 36px; background: var(--ac2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='5' stroke-linecap='butt' stroke-linejoin='miter' stroke-dasharray='7 4'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='5' stroke-linecap='butt' stroke-linejoin='miter' stroke-dasharray='7 4'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px; animation: pb-beat 2.4s linear infinite; }
+:root[data-theme="glaze"] :is(.amb-ticker)::before { left: 0; right: 0; bottom: 8%; height: 46%; background: var(--ac2); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='5' stroke-linecap='butt' stroke-linejoin='miter' stroke-dasharray='7 4'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='5' stroke-linecap='butt' stroke-linejoin='miter' stroke-dasharray='7 4'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px; animation: pb-tick 7s linear infinite; }
+/* clouds, fog, haze: soft pools of light drifting over the glaze */
+@keyframes gz-drift { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
+:root[data-theme="glaze"] :is(.amb-wx-cloud, .amb-wx-fog)::before, :root[data-theme="glaze"] :is(.amb-haze)::before { left: 6%; bottom: 8%; width: 64%; height: 40%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .2), transparent); filter: blur(4px); animation: gz-drift 18s ease-in-out infinite alternate; }
+:root[data-theme="glaze"] :is(.amb-wx-cloud, .amb-wx-fog)::after, :root[data-theme="glaze"] :is(.amb-haze)::after { left: 34%; bottom: 34%; width: 52%; height: 32%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .14), transparent); filter: blur(4px); animation: gz-drift 24s ease-in-out infinite alternate-reverse; }
+/* stars: small eight-pointed stars that twinkle */
+@keyframes gz-twinkle { 0%, 100% { transform: scale(0.6) rotate(0deg); opacity: 0; } 50% { transform: scale(1) rotate(45deg); opacity: 1; } }
+:root[data-theme="glaze"] :is(.amb-stars)::before { right: 12cqw; top: 8cqw; width: 10cqw; aspect-ratio: 1; background: var(--ac2); clip-path: polygon(50.0% 0.0%, 60.3% 25.1%, 85.4% 14.6%, 74.9% 39.7%, 100.0% 50.0%, 74.9% 60.3%, 85.4% 85.4%, 60.3% 74.9%, 50.0% 100.0%, 39.7% 74.9%, 14.6% 85.4%, 25.1% 60.3%, 0.0% 50.0%, 25.1% 39.7%, 14.6% 14.6%, 39.7% 25.1%); animation: gz-twinkle 5s ease-in-out infinite; }
+:root[data-theme="glaze"] :is(.amb-stars)::after { left: 14cqw; bottom: 10cqw; width: 7cqw; aspect-ratio: 1; background: var(--ac2); clip-path: polygon(50.0% 0.0%, 60.3% 25.1%, 85.4% 14.6%, 74.9% 39.7%, 100.0% 50.0%, 74.9% 60.3%, 85.4% 85.4%, 60.3% 74.9%, 50.0% 100.0%, 39.7% 74.9%, 14.6% 85.4%, 25.1% 60.3%, 0.0% 50.0%, 25.1% 39.7%, 14.6% 14.6%, 39.7% 25.1%); animation: gz-twinkle 6s ease-in-out infinite; animation-delay: -2.8s; }
+
+
+@media (prefers-reduced-motion: reduce) { :root[data-theme] .amb::before, :root[data-theme] .amb::after { animation: none !important; } }
+
+/* the masked loops (heartbeat, ticker, liquid wave) move the whole layer with transform instead of sliding the mask, so nothing repaints each frame;
+   each layer is one pattern period longer on the side it moves away from, so the loop has no seam (periods: 120px, 140px, 64px) */
+:root[data-theme] .tile .amb-beat::before { right: -120px; }
+:root[data-theme] .tile .amb-ticker::before { right: -140px; }
+:root[data-theme] .tile .liquid::before { left: -64px; }

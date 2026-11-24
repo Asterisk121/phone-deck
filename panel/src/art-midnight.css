@@ -1,0 +1,91 @@
+/*
+ * Midnight Deck: near-black glass with a slow teal glow behind it. Hairline cards, one colour per metric on every page,
+ * charts that sit on the tile's floor, a huge thin clock on no card at all, and keys tinted by position.
+ * No blur and no animated glow: this runs all day on an old phone.
+ */
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --m-cpu: #2dd4bf; --m-gpu: #84cc16; --m-ram: #a78bfa; --m-net: #f59e0b; --m-up: #60a5fa; --m-pink: #e879c9;
+  --hue: #9aa5b4;
+  --bg: #06080b; --surface: #101317; --surface-2: #161a1f; --raised: #1d2228; --press: #292f37; --line: #242931; --bar: #0b0e12;
+  --text: #eef2f6; --muted: #98a2b1; --data: #c9d1dc;
+  --accent: #2dd4bf; --accent-solid: #0f766e; --on-accent: #ffffff; --accent-soft: rgba(45, 212, 191, .16); --accent-soft-fg: #99f0e4; --focus: #5eead4;
+  --good: #4ade80; --warn: #fbbf24; --bad: #f87171;
+  --good-bg: #10291b; --warn-bg: #33270b; --bad-bg: #351719;
+  --good-fg: #a7f3c4; --warn-fg: #fde28a; --bad-fg: #fecaca;
+  --track: rgba(255, 255, 255, .1); --field-bg: #0b0e12; --field-line: #39414c; --switch-off: #39414c;
+  --scrim: rgba(3, 4, 6, .74); --toast-bg: #1d2228; --night-bg: #000000;
+  --disabled-bg: #15191e; --disabled-fg: #7d8795; --danger-key: #351719; --danger-key-fg: #fecaca; --hold-fill: #f87171;
+  --r: 18px; --r-key: 14px; --r-btn: 12px; --r-chip: 16px;
+  --font: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-num: var(--font);
+  --num-weight: 600; --clock-weight: 200; --label-weight: 600; --stretch: 100%;
+  --clock-bg: transparent; --clock-fg: var(--text);
+  --tile-bg: #101317; --tile-fg: var(--text); --tile-label: var(--hue); --tile-data: var(--data);
+  --tile-track: rgba(255, 255, 255, .1); --tile-fill: var(--hue); --tile-warn: var(--warn); --tile-crit: var(--bad);
+  --tile-key: rgba(255, 255, 255, .07); --tile-key-fg: var(--text); --tile-key-press: rgba(255, 255, 255, .15);
+  --tile-live: var(--m-cpu); --plate: rgba(0, 0, 0, .25); --plate-edge: inset 0 0 0 1px rgba(255, 255, 255, .05);
+  --tile-sheen: linear-gradient(165deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, 0) 55%);
+  --tile-edge: inset 0 0 0 1px rgba(255, 255, 255, .085);
+  --key-edge: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  --primary-bg: var(--accent-solid); --card-sheen: none;
+  --bg-sheen: radial-gradient(60% 80% at 78% 30%, rgba(45, 212, 191, .11), transparent 70%), radial-gradient(50% 60% at 10% 100%, rgba(167, 139, 250, .07), transparent 70%);
+  --lamp-warn: var(--warn); --lamp-crit: var(--bad);
+}
+:root[data-page="settings"][data-theme="midnight"] { --bg-sheen: none; }
+
+/* One colour per subject, on the title and on whatever the tile draws */
+:root[data-theme="midnight"] .tile[data-tone="system"] { --hue: var(--m-cpu); }
+:root[data-theme="midnight"] .tile[data-tone="sky"] { --hue: var(--m-up); }
+:root[data-theme="midnight"] .tile[data-tone="prayer"] { --hue: var(--m-ram); }
+:root[data-theme="midnight"] .tile[data-tone="actions"] { --hue: var(--m-net); }
+:root[data-theme="midnight"] .tile[data-tone="time"] { --hue: var(--m-pink); }
+:root[data-theme="midnight"] .tile[data-tone] { --tile-label: var(--hue); --tile-fill: var(--hue); }
+:root[data-theme="midnight"] :is(.tile.m-cpu, .tile .m-cpu) { --hue: var(--m-cpu); --tile-label: var(--m-cpu); --tile-fill: var(--m-cpu); }
+:root[data-theme="midnight"] :is(.tile.m-gpu, .tile .m-gpu) { --hue: var(--m-gpu); --tile-label: var(--m-gpu); --tile-fill: var(--m-gpu); }
+:root[data-theme="midnight"] :is(.tile.m-mem, .tile .m-mem) { --hue: var(--m-ram); --tile-label: var(--m-ram); --tile-fill: var(--m-ram); }
+:root[data-theme="midnight"] :is(.tile.m-net, .tile .m-net) { --hue: var(--m-net); --tile-label: var(--m-net); --tile-fill: var(--m-net); }
+:root[data-theme="midnight"] :is(.tile.m-disk, .tile .m-disk) { --hue: var(--m-up); --tile-label: var(--m-up); --tile-fill: var(--m-up); }
+:root[data-theme="midnight"] .tile > h3 { font-size: 14px; }
+:root[data-theme="midnight"] .tile > .amb { opacity: .35; }
+
+/* The hero clock floats on the page */
+:root[data-theme="midnight"] .tile.clock { background: transparent; box-shadow: none; }
+:root[data-theme="midnight"] .tile.clock .time { letter-spacing: -.02em; }
+
+/* Charts run edge to edge along the floor of a stat */
+:root[data-theme="midnight"] .tile.statf { overflow: hidden; }
+:root[data-theme="midnight"] .tile.statf > .big { position: relative; z-index: 1; }
+:root[data-theme="midnight"] .tile.statf > .spark { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 42%; margin: 0; }
+:root[data-theme="midnight"] .tile .spark .s-line { stroke: var(--tile-fill); stroke-width: 1.8; }
+:root[data-theme="midnight"] .tile .spark .s-area { fill: var(--tile-fill); opacity: .14; }
+
+/* Keys: a dark surface with a colour identity */
+:root[data-theme="midnight"] .shortcut:not(.danger) {
+  --k: var(--m-up);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--k) 20%, #101317), #101317 85%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 38%, transparent);
+  color: var(--text);
+}
+:root[data-theme="midnight"] .shortcut:not(.danger):active { background: color-mix(in srgb, var(--k) 32%, #101317); }
+:root[data-theme="midnight"] .shortcut:nth-child(6n+2):not(.danger) { --k: var(--m-cpu); }
+:root[data-theme="midnight"] .shortcut:nth-child(6n+3):not(.danger) { --k: var(--m-net); }
+:root[data-theme="midnight"] .shortcut:nth-child(6n+4):not(.danger) { --k: var(--m-gpu); }
+:root[data-theme="midnight"] .shortcut:nth-child(6n+5):not(.danger) { --k: var(--m-ram); }
+:root[data-theme="midnight"] .shortcut:nth-child(6n):not(.danger) { --k: var(--m-pink); }
+:root[data-theme="midnight"] .shortcut.danger { box-shadow: inset 0 0 0 1px rgba(248, 113, 113, .45); }
+
+/* Now Playing: the white round button and a soft shadow under the cover */
+:root[data-theme="midnight"] .np-keys .np-play { background: var(--text); color: #06080b; }
+:root[data-theme="midnight"] .np-art { border-radius: 14px; box-shadow: 0 6px 16px rgba(0, 0, 0, .5); }
+
+/* Slim rounded meters and page dots */
+:root[data-theme="midnight"] .meter { border-radius: 99px; }
+:root[data-theme="midnight"] .meter > span { border-radius: 99px; }
+:root[data-theme="midnight"] .pager i[data-on="true"] { background: #c9d1dc; }
+
+/* The level fill is a low tide on the tile floor, so it never competes with the number */
+:root[data-theme="midnight"] .tile .liquid { opacity: .26; }
+
+/* Every card keeps the same soft corner, whatever its size */
+:root[data-theme="midnight"] .lay > .tile:not(.clock) { border-radius: 16px !important; }

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+panel/backup/
+panel/archive/
+*.log
+*.png
+!panel/public/*.png
+.env*

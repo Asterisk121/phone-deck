@@ -1,0 +1,90 @@
+/*
+ * PhoneBox Safe: styles. Every colour, radius and type voice the app uses is a token defined here, per style.
+ * Graphite Desk Radio is the default; Glazed Tile and the four art styles (Ink Wash, Surreal, Manga, Dot Matrix) are alternates picked in settings.
+ * Components never contain a literal colour: they read these tokens, so a new style is only a new block of tokens.
+ */
+
+@import "./art-themes.css";
+@import "./art-shapes.css";
+@import "./art-matrix.css";
+@import "./art-clock.css";
+@import "./art-glaze.css";
+@import "./art-widgets.css";
+@import "./art-fit.css";
+@import "./art-ambient.css";
+@import "./art-ink.css";
+@import "./art-ink-frame.css";
+@import "./art-ink-paper.css"; /* EXPERIMENT (Ink Wash): delete this line to revert; backup in panel/backup/ink-2026-11-18 */
+@import "./art-midnight.css";
+
+/* Self-hosted, open-licence (SIL OFL) fonts, Latin letters and numbers only. Each style picks its own voice. */
+@font-face { font-family: "Archivo Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2") format("woff2-variations"); }
+@font-face { font-family: "Bricolage Grotesque Variable"; font-style: normal; font-display: swap; font-weight: 200 800; src: url("../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2") format("woff2-variations"); }
+
+@font-face { font-family: "Zen Old Mincho"; font-style: normal; font-display: swap; font-weight: 400; src: url("../node_modules/@fontsource/zen-old-mincho/files/zen-old-mincho-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Zen Old Mincho"; font-style: normal; font-display: swap; font-weight: 700; src: url("../node_modules/@fontsource/zen-old-mincho/files/zen-old-mincho-latin-700-normal.woff2") format("woff2"); }
+
+@font-face { font-family: "Doto"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/doto/files/doto-latin-wght-normal.woff2") format("woff2-variations"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-display: swap; font-weight: 100 800; src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations"); }
+@font-face { font-family: "Onest"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2") format("woff2-variations"); }
+@font-face { font-family: "Zen Kaku Gothic New"; font-style: normal; font-display: swap; font-weight: 400; src: url("../node_modules/@fontsource/zen-kaku-gothic-new/files/zen-kaku-gothic-new-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Zen Kaku Gothic New"; font-style: normal; font-display: swap; font-weight: 500; src: url("../node_modules/@fontsource/zen-kaku-gothic-new/files/zen-kaku-gothic-new-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Zen Kaku Gothic New"; font-style: normal; font-display: swap; font-weight: 700; src: url("../node_modules/@fontsource/zen-kaku-gothic-new/files/zen-kaku-gothic-new-latin-700-normal.woff2") format("woff2"); }
+
+/* ---------------------------------------------------------------- Graphite Desk Radio (default)
+   A 1960s clock-radio in warm graphite. One orange means "live": the dial pointer, the current tab, the main action. */
+:root, :root[data-theme="graphite"] {
+  color-scheme: dark;
+  --bg: #100f0e; --surface: #221f1c; --surface-2: #2a2723; --raised: #35312c; --press: #403b35; --line: #3a352f; --bar: #1a1816;
+  --text: #f3eee6; --muted: #a8a094; --data: #cfc7ba;
+  --accent: #df7f3a; --accent-solid: #aa5024; --on-accent: #ffffff; --accent-soft: rgba(255, 122, 26, .18); --accent-soft-fg: #ecb58d; --focus: #ecb58d;
+  --good: #9bd98c; --warn: #f2c14b; --bad: #ff5c7a;
+  --good-bg: #23301f; --warn-bg: #3a2e10; --bad-bg: #3d1b25;
+  --good-fg: #bfe9b3; --warn-fg: #f7d98a; --bad-fg: #ffb3c1;
+  --track: #3a352f; --field-bg: #181614; --field-line: #4a443c; --switch-off: #4a443c;
+  --scrim: rgba(10, 9, 8, .7); --toast-bg: #35312c; --night-bg: #000000;
+  --disabled-bg: #24211e; --disabled-fg: #8a8277; --danger-key: #3d1b25; --danger-key-fg: #ffb3c1; --hold-fill: #ff5c7a;
+  --r: 20px; --r-key: 14px; --r-btn: 12px; --r-chip: 18px;
+  --font: "Archivo Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --num-weight: 600; --clock-weight: 300; --label-weight: 500; --stretch: 100%;
+  --font-num: var(--font);
+  --clock-bg: #2a2723; --clock-fg: var(--text);
+  /* tile tokens: a tile reads these, and a tone (below) may replace them */
+  --tile-bg: var(--surface); --tile-fg: var(--text); --tile-label: var(--muted); --tile-data: var(--data);
+  --tile-track: var(--track); --tile-fill: var(--accent); --tile-warn: var(--warn); --tile-crit: var(--bad);
+  --tile-key: var(--raised); --tile-key-fg: var(--data); --tile-key-press: var(--press);
+  --tile-live: var(--accent); --plate: rgba(0, 0, 0, .2); --plate-edge: inset 0 2px 6px rgba(0, 0, 0, .35); --key-edge: none;
+  --tile-sheen: none; --tile-edge: none; --primary-bg: var(--accent-solid); --card-sheen: none; --bg-sheen: none;
+  --lamp-warn: var(--warn); --lamp-crit: var(--bad);
+}
+
+/* Graphite is the one style with real depth: soft shadows under tiles and keys */
+:root[data-theme="graphite"], :root:not([data-theme]) {
+  --tile-edge: 0 12px 24px rgba(0, 0, 0, .6), 0 2px 5px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .09);
+  --key-edge: inset 0 1px 0 rgba(255, 255, 255, .1);
+}
+
+/* ---------------------------------------------------------------- Glazed Tile
+   Zellige: every tile its own deep glaze, chosen by what the tile does. */
+:root[data-theme="glaze"] {
+  --bg: #0f1311; --surface: #1c2220; --surface-2: #242e2a; --raised: #2d3833; --press: #37433d; --line: #303b36; --bar: #131916;
+  --text: #f1eee5; --muted: #aab1aa; --data: #d2d6ce;
+  --accent: #d1ad62; --accent-solid: #785624; --on-accent: #ffffff; --accent-soft: rgba(233, 182, 74, .2); --accent-soft-fg: #e3cc9a; --focus: #e3cc9a;
+  --good: #9bd0a2; --warn: #d9ac63; --bad: #e99084;
+  --good-bg: #21362a; --warn-bg: #352b16; --bad-bg: #3d241f;
+  --good-fg: #c1e7c7; --warn-fg: #e6ce9d; --bad-fg: #f4cac3;
+  --track: rgba(255, 255, 255, .12); --field-bg: #131916; --field-line: #404b45; --switch-off: #46524b;
+  --scrim: rgba(6, 10, 8, .72); --toast-bg: #2d3833;
+  --disabled-bg: #1d2421; --disabled-fg: #868e8a; --danger-key: #251210; --danger-key-fg: #f6d5cd; --hold-fill: #e99084;
+  --r: 14px; --r-key: 10px; --r-btn: 10px; --r-chip: 14px;
+  --font: "Bricolage Grotesque Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --num-weight: 600; --clock-weight: 300; --label-weight: 600; --stretch: 100%;
+  --tile-sheen: linear-gradient(155deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, 0) 52%);
+}
+:root[data-theme="glaze"] .tile[data-tone="clock"] { --tile-live: #984523; --clock-bg: #eae4d4; --tile-bg: #eae4d4; --tile-fg: #1b1914; --tile-label: #3b372b; --tile-data: #29261c; --tile-track: rgba(29, 26, 18, .18); --tile-fill: #1b1914; --tile-warn: #754915; --tile-crit: #862e27; --tile-key: rgba(29, 26, 18, .1); --tile-key-fg: #1b1914; --tile-key-press: rgba(29, 26, 18, .2); --lamp-warn: #754915; --lamp-crit: #862e27; }
+:root[data-theme="glaze"] .tile[data-tone="system"] { --tile-bg: #285142; --tile-fg: #f1eee5; --tile-label: #c3d5cc; --tile-data: #dee9e3; --tile-track: rgba(0, 0, 0, .28); --tile-fill: #f1eee5; --tile-warn: #ebcc8e; --tile-crit: #f1b9ae; --tile-key: rgba(0, 0, 0, .25); --tile-key-fg: #f1eee5; --tile-key-press: rgba(0, 0, 0, .38); --lamp-warn: #ebcc8e; --lamp-crit: #f1b9ae; }
+:root[data-theme="glaze"] .tile[data-tone="sky"] { --tile-bg: #24575e; --tile-fg: #eff6f5; --tile-label: #bfd7da; --tile-data: #dcebec; --tile-track: rgba(0, 0, 0, .28); --tile-fill: #eff6f5; --tile-warn: #ebcc8e; --tile-crit: #f1b9ae; --tile-key: rgba(0, 0, 0, .25); --tile-key-fg: #eff6f5; --tile-key-press: rgba(0, 0, 0, .38); --lamp-warn: #ebcc8e; --lamp-crit: #f1b9ae; }
+:root[data-theme="glaze"] .tile[data-tone="prayer"] { --tile-bg: #384f7c; --tile-fg: #f3f5fa; --tile-label: #cad2e9; --tile-data: #e4e8f4; --tile-track: rgba(0, 0, 0, .28); --tile-fill: #f3f5fa; --tile-warn: #ebcc8e; --tile-crit: #f1b9ae; --tile-key: rgba(0, 0, 0, .25); --tile-key-fg: #f3f5fa; --tile-key-press: rgba(0, 0, 0, .38); --lamp-warn: #ebcc8e; --lamp-crit: #f1b9ae; }
+:root[data-theme="glaze"] .tile[data-tone="actions"] { --tile-bg: #884b36; --tile-fg: #f8efe9; --tile-label: #f2ded4; --tile-data: #f6e9e2; --tile-track: rgba(0, 0, 0, .28); --tile-fill: #f8efe9; --tile-warn: #edd89c; --tile-crit: #f9e3de; --tile-key: rgba(0, 0, 0, .25); --tile-key-fg: #f8efe9; --tile-key-press: rgba(0, 0, 0, .38); --lamp-warn: #edd89c; --lamp-crit: #f9e3de; }
+:root[data-theme="glaze"] .tile[data-tone="time"] { --tile-bg: #c59e49; --tile-fg: #1e1609; --tile-label: #423110; --tile-data: #32240e; --tile-track: rgba(35, 23, 4, .18); --tile-fill: #1e1609; --tile-warn: #683d12; --tile-crit: #7b2b23; --tile-key: rgba(35, 23, 4, .12); --tile-key-fg: #1e1609; --tile-key-press: rgba(35, 23, 4, .22); --lamp-warn: #683d12; --lamp-crit: #7b2b23; }
+:root[data-theme="glaze"] .tile[data-tone="info"] { --tile-bg: #55364c; --tile-fg: #f4eaf0; --tile-label: #dfcad8; --tile-data: #eddfe7; --tile-track: rgba(0, 0, 0, .28); --tile-fill: #f4eaf0; --tile-warn: #ebcc8e; --tile-crit: #f1b9ae; --tile-key: rgba(0, 0, 0, .25); --tile-key-fg: #f4eaf0; --tile-key-press: rgba(0, 0, 0, .38); --lamp-warn: #ebcc8e; --lamp-crit: #f1b9ae; }

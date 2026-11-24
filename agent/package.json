@@ -1,0 +1,12 @@
+{
+  "name": "phonebox-safe-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "wifi": "node src/wifi-cli.ts",
+    "test": "node --test test/"
+  }
+}

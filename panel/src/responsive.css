@@ -1,0 +1,316 @@
+/*
+ * Tiles that fit their size. The dashboard measures every tile and tags it:
+ *   data-sw = xs (<150px wide) s (<230) m (<360) l (<560) xl      data-sh = xs (<110px tall) s (<170) m (<260) l (<400) xl
+ * so a widget can show less when it is small and more when it is big, whatever span the owner dragged it to.
+ */
+
+/* every tile: less padding and a smaller label when short */
+.fit-rows.lay .tile[data-sh="xs"] { padding: 6px 10px; }
+.fit-rows.lay .tile[data-sh="xs"] > h3 { font-size: 13px; margin-bottom: 0; }
+.lay .tile[data-sw="xs"] > h3 { font-size: 13px; }
+
+/* clock */
+.fit-rows.lay .tile.clock[data-sh="xs"], .fit-rows.lay .tile.clock[data-sh="s"] { padding: 8px 12px; }
+.fit-rows.lay .tile.clock[data-sh="xxs"] .dial, .fit-rows.lay .tile.clock[data-sh="xs"] .dial, .fit-rows.lay .tile.clock[data-sh="s"] .dial, .fit-rows.lay .tile.clock[data-sh="xxs"] .fresh, .fit-rows.lay .tile.clock[data-sh="xs"] .fresh, .fit-rows.lay .tile.clock[data-sh="s"] .fresh, .fit-rows.lay .tile.clock[data-sh="m"] .fresh { display: none; }
+.fit-rows.lay .tile.clock[data-sh="xs"] .time { font-size: max(26px, min(36px, 26cqw)); }
+.fit-rows.lay .tile.clock[data-sh="s"] .time { font-size: max(26px, min(46px, 26cqw)); }
+.fit-rows.lay .tile.clock[data-sh="m"] .time { font-size: max(26px, min(58px, 26cqw)); }
+.lay .tile.clock[data-sw="xs"] .secs, .lay .tile.clock[data-sw="s"] .secs { display: none; }
+.fit-rows.lay .tile.clock[data-sh="xs"] .date, .fit-rows.lay .tile.clock[data-sh="s"] .date { font-size: 14px; }
+.fit-rows.lay .tile.clock[data-sh="m"] .dial { margin-top: 6px; padding: 6px 8px 4px; }
+.fit-rows.lay .tile.clock[data-sh="m"] .dial-cap { font-size: 14px; }
+.lay .tile.clock .analog-row { gap: 12px; }
+.fit-rows.lay .tile.clock[data-sh="xs"] .analog, .fit-rows.lay .tile.clock[data-sh="s"] .analog { width: 72px; }
+.fit-rows.lay .tile.clock[data-sh="xs"] .words, .fit-rows.lay .tile.clock[data-sh="s"] .words { font-size: min(24px, 11cqw); }
+
+/* numbers with a meter */
+.fit-rows.lay .stat[data-sh="xs"] .big { font-size: 24px; margin: 0 0 4px; }
+.fit-rows.lay .stat[data-sh="xs"] .sub { display: none; }
+.fit-rows.lay .stat[data-sh="s"] .big { font-size: max(18px, min(34px, 26cqw)); margin-bottom: 6px; }
+/* wide and short: the number on the left, label and meter on the right */
+.fit-rows.lay .stat:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; align-items: center; column-gap: 20px; }
+.fit-rows.lay .stat:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) > h3 { grid-column: 2; grid-row: 1; align-self: end; }
+.fit-rows.lay .stat:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) > .big { grid-column: 1; grid-row: 1 / span 2; margin: 0; font-size: max(18px, min(44px, 12cqw)); }
+.fit-rows.lay .stat:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) > .meter { grid-column: 2; grid-row: 2; margin: 0; align-self: start; }
+.fit-rows.lay .stat:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) > .sub { display: none; }
+
+/* weather, prayer times */
+.lay .wx .dim { display: block; }
+.lay .tile[data-sw="xs"] .wx svg { display: none; }
+.pc { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .pc { flex-direction: column; align-items: flex-start; gap: 0; }
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .pc .big { font-size: max(18px, min(30px, 18cqw)); }
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) .plist { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 18px; }
+.lay .tile[data-sw="xl"] .plist { grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 10px; }
+.lay .tile[data-sw="xl"] .plist .row { flex-direction: column; align-items: flex-start; gap: 0; }
+
+/* lists */
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .ev .t { font-size: 13px; }
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .zones { grid-template-columns: 1fr; }
+
+/* shortcuts and media keys */
+.fit-rows.lay .tile[data-sh="xs"] .shortcut { min-height: 40px; }
+.fit-rows.lay .tile[data-sh="xs"] .shortcut small { display: none; }
+.fit-rows.lay .tile[data-sh="xs"] .media { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.fit-rows.lay .tile[data-sh="xs"] .media button { min-height: 40px; }
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) .media { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) .media button { min-height: 44px; }
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) .media button span { display: inline; }
+
+/* charts: fewer rows when short */
+.fit-rows.lay .tile[data-sh="xs"] .trend ~ .trend { display: none; }
+.fit-rows.lay .tile[data-sh="s"] .trend ~ .trend ~ .trend { display: none; }
+.fit-rows.lay .tile[data-sh="xs"] .cores { display: none; }
+
+/* timers and tools */
+.fit-rows.lay .tile[data-sh="xs"] .timer { font-size: 24px; }
+.fit-rows.lay .tile[data-sh="s"] .timer { font-size: min(32px, 15cqw); }
+.fit-rows.lay .tile[data-sh="xs"] .btnrow button { min-height: 34px; }
+.lay .tile .breath { flex: 1; min-height: 0; }
+.fit-rows.lay .tile[data-sh="xs"] .breath, .fit-rows.lay .tile[data-sh="s"] .breath { display: none; }
+
+/* a clock wide enough puts the Day Dial beside the time instead of below it */
+.lay .tile.clock.face-digital[data-sw="xl"]:has(.dial) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 24px; align-content: center; align-items: center; }
+.lay .tile.clock.face-digital[data-sw="xl"]:has(.dial) > .time { grid-column: 1; grid-row: 1; }
+.lay .tile.clock.face-digital[data-sw="xl"]:has(.dial) > .date { grid-column: 1; grid-row: 2; }
+.lay .tile.clock.face-digital[data-sw="xl"]:has(.dial) > .fresh { grid-column: 1; grid-row: 3; }
+.lay .tile.clock.face-digital[data-sw="xl"]:has(.dial) > .dial { grid-column: 2; grid-row: 1 / span 3; margin: 0; display: block; }
+.fit-rows.lay .tile.clock.face-digital:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) .dial { padding: 4px 8px 2px; }
+.fit-rows.lay .tile.clock.face-digital:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) .dial-cap { font-size: 13px; margin-top: 0; }
+
+/* narrow trend rows: name and number on top, the chart across the full width below */
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .trend { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(14px, 1fr); row-gap: 2px; align-items: center; }
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .trend > .name { grid-column: 1; grid-row: 1; }
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .trend > .now { grid-column: 2; grid-row: 1; }
+.lay .tile:is([data-sw="xs"], [data-sw="s"]) .trend > .spark { grid-column: 1 / -1; grid-row: 2; height: 100%; min-height: 14px; }
+.fit-rows.lay .tile[data-sh="s"]:is([data-sw="xs"], [data-sw="s"]) .btnrow button { min-height: 34px; padding: 2px 4px; }
+.fit-rows.lay .tile[data-sh="s"]:is([data-sw="xs"], [data-sw="s"]) .btnrow { margin-top: 2px; gap: 3px; }
+.fit-rows.lay .tile[data-sh="s"]:is([data-sw="xs"], [data-sw="s"]) .timer { font-size: min(26px, 14cqw); line-height: 1.1; }
+
+/* ---------- camera switch ---------- */
+.ca { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.ca .note { margin: 0; }
+.tile[data-sw="xl"] .ca { flex-direction: row; align-items: center; gap: 20px; }
+.tile[data-sw="xl"] .ca-info { flex: 1 1 0; min-width: 0; }
+.tile[data-sw="xl"] .ca-act { flex: 0 1 240px; }
+.fit-rows.lay .tile[data-sh="xs"] .ca .note { display: none; }
+.ca-act .shortcut { width: 100%; }
+
+/* media keys fill the tile instead of floating at its top */
+.fit-rows.lay .tile .media { flex: 1; min-height: 0; grid-auto-rows: minmax(0, 76px); align-content: center; }
+.fit-rows.lay .tile .media button { min-height: 0; height: 100%; }
+
+/* prayer times: the short version shows the whole day too once the tile is wide */
+.tile .plist.pl-c { display: none; }
+.tile:is([data-sw="l"], [data-sw="xl"]) .plist.pl-c { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px 8px; margin-top: auto; padding-top: 6px; }
+.fit-rows.lay .tile[data-sh="xs"] .pl-c { display: none; }
+.pl-c .row { flex-direction: column; align-items: flex-start; gap: 0; min-height: 0; font-size: 13px; line-height: 1.25; }
+.pl-c .row .dim { font-size: 14px; }
+.row > span:last-child { white-space: nowrap; }
+.row > span > .dim { display: inline; }
+
+/* ---------- tiny tiles: one cell, show the one thing that matters ---------- */
+.lay .tile[data-sw="xxs"], .fit-rows.lay .tile[data-sh="xxs"] { padding: 5px 7px; border-radius: 12px; }
+.lay .tile[data-sw="xxs"] > h3, .fit-rows.lay .tile[data-sh="xxs"] > h3 { font-size: 13px; margin: 0; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bento.lay .tile[data-sw="xxs"] > h3 ~ :not(h3 + *):not(.liquid + *), .fit-rows.lay .tile[data-sw="xxs"]:is([data-sh="xxs"], [data-sh="xs"], [data-sh="s"]) > h3 ~ :not(h3 + *):not(.liquid + *), .fit-rows.lay .tile[data-sh="xxs"] > h3 ~ :not(h3 + *):not(.liquid + *) { display: none; }
+.bento.lay .tile[data-sw="xxs"] > h3 + *:not(.big), .fit-rows.lay .tile[data-sw="xxs"]:is([data-sh="xxs"], [data-sh="xs"], [data-sh="s"]) > h3 + *:not(.big), .fit-rows.lay .tile[data-sh="xxs"] > h3 + *:not(.big) { min-height: 0; overflow: hidden; font-size: 13px; }
+.lay .tile[data-sw="xxs"] > h3 + *:not(.row, .wx, .pc) .dim, .fit-rows.lay .tile[data-sh="xxs"] > h3 + *:not(.row, .wx, .pc) .dim, .lay .tile[data-sw="xxs"] > h3 + * .meter, .lay .tile[data-sw="xxs"] .endbtn { display: none; }
+.lay .tile[data-sw="xxs"] > h3 + * .name, .fit-rows.lay .tile[data-sh="xxs"] > h3 + * .name { white-space: nowrap; }
+.lay .tile[data-sw="xxs"] .pill { font-size: 13px; padding: 1px 6px; min-height: 0; }
+.lay .tile[data-sw="xxs"] .big, .fit-rows.lay .tile[data-sh="xxs"] .big { font-size: max(18px, min(22px, 24cqw)); margin: 0; }
+.lay .tile[data-sw="xxs"] .small, .fit-rows.lay .tile[data-sh="xxs"] .small { font-size: 14px; }
+.lay .tile.clock[data-sw="xxs"] .time, .fit-rows.lay .tile.clock[data-sh="xxs"] .time { font-size: max(26px, min(24px, 24cqw)); }
+.lay .tile.clock[data-sw="xxs"] .secs, .fit-rows.lay .tile.clock[data-sh="xxs"] .secs { display: none; }
+.lay .tile[data-sw="xxs"] .wx .dim, .fit-rows.lay .tile[data-sh="xxs"] .wx .dim, .lay .tile[data-sw="xxs"] .wx svg { display: none; }
+.lay .tile[data-sw="xxs"] .ca-info .note, .lay .tile[data-sw="xxs"] .ca-info { display: none; }
+.lay .tile[data-sw="xxs"] .ca-act .shortcut, .fit-rows.lay .tile[data-sh="xxs"] .ca-act .shortcut { min-height: 0; padding: 2px; font-size: 13px; }
+
+/* a tiny list shows its first line; shortcuts show their first button; media shows play/pause; prayer shows only the next time */
+.lay .tile[data-sw="xxs"] .shortcuts > :nth-child(n + 2), .fit-rows.lay .tile[data-sh="xxs"] .shortcuts > :nth-child(n + 2) { display: none; }
+.lay .tile[data-sw="xxs"] .shortcuts, .fit-rows.lay .tile[data-sh="xxs"] .shortcuts { grid-template-columns: 1fr; overflow: hidden; }
+.lay .tile[data-sw="xxs"] .shortcut, .fit-rows.lay .tile[data-sh="xxs"] .shortcut { min-height: 0; height: 100%; padding: 2px 4px; font-size: 13px; }
+.lay .tile[data-sw="xxs"] .shortcut small, .fit-rows.lay .tile[data-sh="xxs"] .shortcut small { display: none; }
+.lay .tile[data-sw="xxs"] .media > :not(:nth-child(2)), .fit-rows.lay .tile[data-sh="xxs"] .media > :not(:nth-child(2)) { display: none; }
+.lay .tile[data-sw="xxs"] .media, .fit-rows.lay .tile[data-sh="xxs"] .media { grid-template-columns: 1fr; }
+.lay .tile[data-sw="xxs"] .pc .next, .fit-rows.lay .tile[data-sh="xxs"] .pc .next { display: none; }
+.lay .tile[data-sw="xxs"] .zones > :nth-child(n + 2), .fit-rows.lay .tile[data-sh="xxs"] .zones > :nth-child(n + 2) { display: none; }
+.lay .tile[data-sw="xxs"] .row, .fit-rows.lay .tile[data-sh="xxs"] .row { min-height: 0; font-size: 13px; }
+
+/* a one-cell tile: the symbol stands in for the name */
+.lay .tile[data-sw="xxs"] > h3 .tl, .fit-rows.lay .tile[data-sh="xxs"] > h3 .tl { display: none; }
+.lay .tile[data-sw="xxs"] > h3 .ti svg, .fit-rows.lay .tile[data-sh="xxs"] > h3 .ti svg { width: 20px; height: 20px; }
+.lay .tile[data-sw="xxs"] > h3, .fit-rows.lay .tile[data-sh="xxs"] > h3 { margin-bottom: 2px; }
+
+/* the clock in a one-cell tile: just the time */
+.lay .tile.clock[data-sw="xxs"] > :not(.time), .fit-rows.lay .tile.clock[data-sh="xxs"] > :not(.time) { display: none; }
+/* text never goes below 13px: the very small tiles drop things instead */
+.fit-rows.lay .tile.clock[data-sh="xxs"] .date { display: none; }
+.fit-rows.lay .tile.clock[data-sh="xxs"] { padding: 6px 12px; justify-content: center; }
+.fit-rows.lay .tile.clock[data-sh="xxs"] .time { font-size: max(26px, min(34px, 26cqw)); }
+/* the Day Dial's own text shrinks with its box: in a narrow tile it would be unreadable, so it waits for room */
+.lay .tile.clock:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .dial { display: none; }
+
+/* big tiles get bigger text, so a large tile is read from further away rather than showing small print in a big box */
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) > h3 { font-size: 16px; }
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) > h3 .ti svg { width: 20px; height: 20px; }
+.lay .tile[data-sw="xl"] > h3 { font-size: 17px; }
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) .ev .t { font-size: 14px; }
+.lay .tile:is([data-sw="l"], [data-sw="xl"]) .pill { font-size: 15px; min-height: 28px; }
+
+/* ---------- breathing room: padding that keeps content off the edge, and sparse content centred ---------- */
+.lay .tile, .fit-rows.lay .tile { padding: 12px 14px; }
+.lay .tile:is([data-sw="xs"]), .fit-rows.lay .tile[data-sh="xs"] { padding: 9px 11px; }
+.lay .tile[data-sw="xxs"], .fit-rows.lay .tile[data-sh="xxs"] { padding: 6px 8px; }
+/* sparse tiles: the heading stays at the top, the content sits in the middle of the rest */
+.lay .tile.ctr { justify-content: center; padding-top: 40px; }
+.lay .tile.ctr > h3 { position: absolute; top: 12px; left: 14px; right: 14px; margin: 0; }
+.lay .tile.ctr .meter { margin-top: 8px; margin-bottom: 0; }
+.lay .tile[data-sw="xs"].ctr, .fit-rows.lay .tile[data-sh="xs"].ctr { padding-top: 34px; }
+.lay .tile[data-sw="xs"].ctr > h3, .fit-rows.lay .tile[data-sh="xs"].ctr > h3 { top: 9px; left: 11px; right: 11px; }
+.lay .tile[data-sw="xxs"].ctr, .fit-rows.lay .tile[data-sh="xxs"].ctr { padding-top: 30px; }
+.lay .tile[data-sw="xxs"].ctr > h3, .fit-rows.lay .tile[data-sh="xxs"].ctr > h3 { top: 6px; left: 8px; right: 8px; }
+.lay .tile.clock { justify-content: center; }
+
+/* controls that hang off the edge of a row stay inside the padding */
+.lay .endbtn { margin: -6px -2px -6px 4px; min-width: 40px; min-height: 40px; }
+.fit-rows.lay .endbtn { margin: -8px -2px -8px 4px; }
+/* the camera switch keeps its warning but never grows past its tile */
+.fit-rows.lay .tile:is([data-sh="xs"], [data-sh="s"]) .ca .note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fit-rows.lay .tile:is([data-sh="xs"], [data-sh="s"]) .ca .big-s { font-size: 1rem; }
+.fit-rows.lay .tile:is([data-sh="xs"], [data-sh="s"]) .ca-act .shortcut { min-height: 40px; }
+.fit-rows.lay .tile:is([data-sh="xs"], [data-sh="s"]) .ca { gap: 4px; }
+
+/* one-cell tiles: nothing may hang over the padding */
+.lay .tile[data-sw="xxs"] .shortcut .sc-main > svg, .fit-rows.lay .tile[data-sh="xxs"] .shortcut .sc-main > svg { display: none; }
+.lay .tile[data-sw="xxs"] .shortcut, .fit-rows.lay .tile[data-sh="xxs"] .shortcut { overflow: hidden; }
+.lay .tile[data-sw="xxs"] .media, .fit-rows.lay .tile[data-sh="xxs"] .media { padding: 2px; }
+.lay .tile[data-sw="xxs"]:not([data-sh="s"]):not([data-sh="m"]):not([data-sh="l"]):not([data-sh="xl"]) .trend > .name, .lay .tile[data-sw="xxs"]:not([data-sh="s"]):not([data-sh="m"]):not([data-sh="l"]):not([data-sh="xl"]) .trend > .now, .fit-rows.lay .tile[data-sh="xxs"]:not([data-sw="m"]):not([data-sw="l"]):not([data-sw="xl"]) .trend > .name, .fit-rows.lay .tile[data-sh="xxs"]:not([data-sw="m"]):not([data-sw="l"]):not([data-sw="xl"]) .trend > .now { display: none; }
+.lay .tile[data-sw="xxs"]:not([data-sh="s"]):not([data-sh="m"]):not([data-sh="l"]):not([data-sh="xl"]) .trend, .fit-rows.lay .tile[data-sh="xxs"]:not([data-sw="m"]):not([data-sw="l"]):not([data-sw="xl"]) .trend { grid-template-columns: minmax(0, 1fr); }
+.lay .tile[data-sw="xxs"]:not([data-sh="s"]):not([data-sh="m"]):not([data-sh="l"]):not([data-sh="xl"]) .trend > .spark { grid-column: 1; grid-row: 1; }
+.lay .tile[data-sw="xxs"] .row .dim, .fit-rows.lay .tile[data-sh="xxs"] .row .dim { min-width: 0; overflow: hidden; }
+.lay .tile[data-sw="xxs"] .pill, .fit-rows.lay .tile[data-sh="xxs"] .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lay .tile[data-sw="xxs"]:not([data-sh="s"]):not([data-sh="m"]):not([data-sh="l"]):not([data-sh="xl"]) .prog { grid-template-columns: minmax(0, 1fr); }
+.lay .tile[data-sw="xxs"]:not([data-sh="s"]):not([data-sh="m"]):not([data-sh="l"]):not([data-sh="xl"]) .prog > :not(.now), .fit-rows.lay .tile[data-sh="xxs"]:not([data-sw="m"]):not([data-sw="l"]):not([data-sw="xl"]) .prog > :not(.now) { display: none; }
+.lay .tile[data-sw="xxs"]:not([data-sh="s"]):not([data-sh="m"]):not([data-sh="l"]):not([data-sh="xl"]) .prog .now { text-align: left; font-size: 1.1875rem; }
+.lay .tile[data-sw="xxs"] .up, .lay .tile[data-sw="xxs"] .down { display: none; }
+.lay .tile[data-sw="xxs"] .row:has(.pill) .name, .fit-rows.lay .tile[data-sh="xxs"]:not([data-sw="m"]):not([data-sw="l"]):not([data-sw="xl"]) .row:has(.pill) .name { display: none; }
+.lay .tile[data-sw="xxs"] .row:has(.pill) .dim { width: 100%; }
+.lay .tile[data-sw="xxs"] textarea { margin: 2px; width: calc(100% - 4px); }
+.fit-rows.lay .tile[data-sh="xxs"] .ca-info { display: none; }
+
+/* a heading never shrinks away when a tile's content is taller than the tile */
+.lay .tile > h3 { flex: none; }
+/* the timer's presets: the first three when the tile is short, so the controls still fit */
+.fit-rows.lay .tile[data-sh="s"] .btnrow.presets button:nth-child(n + 4) { display: none; }
+.fit-rows.lay .tile[data-sh="xs"] .btnrow.presets { display: none; }
+/* the wide, short stat keeps its own grid: the heading is part of it, not pinned to the top */
+.fit-rows.lay .stat.ctr:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) { padding-top: 12px; }
+.fit-rows.lay .stat.ctr:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) > h3 { position: static; margin: 0; }
+
+/* ---------- landscape fixes for the built-in pages ---------- */
+.row .name { min-width: 2.4em; }
+.fit-rows .row.wrapit .dim { white-space: normal; text-align: right; min-width: 0; }
+.home-fit .fit-shortcuts .shortcuts { grid-auto-columns: minmax(96px, 1fr); }
+.home-fit .shortcut small { display: none; }
+.home-fit .shortcut .sc-main { gap: 8px; }
+@media (orientation: landscape) and (max-height: 600px) { .gear { width: 34px; height: 34px; border-radius: 16px; right: 6px; bottom: 3px; } .gear svg { width: 18px; height: 18px; } }
+.fit-rows:not(.lay) .tile.tool { justify-content: center; }
+
+/* the analog face in the fixed landscape layout: a smaller face, and the day dial reduced to its caption, so nothing is pushed out of the top of the tile */
+.analog-row { flex: none; }
+.home-fit .clock.face-analog .analog-row .analog { width: 70px; }
+.home-fit .clock.face-analog .dial svg { display: none; }
+.home-fit .clock.face-analog .dial { margin-top: 4px; padding: 0; background: none; box-shadow: none; }
+
+/* rows: a value that is too long for a narrow tile is shortened instead of pushing the tile wider; a status pill (containers) keeps inside its row */
+.lay .row .dim { min-width: 0; }
+.lay .row .dim { flex: 0 1 auto; }
+.lay .row .dim .pill { display: block; min-width: 0; max-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lay .row .dim:not(:has(svg, button)) { display: block; max-width: 68%; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.lay .row.wrapit .dim { max-width: 100%; white-space: normal; }
+/* one cell: the label of a row gives way to its value */
+.lay .tile[data-sw="xxs"] .row .name { display: none; }
+.lay .tile[data-sw="xxs"] .row .dim { max-width: 100%; }
+
+/* weather: the text beside the icon is allowed to shrink and wrap instead of running out of the tile */
+.wx > :not(svg) { min-width: 0; }
+.wx .dim, .wx .big { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---- the narrowest tiles (one cell wide): nothing may run out of the tile ----
+   Rows give their name a line of its own and put the value (and any button) under it; only the first three rows stay in a short tile. */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .row:not(.wrapit) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; row-gap: 0; min-height: 0; align-items: center; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .row:not(.wrapit) > :first-child { grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]):is([data-sh="xxs"], [data-sh="xs"], [data-sh="s"], [data-sh="m"]) .row ~ .row ~ .row ~ .row { display: none; }
+/* a bar with a name and a value: the bar goes under them */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) :is(.prog, .trend) { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) :is(.prog, .trend) > :is(.spark, .meter, [role="meter"], svg) { grid-column: 1 / -1; grid-row: 2; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .trend .spark { height: 22px; }
+/* the camera tile's explanation goes; its title and button stay */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .ca-info { display: none; }
+/* timers keep a readable figure and shorter keys in a short tile */
+.lay .tile .timer { font-size: max(13px, min(48px, 20cqw)); }
+.lay .tile:is([data-sh="s"], [data-sh="m"]) .btnrow button { min-height: 34px; }
+
+/* ---- one cell wide, round two ---- */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]):is([data-sh="xxs"], [data-sh="xs"], [data-sh="s"], [data-sh="m"]) :is(.trend ~ .trend ~ .trend, .prog ~ .prog ~ .prog ~ .prog) { display: none; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .row:not(.wrapit) > :not(:first-child) { min-width: 0; font-size: .8125rem; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow { flex-wrap: wrap; row-gap: 2px; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button { min-width: 0; padding-inline: 6px; }
+.lay .tile:is([data-sh="s"], [data-sh="m"]) .btnrow button { min-height: 30px; }
+.lay .camtile[data-sh="xxs"] .cam-msg { font-size: .75rem; line-height: 1.2; padding: 2px 4px; }
+/* a one-cell-wide tile: the keys go two to a line instead of squeezing five onto one */
+.fit-rows.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow { flex-wrap: wrap; }
+.fit-rows.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button { flex: 1 1 40%; font-size: .8125rem; }
+.lay .camtile[data-sh="xxs"] .cam-msg { overflow: hidden; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) :is(.prog, .trend) { row-gap: 0; line-height: 1.05; }
+.fit-rows.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow:not(.presets) button { flex: 1 1 100%; }
+.fit-rows.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow:not(.presets) { gap: 4px; }
+
+/* ---- the last few pixels ---- */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .trend .spark { height: 18px; }
+.lay .camtile[data-sh="xxs"] .cam-msg { font-size: .8125rem; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+/* an arrow-and-figure row (Network) stays on one line in a narrow tile; its icon is not a "name" */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .row.small { display: flex; }
+/* a battery or trend row's percentage never splits across lines in a narrow tile */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) :is(.prog, .trend) .now { white-space: nowrap; overflow-wrap: normal; }
+/* a battery or progress row one cell wide: the name gets the whole first line, the bar and its value share the second */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .prog > .name { grid-column: 1 / -1; grid-row: 1; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .prog > :is(.meter, [role="meter"]) { grid-column: 1; grid-row: 2; align-self: center; }
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .prog > .now { grid-column: 2; grid-row: 2; }
+
+
+/* ---------- design pass (2026-11-19) ---------- */
+/* the settings key floats over the page: see-through and quiet until touched, so it never hides the tile under it */
+.gear { background: transparent; box-shadow: none; opacity: .55; transition: opacity 200ms var(--ease-out); }
+.gear:active, .gear:focus-visible { opacity: 1; background: var(--surface); }
+/* Sleep needs the same hold as Shut down, but it is harmless and quick to undo, so it is drawn as an ordinary key */
+.shortcut.danger.calm { background: var(--tile-key); color: var(--tile-key-fg); }
+/* a long title in a tile about one cell wide gives way to its icon instead of ending in "..." */
+.lay .tile[data-sw="xs"] > h3[data-long] .tl { display: none; }
+.lay .tile[data-sw="xs"] > h3[data-long] .ti svg { width: 20px; height: 20px; }
+/* the unit next to a lone figure */
+.tile .big .unit { font-size: .45em; margin-left: .2em; color: var(--tile-data); font-family: var(--font); }
+/* event and message titles get two lines where the tile is at least two rows tall */
+.lay .tile:is([data-sh="m"], [data-sh="l"], [data-sh="xl"]) .ev > div:first-child, .fit-rows:not(.lay) .ev > div:first-child,
+.lay .tile:is([data-sh="m"], [data-sh="l"], [data-sh="xl"]) .msg .mt b, .fit-rows:not(.lay) .msg .mt b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* one row high and about one cell wide: a row keeps its name and its figure and drops the chart, which says nothing without them */
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .trend { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .trend.trend > :is(.name, .now):is(.name, .now) { display: inline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .trend > .spark { display: none; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .prog { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .prog.prog > :is(.name, .now):is(.name, .now) { display: inline; white-space: nowrap; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .prog > .meter { display: none; }
+/* a container row in a small tile: its name and the key, not an unnamed status badge */
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]):has(.endbtn.ctl) .row.row > .name.name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]):has(.endbtn.ctl) .row .pill { display: none; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]):has(.endbtn.ctl) .row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) :is(.trend ~ .trend, .prog ~ .prog) { display: none; }
+/* device batteries: the device name has priority over the meter beside it */
+.tile.tile .prog.prog.prog.wn { grid-template-columns: minmax(0, max-content) minmax(36px, 1fr) auto; }
+.tile .prog.wn > .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60cqw; }
+/* the end / manage keys in a narrow tile sit inside the row instead of reaching past its edge */
+.lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .endbtn { margin: -4px 0 -4px 2px; min-width: 36px; min-height: 36px; }
+/* a one-cell tile: no End key (too cramped to aim for, the full list has it), no day change next to a price, and a unit that stays readable */
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) .row .endbtn:not(.ctl) { display: none; }
+.fit-rows.lay .tile[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) .row :is(.up, .down) { display: none; }
+.tile .big .unit { font-size: max(13px, .45em); }

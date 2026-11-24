@@ -1,0 +1,156 @@
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { AdbTunnel, adbCandidates, resolveAdb } from './adb.ts';
+import { ConfigStore } from './config.ts';
+import { CameraHub } from './cameras.ts';
+import { PcControls } from './controls.ts';
+import { CameraAccess, DeviceBatteries } from './devices.ts';
+import { LocalExtras } from './local-extras.ts';
+import { OnlineFeeds } from './online.ts';
+import { SystemSampler } from './sampler.ts';
+import { powerShellIconReader, ShortcutIcons } from './icons.ts';
+import { shortcutLauncher } from './launch.ts';
+import { createAgent } from './server.ts';
+import { SettingsSessions } from './sessions.ts';
+import { detectHosts, WifiPki } from './wifi.ts';
+
+const dataDir = process.env.PHONEBOX_DATA ?? join(homedir(), '.phonebox-safe');
+const mainPort = Number(process.env.PHONEBOX_PORT ?? 8765);
+
+// Settings live in config.json and are read at startup. The Settings page (PC only, admin only) can edit
+// them; it validates everything, shows what will change, keeps backups, and restarts the agent to apply.
+// Anything invalid in the file is dropped (and reported here) rather than stopping the agent.
+const store = new ConfigStore(dataDir, mainPort);
+const loaded = store.load();
+const config = loaded.config;
+for (const e of loaded.errors) console.log(`config.json: ${e}`);
+for (const w of loaded.warnings) console.log(`config.json (note): ${w}`);
+if (loaded.errors.length) console.log('config.json has problems; the valid parts are used. Fix them on the Settings page (scripts\\settings.cmd).');
+
+// Built panel (run `npm run build` in ../panel). Served from the agent so one process is enough.
+const panelDir = process.env.PHONEBOX_PANEL ?? join(import.meta.dirname, '..', '..', 'panel', 'dist');
+
+// Read-only machine stats, sampled in the background and cached (one sampler however many panels poll).
+const statsCfg = config.stats ?? {};
+const sampler = new SystemSampler({
+  features: { disks: statsCfg.disks, network: statsCfg.network, processes: statsCfg.processes },
+  disks: statsCfg.diskPaths,
+  log: (m) => console.log(m),
+});
+sampler.start();
+
+// Optional local extras (GPU, battery, Wi-Fi signal, top by CPU, ping, containers) and internet feeds (weather, ...).
+const extras = new LocalExtras({
+  features: { gpu: statsCfg.gpu, battery: statsCfg.battery, processes: statsCfg.processes, wifi: statsCfg.wifi, wifiName: statsCfg.wifiName },
+  ping: statsCfg.ping,
+  docker: statsCfg.docker,
+  log: (m) => console.log(m),
+});
+extras.start();
+
+// Connected Bluetooth device batteries (read-only), off unless enabled.
+const devices = new DeviceBatteries({ log: (m) => console.log(m) });
+if (statsCfg.deviceBatteries === true) devices.start();
+
+// Live cameras on your own network (off unless some are set up in config.json).
+const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg: config.cameras?.path ?? undefined, log: (m) => console.log(m) });
+if (cameras.size) console.log(`cameras: ${cameras.size} configured (pulled by the agent only while someone is watching)`);
+
+// Actions on the PC (media keys, ending programs, sound, camera privacy switch, containers): off unless enabled in config.json.
+const controls = new PcControls({
+  config: config.controls ?? {},
+  cameraAccess: config.controls?.cameraAccess ? new CameraAccess() : undefined,
+  containers: () => (extras.latest().containers ?? []).map((c) => c.name),
+  dockerCommand: statsCfg.docker?.command,
+  // only programs currently shown in the Top lists can be ended
+  listed: () => [...(sampler.latest().top ?? []).map((p) => p.name), ...(extras.latest().topCpu ?? []).map((p) => p.name)],
+});
+if (controls.info.media) console.log('controls: media and volume keys are enabled');
+if (controls.info.kill) console.log('controls: ending programs from the Top lists is enabled (with confirmation)');
+if (controls.info.audio) console.log('controls: volume, microphone mute and the level meter are enabled');
+if (controls.info.nowPlaying) console.log('controls: now playing (title, artist, cover), seeking and choosing the player are enabled');
+if (controls.info.audioDevices) console.log('controls: switching the default sound device is enabled');
+if (controls.info.cameraAccess) console.log('controls: the camera privacy switch is enabled (allowing needs a hold)');
+if (controls.info.docker) console.log('controls: starting, stopping and restarting listed containers is enabled (with confirmation)');
+if (controls.info.power) console.log(`controls: power buttons are enabled (${controls.info.power.join(', ')}); shutdown, restart and sleep need a hold on the phone`);
+
+const feeds = new OnlineFeeds(config.feeds ?? {}, { log: (m) => console.log(m) });
+feeds.start();
+if (feeds.active().length) {
+  console.log(`feeds: the agent will fetch ${feeds.active().join(', ')} from the internet (the phone never does)`);
+}
+
+// Wi-Fi mode (off unless enabled AND set up). Port and address were already validated with the rest of the config.
+const wifiCfg = config.wifi ?? {};
+let wifi: { pki: WifiPki; hosts: ReturnType<typeof detectHosts>; port: number; bind: string } | undefined;
+if (wifiCfg.enabled === true) {
+  const pki = new WifiPki(join(dataDir, 'wifi'));
+  if (!pki.hasCa()) console.log('Wi-Fi mode is enabled but not set up yet. Run:  npm.cmd run wifi -- init');
+  else wifi = { pki, hosts: detectHosts(), port: wifiCfg.port ?? 8766, bind: wifiCfg.bind ?? '0.0.0.0' };
+}
+
+// The Settings page can list and revoke enrolled Wi-Fi phones whenever a CA exists.
+const settingsPki = wifi?.pki ?? (existsSync(join(dataDir, 'wifi', 'ca.crt')) ? new WifiPki(join(dataDir, 'wifi')) : undefined);
+// run-agent.cmd sets this and starts the agent again after exit code 75, so the page can offer "Save and restart".
+const supervised = process.env.PHONEBOX_SUPERVISED === '1';
+
+const shortcutIcons = new ShortcutIcons({ dir: join(dataDir, 'icons'), read: powerShellIconReader, log: (m) => console.log(m) });
+const agent = createAgent({
+  dataDir,
+  wifi,
+  controls,
+  cameras,
+  settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki },
+  stats: () => ({ ...sampler.latest(), ...extras.latest(), ...feeds.latest(), ...devices.latest(), controls: controls.info }),
+  panelDir: existsSync(join(panelDir, 'index.html')) ? panelDir : undefined,
+  shortcuts: config.shortcuts ?? [],
+  rules: config.rules ?? [],
+  port: mainPort,
+  allowedOrigins: (process.env.PHONEBOX_ALLOWED_ORIGINS ?? '').split(',').filter(Boolean),
+  runner: shortcutLauncher(),
+  shortcutIcons,
+});
+
+const port = await agent.listen();
+void shortcutIcons.load(config.shortcuts ?? []);
+console.log(`phonebox-safe agent on http://127.0.0.1:${port}`);
+console.log(`admin key file: ${join(dataDir, 'admin.key')}`);
+console.log(existsSync(join(panelDir, 'index.html'))
+  ? `panel: open http://127.0.0.1:${port}/   settings: run scripts\\settings.cmd`
+  : `panel not built (expected ${panelDir}); run "npm run build" in panel/`);
+
+if (wifi) {
+  try {
+    const wp = await agent.listenWifi();
+    const urls = wifi.hosts.ips.filter((i) => i !== '127.0.0.1').map((i) => `https://${i}:${wp}/`);
+    console.log(`wifi: listening on ${wifi.bind}:${wp} (client certificate required); phone URL: ${urls.join('  ') || '(no LAN address found)'}`);
+    console.log(`wifi: ${wifi.pki.listDevices().length} phone(s) enrolled`);
+  } catch (e) {
+    console.log(`wifi: could not start: ${(e as Error).message}`);
+  }
+}
+
+// Phone tunnel: plug the phone in and it just works (adb reverse for this one port, nothing else).
+const adbCfg = config.adb ?? {};
+if (adbCfg.enabled !== false) {
+  const adb = await resolveAdb(adbCandidates(process.env, adbCfg.path));
+  if (!adb) {
+    console.log('adb not found, so the phone tunnel is off. Install Android platform-tools, or set its path on the Settings page.');
+  } else {
+    try {
+      new AdbTunnel({
+        adb,
+        port,
+        serial: adbCfg.serial,
+        openOnConnect: adbCfg.openOnConnect,
+        fullscreen: adbCfg.fullscreen,
+        browser: adbCfg.browser,
+        log: (m) => console.log(m),
+      }).start();
+      console.log(`adb: watching for phones (${adb})`);
+    } catch (e) {
+      console.log(`adb tunnel disabled: ${(e as Error).message}`);
+    }
+  }
+}

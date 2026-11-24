@@ -1,0 +1,117 @@
+/*
+ * Ambient motion that belongs to each widget, drawn behind its content and only where the tile has empty space
+ * (the dashboard sets data-room to "some" or "lots" after measuring). Full tiles stay still, and a phone that asks
+ * for reduced motion gets none of it. Everything here moves with transform, opacity or a mask position only.
+ */
+.tile > .amb { display: none; position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.lay .tile:is([data-room="some"], [data-room="lots"]) > .amb { display: block; }
+.lay .tile { isolation: isolate; overflow: clip; }
+.amb::before, .amb::after { content: ""; position: absolute; }
+
+@keyframes pb-spin { to { transform: rotate(360deg); } }
+@keyframes pb-ripple { 0% { transform: translate(-50%, -50%) scale(1); opacity: .5; } 100% { transform: translate(-50%, -50%) scale(14); opacity: 0; } }
+@keyframes pb-scan { from { transform: translateX(-80px); } to { transform: translateX(calc(100cqw + 80px)); } }
+@keyframes pb-drift-x { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
+@keyframes pb-twinkle { 0%, 100% { opacity: .15; } 50% { opacity: .75; } }
+@keyframes pb-beat { to { transform: translateX(-120px); } }
+@keyframes pb-tick { to { transform: translateX(-140px); } }
+@keyframes pb-globe { from { transform: scaleX(1); } to { transform: scaleX(.12); } }
+@keyframes pb-flash { 0%, 90%, 100% { opacity: 0; } 92%, 96% { opacity: .22; } 94% { opacity: .05; } }
+@keyframes pb-haze { to { background-position: 90px 40px, -120px 60px, 70px -50px; } }
+@keyframes pb-wave { from { transform: translateX(0); } to { transform: translateX(64px); } }
+
+/* ---- the level of a stat: a liquid that rises with CPU, memory, battery and drive use ---- */
+.tile .liquid { display: none; }
+.lay .tile:is([data-room="some"], [data-room="lots"]) .liquid { display: block; position: absolute; left: 0; right: 0; bottom: 0; height: clamp(14%, calc(var(--p) * 1%), 100%); z-index: -1; pointer-events: none; transition: height .8s ease; }
+.liquid::after { content: ""; position: absolute; inset: 8px 0 0 0; background: var(--tile-fill); opacity: .13; }
+.liquid::before { content: ""; position: absolute; left: 0; right: 0; top: -2px; height: 12px; background: var(--tile-fill); opacity: .22;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='12' viewBox='0 0 64 12'%3E%3Cpath d='M0 6C10 0 22 0 32 6s22 6 32 0V12H0z'/%3E%3C/svg%3E") repeat-x 0 0 / 64px 12px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='12' viewBox='0 0 64 12'%3E%3Cpath d='M0 6C10 0 22 0 32 6s22 6 32 0V12H0z'/%3E%3C/svg%3E") repeat-x 0 0 / 64px 12px;
+  animation: pb-wave 4.5s linear infinite; }
+
+/* ---- clock: a second hand sweeping around rings, once a minute ---- */
+.amb-sweep::before { right: -35%; bottom: -75%; width: 150%; aspect-ratio: 1; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 78%, color-mix(in srgb, var(--tile-fill) 34%, transparent) 100%); opacity: .55; animation: pb-spin 60s linear infinite; }
+.amb-sweep::after { right: -35%; bottom: -75%; width: 150%; aspect-ratio: 1; border-radius: 50%; background: repeating-radial-gradient(circle, transparent 0 34px, color-mix(in srgb, var(--tile-fg) 14%, transparent) 34px 35px); opacity: .5; }
+
+/* ---- weather: the scene follows the conditions ---- */
+.amb-wx-sun::before { right: -8%; top: -30%; width: 62%; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--tile-fill) 36%, transparent) 0 5deg, transparent 5deg 15deg); -webkit-mask: radial-gradient(circle, transparent 0 24%, #000 25% 70%, transparent 72%); mask: radial-gradient(circle, transparent 0 24%, #000 25% 70%, transparent 72%); opacity: .5; animation: pb-spin 90s linear infinite; }
+.amb-wx-sun::after { right: 2%; top: -14%; width: 50%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fill) 38%, transparent), transparent 68%); animation: pb-twinkle 6s ease-in-out infinite; }
+.amb-wx-cloud::before, .amb-wx-cloud::after { height: 34%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--tile-fg) 15%, transparent), transparent); filter: blur(2px); animation: pb-drift-x 16s ease-in-out infinite alternate; }
+.amb-wx-cloud::before { left: 10%; bottom: 12%; width: 62%; }
+.amb-wx-cloud::after { left: 40%; bottom: 36%; width: 52%; animation-duration: 22s; animation-direction: alternate-reverse; }
+.amb-wx-rain::before { inset: 0; background: repeating-linear-gradient(104deg, transparent 0 11px, color-mix(in srgb, var(--tile-fg) 24%, transparent) 11px 12px); background-size: 40px 80px; -webkit-mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); animation: pb-rain .7s linear infinite; }
+.amb-wx-snow::before { inset: 0; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 55%, transparent) 1.6px, transparent 2.4px) 0 0 / 38px 38px, radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 35%, transparent) 1.2px, transparent 2px) 14px 20px / 57px 57px; animation: pb-snow 9s linear infinite; }
+.amb-wx-fog::before, .amb-wx-fog::after { left: -20%; right: -20%; height: 26%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tile-fg) 14%, transparent), transparent); filter: blur(3px); animation: pb-drift-x 14s ease-in-out infinite alternate; }
+.amb-wx-fog::before { bottom: 8%; }
+.amb-wx-fog::after { bottom: 34%; animation-duration: 19s; animation-direction: alternate-reverse; }
+.amb-wx-storm::before { inset: 0; background: repeating-linear-gradient(104deg, transparent 0 11px, color-mix(in srgb, var(--tile-fg) 22%, transparent) 11px 12px); background-size: 40px 80px; -webkit-mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); animation: pb-rain .6s linear infinite; }
+.amb-wx-storm::after { inset: 0; background: color-mix(in srgb, var(--tile-fg) 80%, transparent); opacity: 0; animation: pb-flash 7s linear infinite; }
+
+/* ---- prayer times: a crescent and twinkling stars ---- */
+.amb-stars::before { right: 10%; top: 8%; width: 34px; height: 34px; border-radius: 50%; box-shadow: -9px 5px 0 0 color-mix(in srgb, var(--tile-fg) 36%, transparent); animation: pb-twinkle 7s ease-in-out infinite; }
+.amb-stars::after { inset: 0; background: radial-gradient(circle at 18% 70%, var(--tile-fg) 0 1.5px, transparent 2px), radial-gradient(circle at 52% 82%, var(--tile-fg) 0 1.2px, transparent 2px), radial-gradient(circle at 78% 60%, var(--tile-fg) 0 1.6px, transparent 2.2px), radial-gradient(circle at 36% 92%, var(--tile-fg) 0 1px, transparent 2px), radial-gradient(circle at 90% 88%, var(--tile-fg) 0 1.3px, transparent 2px); animation: pb-twinkle 4.5s ease-in-out infinite; animation-delay: -1.5s; }
+
+/* ---- air quality: haze drifting ---- */
+.amb-haze::before { inset: -10%; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 16%, transparent) 0 1.8px, transparent 2.6px) 0 0 / 47px 47px, radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 12%, transparent) 0 2.4px, transparent 3.4px) 20px 30px / 71px 71px, radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 9%, transparent) 0 3.4px, transparent 4.6px) 40px 10px / 103px 103px; filter: blur(1px); animation: pb-haze 40s linear infinite; }
+
+/* ---- wi-fi, latency, bluetooth: signal rings spreading from a corner ---- */
+@keyframes pb-ring { 0% { transform: scale(.08); opacity: .7; } 100% { transform: scale(1); opacity: 0; } }
+.amb-ripple::before, .amb-ripple::after { right: -36px; bottom: -36px; width: 170px; height: 170px; border-radius: 50%; background: radial-gradient(circle, transparent 0 56%, color-mix(in srgb, var(--tile-fill) 70%, transparent) 57% 59%, transparent 61%); transform: scale(.08); transform-origin: center; animation: pb-ring 3.6s ease-out infinite; }
+.amb-ripple::after { animation-delay: -1.8s; }
+
+/* ---- uptime: a heartbeat that keeps going ---- */
+.amb-beat::before { left: 0; right: 0; bottom: 6%; height: 36px; background: var(--tile-fill); opacity: .2;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='44' viewBox='0 0 120 44'%3E%3Cpath d='M0 24H36l5 0 5-16 7 32 6-16H120' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 120px 44px;
+  animation: pb-beat 2.4s linear infinite; }
+
+/* ---- network: data flowing down (download) and up (upload) ---- */
+.amb-flow::before, .amb-flow::after { top: 0; bottom: 0; width: 12px; background: radial-gradient(circle, var(--tile-fill) 0 2px, transparent 2.6px) 0 0 / 12px 22px repeat-y; opacity: .38; -webkit-mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+.amb-flow::before { right: 16px; animation: pb-flow-down 1.8s linear infinite; }
+.amb-flow::after { right: 40px; animation: pb-flow-up 2.6s linear infinite; opacity: .26; }
+
+/* ---- trends: a scan line moving across the charts ---- */
+.amb-scan::before { top: 0; bottom: 0; left: 0; width: 80px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tile-fill) 22%, transparent), transparent); animation: pb-scan 6s linear infinite; }
+
+/* ---- prices: a chart line scrolling past ---- */
+.amb-ticker::before { left: 0; right: 0; bottom: 8%; height: 46%; background: var(--tile-fill); opacity: .22;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='46' viewBox='0 0 140 46'%3E%3Cpath d='M0 30L18 22 34 28 52 10 70 20 90 8 108 26 124 16 140 30' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x 0 0 / 140px 46px;
+  animation: pb-tick 7s linear infinite; }
+
+/* ---- gpu: a fan, spinning faster the harder the card works ---- */
+.amb-fan::before { right: -10%; bottom: -30%; width: 56%; opacity: .7; aspect-ratio: 1; border-radius: 50%; background: conic-gradient(from 0deg, color-mix(in srgb, var(--tile-fill) 30%, transparent) 0 22deg, transparent 22deg 72deg, color-mix(in srgb, var(--tile-fill) 30%, transparent) 72deg 94deg, transparent 94deg 144deg, color-mix(in srgb, var(--tile-fill) 30%, transparent) 144deg 166deg, transparent 166deg 216deg, color-mix(in srgb, var(--tile-fill) 30%, transparent) 216deg 238deg, transparent 238deg 288deg, color-mix(in srgb, var(--tile-fill) 30%, transparent) 288deg 310deg, transparent 310deg 360deg); -webkit-mask: radial-gradient(circle, transparent 0 14%, #000 15% 100%); mask: radial-gradient(circle, transparent 0 14%, #000 15% 100%); animation: pb-spin 2.2s linear infinite; }
+
+/* ---- world clocks: a globe turning ---- */
+.amb-globe::before { right: 2%; bottom: -12%; width: 40%; aspect-ratio: 1; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--tile-fg) 28%, transparent); }
+.amb-globe::after { right: 2%; bottom: -12%; width: 40%; aspect-ratio: 1; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--tile-fg) 24%, transparent); animation: pb-globe 6s ease-in-out infinite alternate; }
+
+/* ---- timers that are running: rings pulsing out from the middle ---- */
+.amb-ring::before, .amb-ring::after { left: 50%; top: 56%; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--tile-fill); animation: pb-ripple 3s ease-out infinite; }
+.amb-ring::after { animation-delay: -1.5s; }
+
+
+@media (prefers-reduced-motion: reduce) {
+  .amb::before, .amb::after, .liquid::before { animation: none !important; }
+}
+
+/* ---- the looping patterns move as layers (transform), not by sliding their background, so nothing repaints each frame.
+   Each layer is one pattern period larger on the side it moves away from, so the loop has no seam; fades that must stay
+   still live on the .amb box itself. Graphite only: the other styles draw these ambients their own way. ---- */
+:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) :is(.amb-wx-rain, .amb-wx-storm) { -webkit-mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); }
+:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) :is(.amb-wx-rain, .amb-wx-storm)::before { inset: -80px -40px 0 0; -webkit-mask: none; mask: none; }
+@keyframes pb-rain { to { transform: translate(-40px, 80px); } }
+/* snow: two flake layers falling at different speeds, one on each pseudo element */
+:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) .amb-wx-snow::before { inset: -120px 0 0 -18px; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 55%, transparent) 1.6px, transparent 2.4px) 0 0 / 38px 38px; }
+:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) .amb-wx-snow::after { inset: -150px -26px 0 0; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 35%, transparent) 1.2px, transparent 2px) 14px 20px / 57px 57px; animation: pb-snow-b 9s linear infinite; }
+@keyframes pb-snow { to { transform: translate(18px, 120px); } }
+@keyframes pb-snow-b { to { transform: translate(-26px, 150px); } }
+/* network flow (Graphite and Glazed Tile): the fade sits on the box, the two dotted columns slide one dot spacing */
+:root:is(:not([data-theme]), [data-theme="graphite"], [data-theme="glaze"], [data-theme="midnight"]) .amb-flow { -webkit-mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+:root:is(:not([data-theme]), [data-theme="graphite"], [data-theme="glaze"], [data-theme="midnight"]) .amb-flow::before { top: -24px; bottom: 0; -webkit-mask: none; mask: none; }
+:root:is(:not([data-theme]), [data-theme="graphite"], [data-theme="glaze"], [data-theme="midnight"]) .amb-flow::after { top: 0; bottom: -24px; -webkit-mask: none; mask: none; }
+@keyframes pb-flow-down { to { transform: translateY(22px); } }
+@keyframes pb-flow-up { to { transform: translateY(-22px); } }
+/* the stat liquid level scales from the floor instead of changing height; its wave crest is counter-scaled so it keeps its shape */
+.lay .tile:is([data-room="some"], [data-room="lots"]) .liquid { height: 100%; transform: scaleY(clamp(.14, calc(var(--p, 0) / 100), 1)); transform-origin: bottom; transition: transform 300ms var(--ease-out); }
+.liquid::before { scale: 1 calc(1 / clamp(.14, calc(var(--p, 0) / 100), 1)); transform-origin: top; }

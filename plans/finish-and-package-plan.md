@@ -1,0 +1,90 @@
+# PhoneBox Safe 1.0: finish and package
+
+Date: 24 Nov 2026. Decisions taken: a **native Android app** on the phone, a **Windows installer** on the PC, and a release that **other people** can install without a terminal.
+
+## Where it stands (checked 24 Nov)
+
+| Area | State |
+|---|---|
+| Agent | 247 tests pass. Zero runtime dependencies. Runs `.ts` directly on Node 26. |
+| Phone panel | Builds clean. Five styles. Every widget fits at the phone's 814×384 in every style (2,475 placements checked). |
+| Settings page | Works end to end: layout editor, widgets, shortcuts, rules, network, keys, backups, activity. |
+| Shortcuts | Fixed 24 Nov (quotes, `.lnk`, 15 s kill) and now show each program's icon. |
+| Phone today | Chrome tab over USB (`adb reverse`), opened and made full screen by the agent. |
+| Install today | Needs Node, `npm` commands, and scripts in `scripts\`. No version control. |
+
+## Problems found
+
+Fix in phase 1 unless marked.
+
+1. **Currency never loads for you.** Frankfurter (ECB) has no AED, so all 158 fetches since 15 Nov returned 404. Switch to a source that covers AED, or reject unsupported codes when saving.
+2. **The agent sometimes crashes on restart** (`EADDRINUSE` on 8765, 10 times in the log). The supervisor brings it back after 10 s. It should wait for the port instead.
+3. **Stats commands fail now and then** (Top CPU 27×, network 6×, GPU 4×). They recover, but the log fills. Retry once, then log a single line.
+4. **No version control.** Nothing is in git, so there is no history and no safe rollback. Do this first.
+5. **Docs are out of date.** The README says 158 tests and names Surreal and Manga, which were removed. PRODUCT.md and DESIGN.md also list styles that no longer exist and do not mention Midnight Deck.
+6. **Leftovers would ship.** There are unused font packages (Potta One, Reggae One, IBM Plex Mono) and 3 MB of `panel/backup` and `panel/archive`.
+7. **Wi-Fi mode was never tried on a real phone**, and setting it up needs `npm.cmd run wifi -- …` commands. (Phase 2.)
+8. **Housekeeping for you:** two device keys are both named "my phone", and there is a Wi-Fi certificate named "iPhone". Revoke any you no longer use.
+9. **Not yet tried for real:** switching the default sound device, panic mute, push-to-talk, and the Steam and WhatsApp `.lnk` shortcuts from an actual tap.
+10. **Small rough edges:** 1×1 tiles with several keys and the Now Playing seek bar are under 44 px. The Settings widget picker is cramped below about 900 px wide.
+
+## Phase 1: make it solid (about 2 days)
+
+- `git init`, a `.gitignore` (node_modules, dist, backups, data), and a first commit of today's state.
+- Fix problems 1–3, 5 and 6, and the 44 px targets in 10.
+- Try item 9 on the PC with you present. Each one changes live audio or opens the mic.
+- Version everything as 1.0.0-beta.
+
+**Done when** the tests pass, the log is quiet for a day, and the docs match the app.
+
+## Phase 2: first run without a terminal (about 3 days)
+
+Someone who has never seen a terminal must be able to set it up.
+
+- **Setup wizard in Settings**, opened by the installer on first run: location and units, then how the phone connects (USB or Wi-Fi), then a test.
+- **Wi-Fi setup by button:** create the certificates, then enrol a phone with a QR code and a one-time code. This replaces the `wifi init` and `wifi add` commands.
+- **Pairing by QR code:** the Android app scans a code shown in Settings (PC address and a one-time pairing code). That replaces pasting a device key.
+- **USB help:** a step-by-step for turning on USB debugging, and a clear status line when adb is missing or the phone hasn't allowed this PC.
+- Keep the safety rules: everything off by default, set up only on the PC, and audited.
+
+## Phase 3: Windows installer (about 3–4 days)
+
+- **Agent build:** compile the TypeScript to one JavaScript file at build time (esbuild, used only during the build). Ship it with the official `node.exe` (MIT licence). No runtime dependencies are added.
+- **Tray app:** a small native tray icon showing connected and phone status. Its menu opens Settings and the panel, shows the pairing QR code, restarts the agent, toggles start at login, and quits. It can be compiled with the .NET compiler that ships with Windows, so no SDK install is needed.
+- **Installer:** Inno Setup, installing per user with no admin rights. It adds a Start menu entry, start at login and an uninstaller. The uninstaller asks whether to keep your settings in `%USERPROFILE%\.phonebox-safe`.
+- **adb:** Google's licence for platform-tools doesn't clearly allow bundling it. On first run, use winget's copy if it's there, or offer to download it from Google with the user's consent.
+- **Wi-Fi port:** the firewall rule for 8766 needs admin rights, so ask for them only when Wi-Fi is turned on.
+- **Updates:** Settings checks the release page and says when a new version is out. Nothing updates by itself.
+
+**Done when** a fresh Windows user account installs it, pairs a phone, and uninstalls cleanly.
+
+## Phase 4: Android app (about 4–5 days)
+
+- **What it is:** a Kotlin app with one full-screen WebView showing the panel. It has no JavaScript bridge to begin with, and if one is ever added it stays small and reviewed.
+- **Desk-panel behaviour:** immersive full screen, screen kept on, starts on boot, a reconnecting screen with backoff when the PC is away, and optional screen pinning. This also ends Chrome's full-screen pop-up and the stale-height bug.
+- **Connections:** over USB it loads `127.0.0.1:8765` through `adb reverse`. Over Wi-Fi it uses `https` with the phone's client certificate, held in the Android KeyChain, and trusts only PhoneBox's own CA.
+- **Security review:** the app loads only its own origin, with no file access, no mixed content and no outside links. Downloads are blocked, and the app keeps no state beyond the pairing.
+- **Build tools to install, with your OK:** JDK 17, Android SDK command-line tools, and a Gradle wrapper in the repo.
+- **Signing key:** release APKs are signed with a keystore that only you hold. Back it up, because losing it means users can't update.
+- **Reference:** upstream `ersinkoc/phonebox` has an `android/` folder under the MIT licence. Anything reused keeps its copyright notice.
+
+**Done when** the app runs on your Nord N10 for 24 h over USB and over Wi-Fi, survives a reboot, and passes the security review.
+
+## Phase 5: release 1.0 (about 2 days)
+
+- **Repository:** on GitHub, with LICENSE, README, PRIVACY, SECURITY and CHANGELOG, plus credit to the original PhoneBox idea.
+- **CI:** GitHub Actions runs the tests and builds the installer and the APK on every tag. Each release attaches `PhoneBoxSafe-Setup-1.0.0.exe` and `PhoneBoxSafe-1.0.0.apk` with checksums.
+- **QA before tagging:** a clean Windows install, an old phone (Android 8 or later) and a newer one, USB and Wi-Fi, all five styles, and a night-dimming and 24 h soak.
+- **Docs:** screenshots of each style and a one-page setup guide.
+
+## Decisions still yours
+
+1. **Code signing.** Without it, Windows SmartScreen warns everyone who installs it. Azure Trusted Signing costs about $10 a month; a standard certificate costs more each year.
+2. **Licence.** MIT is the simplest, and it matches upstream.
+3. **Public or private repository** on GitHub.
+4. **Play Store.** It's optional: a release APK works for sideloading, and the Play Store needs a $25 developer account and a review.
+5. **Before or after 1.0:** the remaining features from the gap report (Rules 2.0, key combos, trackpad, app launcher, Wake-on-LAN, monitor brightness, templates). I recommend after 1.0.
+
+## Order
+
+Phase 1, then phases 2 and 3, then 4, then 5. Phase 4 can start alongside phase 2 once pairing by QR code is agreed, because the app needs that pairing.

@@ -1,0 +1,127 @@
+/* Burn-in shift, page overview, Smart Stack and the everyday widgets. Colours come from each style's tile tokens. */
+
+/* burn-in: position offsets, because a transform here would re-anchor the fixed sheets inside the page */
+:root[data-burn] .shell { overflow: clip; }
+:root[data-burn] .page { position: relative; left: var(--burn-x, 0); top: var(--burn-y, 0); }
+
+/* pager opens the overview; the visible dots stay small, the touch area does not */
+button.pager { pointer-events: auto; left: 50%; right: auto; transform: translateX(-50%); bottom: var(--sab); min-width: 120px; height: 32px; padding: 0 16px; align-items: center; border: 0; background: none; color: inherit; }
+
+.overview { width: min(760px, 100vw); }
+.ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 12px; }
+.ov-page { display: grid; gap: 6px; min-height: 104px; padding: 8px; border: 1px solid var(--line, rgba(128, 128, 128, .3)); border-radius: 10px; background: none; color: var(--text); text-align: left; transition: transform 120ms var(--ease-out); }
+.ov-page:active { transform: scale(.97); }
+.ov-page[aria-current] { border-color: currentColor; }
+.ov-map { display: grid; grid-template-columns: repeat(8, 1fr); grid-auto-rows: 12px; grid-auto-flow: dense; gap: 2px; height: 56px; overflow: hidden; }
+.ov-map i { background: color-mix(in srgb, currentColor 24%, transparent); border-radius: 2px; }
+.ov-name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Smart Stack: the slot is the grid item, the widget inside fills it */
+.stackw { position: relative; display: grid; min-width: 0; min-height: 0; }
+.stackw > .tile { grid-area: 1 / 1; min-width: 0; min-height: 0; height: 100%; }
+.stack-dots { position: absolute; z-index: 3; left: 50%; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border: 0; background: none; color: var(--tile-fg, var(--text)); }
+.stack-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .3; transition: opacity 200ms var(--ease-out); }
+.stack-dots i[data-on] { opacity: .95; }
+
+/* one colour per metric, in the styles that use colour; Dot Matrix and Ink Wash stay monochrome, Glazed Tile already colours tiles by job */
+:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-cpu, .tile .m-cpu) { --tile-fill: #4fd1c5; }
+:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-mem, .tile .m-mem) { --tile-fill: #b79cff; }
+:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-gpu, .tile .m-gpu) { --tile-fill: #7ddc7a; }
+:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-net, .tile .m-net) { --tile-fill: #f2b84b; }
+:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-disk, .tile .m-disk) { --tile-fill: #7fb4ff; }
+.trend[class*="m-"] .s-line { stroke: var(--tile-fill); }
+
+/* gauge */
+.tile.gauge-tile { display: flex; flex-direction: column; }
+.gauge { flex: 1 1 0; display: block; width: 100%; min-height: 0; }
+.gauge path, .sun-arc path { fill: none; stroke-linecap: round; }
+.gauge .g-track, .sun-arc .g-track { stroke: var(--tile-track); stroke-width: 8; }
+.gauge .g-fill { stroke: var(--tile-fill); stroke-width: 8; }
+.gauge.warn .g-fill { stroke: var(--tile-warn); } .gauge.crit .g-fill { stroke: var(--tile-crit); }
+.gauge text { fill: var(--tile-fg); font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* stat with the chart as its floor */
+.tile.statf { position: relative; display: flex; flex-direction: column; }
+.tile.statf > :not(.spark, .amb) { position: relative; z-index: 1; }
+.tile.statf > .spark.spark { position: absolute; z-index: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 48%; max-height: none; }
+
+/* forecast */
+.fc { flex: 1; display: flex; align-items: stretch; justify-content: space-between; gap: 4px; min-height: 0; }
+.fc-day { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.fc-n { color: var(--tile-label); font-size: 12px; white-space: nowrap; }
+.fc-h { color: var(--tile-fg); font-size: 15px; font-weight: 600; line-height: 1.1; }
+.fc-l { color: var(--tile-data); font-size: 13px; line-height: 1.1; }
+.tile:has(> .fc) { display: flex; flex-direction: column; }
+.tile[data-sh="xxs"] .fc-day svg, .tile[data-sh="xs"] .fc-day svg { width: 18px; height: 18px; }
+
+/* sun */
+.tile.sun-tile { display: flex; flex-direction: column; gap: 2px; }
+.sun-arc { flex: 1 1 0; min-height: 0; width: 100%; }
+.sun-arc .g-track { stroke-width: 3; }
+.sun-arc .g-fill { stroke: var(--tile-fill); stroke-width: 3; }
+.sun-dot { fill: var(--tile-fill); }
+.sun-row { display: flex; justify-content: space-between; gap: 6px; color: var(--tile-fg); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sun-row span { display: inline-flex; align-items: center; gap: 3px; }
+.sun-sub { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile[data-sh="xxs"] .sun-sub, .tile[data-sh="xs"] .sun-sub, .tile[data-sw="xxs"] .sun-sub { display: none; }
+.tile[data-sw="xxs"] .sun-row { font-size: 12px; flex-direction: column; gap: 0; }
+.tile[data-sh="xxs"] .sun-arc { display: none; }
+
+/* moon */
+.tile.moon-tile { display: flex; flex-direction: column; }
+.moon-body { flex: 1; min-height: 0; display: flex; align-items: center; gap: 10px; }
+.moon-body svg { flex: 0 1 auto; height: 100%; max-height: 112px; min-width: 40px; aspect-ratio: 1; }
+.moon-dark { fill: color-mix(in srgb, var(--tile-fg) 12%, transparent); }
+.moon-lit { fill: var(--tile-fg); }
+.moon-text { min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.25; }
+.moon-text b { font-weight: 600; font-size: 14px; }
+.tile[data-sw="xxs"] .moon-text, .tile[data-sw="xs"] .moon-text { display: none; }
+.tile[data-sw="xxs"] .moon-body, .tile[data-sw="xs"] .moon-body { justify-content: center; }
+.tile:is([data-sh="xxs"], [data-sh="xs"]) .moon-text .extra { display: none; }
+
+/* month */
+.tile.month-tile { display: flex; flex-direction: column; }
+.mgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, 1fr); align-items: center; justify-items: center; gap: 1px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mh { color: var(--tile-label); font-size: 11px; }
+.mc { position: relative; display: grid; place-items: center; min-width: 22px; height: 100%; min-height: 18px; max-height: 32px; aspect-ratio: 1; border-radius: 50%; color: var(--tile-fg); }
+.mc[data-out] { opacity: .35; }
+.mc[data-today] { background: var(--tile-fg); color: var(--tile-bg); font-weight: 700; }
+.mc[data-event]::after { content: ""; position: absolute; bottom: 1px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+
+/* countdown and counter */
+.tile.cd-tile, .tile.count-tile { display: flex; flex-direction: column; }
+.tile[data-sh="xxs"] .extra, .tile[data-sh="xs"] .extra { display: none; }
+.count-n { flex: 1 1 auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--tile-fg); text-align: left; white-space: nowrap; overflow: hidden; }
+.count-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.count-keys button { display: grid; place-items: center; min-height: 44px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--tile-fg) 12%, transparent); color: var(--tile-fg); transition: transform 100ms var(--ease-out); }
+.count-keys button:active { transform: scale(.96); }
+.tile[data-sh="xxs"] .count-n { display: none; }
+
+/* checklist */
+.tile.check-tile { display: flex; flex-direction: column; gap: 6px; }
+.todo { flex: 1 1 0; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.todo li { display: flex; align-items: center; gap: 4px; }
+.todo-t { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--tile-fg); font-size: 14px; text-align: left; }
+.todo-t i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 5px; }
+.todo-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo li[data-done] .todo-t { color: var(--tile-data); }
+.todo li[data-done] .todo-t span { text-decoration: line-through; }
+.todo-x { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--tile-data); }
+.todo-add { display: flex; gap: 6px; }
+.todo-add input { flex: 1; min-width: 0; height: 36px; padding: 0 8px; font-size: 16px; }
+.todo-add button { flex: none; display: grid; place-items: center; width: 40px; height: 36px; padding: 0; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--tile-fg) 12%, transparent); color: var(--tile-fg); }
+.todo-add button:disabled { opacity: .4; }
+.tile[data-sh="xxs"] .todo-add, .tile[data-sh="xs"] .todo-add { display: none; }
+
+/* Dot Matrix keeps its dotted figures and square keys */
+:root[data-theme="matrix"] .gauge text { font-family: "Doto", ui-monospace, monospace; font-weight: 800; }
+:root[data-theme="matrix"] .count-keys button, :root[data-theme="matrix"] .todo-add button, :root[data-theme="matrix"] .todo-t i { border-radius: 0; }
+:root[data-theme="matrix"] .mc[data-today] { border-radius: 0; background: #c42c32; color: #fff; }
+:root[data-theme="glaze"] .count-keys button, :root[data-theme="glaze"] .todo-add button { border-radius: 2px; }
+:root[data-theme="ink"] .mc[data-today] { background: var(--tile-live, #aa3827); color: #f1ead9; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-page, .count-keys button, .stack-dots i { transition: none; }
+}
+.tile[data-sh="xxs"] .fc-n, .tile[data-sh="xxs"] .fc-l { display: none; }
+.tile[data-sh="xxs"] .fc-day { gap: 0; }

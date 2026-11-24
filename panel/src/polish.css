@@ -1,0 +1,90 @@
+/*
+ * Fixes from the all-styles polish pass, measured at the phone's 814x384. Loaded last.
+ * Layout defects first, then the quieter title marks and fewer endless loops.
+ */
+
+/* Prayer: the "Next" row keeps its height, so a two-line name never lands on the countdown */
+.tile.tile .row:has(> .next) { flex: none; height: auto; max-height: none; overflow: visible; }
+.tile .next { min-width: 0; line-height: 1.2; overflow-wrap: normal; }
+.tile .next .nx-day { display: inline-block; font-size: inherit; white-space: nowrap; }
+
+/* Rows: the value stays on one line and the name gives way */
+.tile .row > .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.tile.tile .row > span:not(.name):has(> .dim) { flex: none; max-width: none; overflow: visible; white-space: nowrap; overflow-wrap: normal; }
+.tile.tile .row > span:not(.name) > .dim { display: inline; overflow: visible; white-space: nowrap; overflow-wrap: normal; }
+.lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .row > span:not(.name) > .dim { display: none; }
+
+/* Forecast: a degree sign never drops to its own line */
+.fc-h, .fc-l { white-space: nowrap; overflow-wrap: normal; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) .fc { gap: 2px; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) .fc-n { font-size: 11px; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) :is(.fc-h, .fc-l) { font-size: 13px; }
+
+/* Month: seven columns always fit the tile */
+.tile.month-tile .mgrid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.tile.month-tile .mc { min-width: 0; max-width: 100%; white-space: nowrap; overflow-wrap: normal; }
+:root[data-theme="ink"] .lay .tile.month-tile:is([data-sw="xs"], [data-sw="s"]) :is(.mgrid, .mc) { font-size: 11.5px; letter-spacing: 0; }
+
+/* Sun: the daylight line may take a second line instead of being cut */
+.tile.sun-tile:not([data-sh="xxs"], [data-sh="xs"], [data-sw="xxs"]) .sun-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.2; flex: none; }
+
+/* Dot Matrix: narrow keys use the text face so a name is never broken mid-word */
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) .shortcuts .shortcut { padding: 2px 4px; font-family: var(--font); font-size: 12.5px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) .shortcuts .shortcut:has(small) { flex-direction: column; gap: 0; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) .shortcuts .sc-main > span { overflow-wrap: normal; word-break: normal; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) .shortcuts .shortcut small { font-size: 11px; line-height: 1.1; }
+
+/* Glaze and Ink: in a narrow tile the title gets the room, not a second mark beside the icon */
+:root:is([data-theme="glaze"], [data-theme="ink"]) .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) > h3::before { display: none; }
+
+/* Title marks hold still. Glaze's gloss crosses every third tile, so the panel glints without running everywhere */
+:root:is([data-theme="glaze"], [data-theme="ink"]) .tile > h3::before { animation: none !important; }
+:root[data-theme="glaze"] .lay > .tile:not(:nth-child(3n))::after { animation: none; display: none; }
+
+/* Ink's wider face: drop the fifth forecast day and tighten rows in a narrow tile instead of wrapping */
+:root[data-theme="ink"] .lay .tile:is([data-sw="xs"], [data-sw="s"]) .fc-day:nth-child(n+5) { display: none; }
+:root[data-theme="ink"] .lay .tile[data-sw="s"]:is(.wx, :has(.wx)) .row, :root[data-theme="ink"] .lay .tile[data-sw="s"]:is(.wx, :has(.wx)) .row * { font-size: 13px; white-space: nowrap; overflow-wrap: normal; }
+
+/* The checklist's entry field fits its placeholder at every size */
+.tile .todo-add input { min-width: 0; padding-inline: 8px; font-size: 14px; }
+:root[data-theme="ink"] .tile.tile .row:has(> span:not(.name) > .dim) { flex-wrap: nowrap; }
+:root[data-theme="ink"] .tile .todo-add input { font-size: 13px; padding-inline: 6px; }
+
+/* Dot Matrix: the level bars give way so the volume slider stays inside a two-row Sound tile; four power keys share one row */
+:root[data-theme="matrix"] .lay .mixer[data-sh="m"] .mx-viz { height: 20px; flex: none; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="l"], [data-sw="xl"]) .power.power { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* Small text is never tracked tighter than normal, and nothing on a key drops under 11px */
+:root:is([data-theme="ink"], [data-theme="matrix"]) .tile.tile :is(.small, .np-title, .np-t, button, button *) { letter-spacing: 0; }
+:root[data-theme="matrix"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .big { letter-spacing: 0; }
+:root[data-theme="ink"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) button span { font-size: 11px; }
+.tile .todo-add :is(input, button) { min-height: 44px; }
+
+/* Ink in a very narrow tile: name and value only, so the value can never be pushed out */
+:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .prog > :not(.name, .now) { display: none; }
+
+/* Touch: End keys stay 44px and the player name gets a taller invisible hit area */
+.tile.tile .endbtn { min-width: 44px; min-height: 44px; }
+.tile .np-src { padding-block: 13px; margin-block: -13px; }
+
+:root[data-theme="ink"] .tile.tile :is(button, button *) { letter-spacing: 0 !important; }
+:root[data-theme="ink"] .tile.tile button .u { font-size: 11px; }
+:root[data-theme="matrix"] .tile.tile .big :is(small, .u, span:not(:first-child)) { letter-spacing: 0; }
+:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .prog { display: flex; justify-content: space-between; gap: 4px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; margin-inline: 0; padding-inline: 0; }
+:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .prog .name { flex: 1 1 0; min-width: 0; width: auto; margin: 0; font-size: 12px; }
+:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .prog .now { flex: none; width: auto; margin: 0; font-size: 12px; }
+:root[data-theme="ink"] .lay .tile.tile.progress[data-sh="xxs"] .prog { flex: none; }
+:root[data-theme="ink"] .lay .tile.tile.progress[data-sh="xxs"] .prog:not(:first-of-type) { display: none; }
+
+/* Shortcut keys carry the program's own icon (read on the PC), above the name */
+.shortcut .sc-icon { flex: none; display: block; width: 24px; height: 24px; object-fit: contain; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+.shortcut.has-app .sc-main { flex-direction: column; gap: 4px; }
+.tile.tile > .shortcuts > .shortcut.has-app > .sc-main > .sc-icon { display: block !important; margin: 0 auto 4px; width: 22px; height: 22px; }
+/* No room in a short or very narrow tile: the name alone, as before */
+.lay .tile.tile:is([data-sh="xxs"], [data-sh="xs"], [data-sw="xxs"]) > .shortcuts > .shortcut > .sc-main > .sc-icon { display: none !important; }
+.lay .tile.tile[data-sh="s"] > .shortcuts > .shortcut.has-app > .sc-main > .sc-icon { width: 20px; height: 20px; margin-bottom: 2px; }
+/* Ink Wash and Dot Matrix stay monochrome: the icon becomes ink, or a grey LED */
+:root[data-theme="ink"] .shortcut .sc-icon { filter: grayscale(1) contrast(1.15); mix-blend-mode: multiply; }
+:root[data-theme="matrix"] .shortcut .sc-icon { filter: grayscale(1) brightness(1.15); opacity: .9; }
+:root[data-theme="matrix"] .tile .shortcuts .shortcut.has-app { flex-direction: column; }
+:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xs"], [data-sw="s"]):not(.pwr) > .shortcuts > .shortcut.shortcut > .sc-main > span { overflow-wrap: normal !important; word-break: normal; font-size: 13px; }

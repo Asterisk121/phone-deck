@@ -1,0 +1,52 @@
+/*
+ * What makes each art style a different kind of surface and not only a different set of colours: the shape of the tile,
+ * how its edge is drawn, how its heading is set, what is painted behind the page, and one signature detail each.
+ *
+ * For four of the styles the tile's own paint moves to ::before so that its edge can be bent (SVG filters from index.html)
+ * or shaped without moving the text. Manga and Dot Matrix have their own files (art-manga.css, art-matrix.css).
+ * ::after belongs to the style's own decoration. Both stay behind the text (z-index -1; a tile is its own stacking context).
+ */
+:root:is([data-theme="ink"]) .tile { background: none; box-shadow: none; }
+:root:is([data-theme="ink"]) .tile::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--tile-sheen), var(--tile-bg); border-radius: var(--r);
+}
+:root:is([data-theme="ink"]) .tile.clock::before { background: var(--tile-sheen), var(--clock-bg); }
+:root:is([data-theme="ink"], [data-theme="matrix"]) .tile::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+:root:is([data-theme="ink"], [data-theme="matrix"]) .tile > h3 { min-width: 0; }
+
+/* ---------------------------------------------------------------- Ink Wash: brush-edged paper scraps, ink-bar headings, a red seal */
+:root[data-theme="ink"] .tile::before {
+  border-radius: 2px 14px 3px 11px; filter: url("#pb-ink");
+  box-shadow: inset 0 0 0 1.5px rgba(29, 27, 24, .4), inset 8px 10px 26px rgba(29, 27, 24, .07);
+}
+:root[data-theme="ink"] .lay > .tile:nth-child(3n + 2)::before { border-radius: 13px 3px 11px 2px; }
+:root[data-theme="ink"] .lay > .tile:nth-child(3n)::before { border-radius: 3px 3px 15px 12px; }
+:root[data-theme="ink"] .tile > h3 { letter-spacing: .08em; }
+:root[data-theme="ink"] .tile > h3::before { content: ""; flex: none; width: 3px; height: 1.05em; margin-right: 2px; background: #b5301c; transform: skewX(-8deg); }
+:root[data-theme="ink"] .tile[data-tone="system"] > h3::before, :root[data-theme="ink"] .tile[data-tone="clock"] > h3::before { background: #e8553d; }
+:root[data-theme="ink"] .tile[data-tone="actions"] > h3::before { background: #ffffff; }
+:root[data-theme="ink"] .tile.clock::after {
+  inset: auto; top: 12px; right: 12px; width: 20px; height: 20px; background: #c23a24; transform: rotate(5deg); filter: url("#pb-ink");
+  box-shadow: inset 0 0 0 3px #c23a24, inset 0 0 0 5px rgba(246, 241, 228, .6);
+}
+:root[data-theme="ink"] .big, :root[data-theme="ink"] .clock .time { letter-spacing: -.02em; }
+:root[data-theme="ink"] .meter, :root[data-theme="ink"] .meter > span { border-radius: 0; height: 4px; }
+
+/* ---------------------------------------------------------------- Surreal: tilted, drooping shapes over a checkered plain */
+
+
+
+
+
+
+
+
+
+
+/* camera tiles are a picture under a title bar: keep them inside the style's corner shape */
+:root:is([data-theme="ink"], [data-theme="matrix"]) .camtile { overflow: hidden; border-radius: var(--r); }
+
+/* the Settings page is mostly text laid straight on the page, so a style's painted sky or paper keeps out of its way there */
+
+:root[data-page="settings"] body::before, :root[data-page="settings"] body::after { display: none; }
+:root[data-page="settings"][data-theme="ink"], :root[data-page="settings"][data-theme="matrix"] { --bg-sheen: none; }

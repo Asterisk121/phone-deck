@@ -1,0 +1,232 @@
+/*
+ * Dot Matrix: black glass, one red LED, and everything drawn from a grid of dots: numbers in a dot-matrix face, level bars made of
+ * dots, ambients made of dots, a dot grid that a slow beam sweeps across. Large squircle tiles, circular keys, almost no colour.
+ * Motion is LED-like: things switch, sweep and blink in steps; nothing eases or floats.
+ */
+:root[data-theme="matrix"] {
+  color-scheme: dark; --gap: 8px;
+  --bg: #000000; --surface: #121212; --surface-2: #181818; --raised: #232323; --press: #2e2e2e; --line: #2a2a2a; --bar: #0a0a0a;
+  --text: #f2f2f2; --muted: #a0a0a0; --data: #d2d2d2;
+  --accent: #c42c32; --accent-solid: #b2242a; --on-accent: #ffffff; --accent-soft: rgba(215, 25, 33, .18); --accent-soft-fg: #f17e84; --focus: #ed5c62;
+  --good: #a0d3b2; --warn: #dbbf77; --bad: #ee6169;
+  --good-bg: #16241b; --warn-bg: #272213; --bad-bg: #2c1517;
+  --good-fg: #bde3ca; --warn-fg: #e6d196; --bad-fg: #f7b8bb;
+  --track: rgba(255, 255, 255, .14); --field-bg: #0a0a0a; --field-line: #3a3a3a; --switch-off: #4a4a4a;
+  --scrim: rgba(0, 0, 0, .78); --toast-bg: #232323; --night-bg: #000000;
+  --disabled-bg: #181818; --disabled-fg: #7a7a7a; --danger-key: #2c1517; --danger-key-fg: #f7b8bb; --hold-fill: #c42c32;
+  --r: 26px; --r-key: 14px; --r-btn: 14px; --r-chip: 999px;
+  --font: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-num: "Doto", "Onest", system-ui, sans-serif;
+  --num-weight: 800; --clock-weight: 700; --label-weight: 500; --stretch: 100%;
+  --clock-bg: #f2f2f2; --clock-fg: #0a0a0a;
+  --tile-bg: var(--surface); --tile-fg: var(--text); --tile-label: var(--muted); --tile-data: var(--data);
+  --tile-track: var(--track); --tile-fill: #ffffff; --tile-warn: var(--warn); --tile-crit: var(--bad);
+  --tile-key: #232323; --tile-key-fg: #f2f2f2; --tile-key-press: #353535;
+  --tile-live: var(--accent); --plate: rgba(255, 255, 255, .04); --plate-edge: inset 0 0 0 1px rgba(255, 255, 255, .12); --key-edge: inset 0 0 0 1px rgba(255, 255, 255, .12);
+  --tile-sheen: none; --tile-edge: inset 0 0 0 1px rgba(255, 255, 255, .09); --primary-bg: var(--accent-solid); --card-sheen: none;
+  --bg-sheen: radial-gradient(circle, rgba(255, 255, 255, .1) 1px, transparent 1.5px) 0 0 / 14px 14px;
+  --lamp-warn: var(--warn); --lamp-crit: var(--bad);
+}
+:root[data-theme="matrix"] .tile[data-tone="clock"] { --tile-bg: #f2f2f2; --tile-fg: #0a0a0a; --tile-fill: #c42c32; --tile-warn: #6e4e0c; --tile-crit: #a32228; --tile-live: #c42c32; --clock-bg: #f2f2f2; --tile-edge: none; --plate: rgba(10, 10, 10, .035); }
+:root[data-theme="matrix"] .tile[data-tone="system"] { --tile-bg: #121212; --tile-fg: #f2f2f2; --tile-fill: #ffffff; }
+:root[data-theme="matrix"] .tile[data-tone="sky"] { --tile-bg: #181818; --tile-fg: #f2f2f2; --tile-fill: #ffffff; }
+:root[data-theme="matrix"] .tile[data-tone="prayer"] { --tile-bg: #121212; --tile-fg: #f2f2f2; --tile-fill: #ffffff; }
+:root[data-theme="matrix"] .tile[data-tone="actions"] { --tile-bg: #181818; --tile-fg: #f2f2f2; --tile-fill: #ffffff; }
+:root[data-theme="matrix"] .tile[data-tone="time"] { --tile-bg: #181818; --tile-fg: #f2f2f2; --tile-fill: #ffffff; }
+:root[data-theme="matrix"] .tile[data-tone="info"] { --tile-bg: #121212; --tile-fg: #f2f2f2; --tile-fill: #ffffff; }
+
+/* ---- the tile: black glass with a faint, still dot grid ---- */
+:root[data-theme="matrix"] .tile::after {
+  z-index: -2; border-radius: var(--r);
+  background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 7%, transparent) 1px, transparent 1.5px) 0 0 / 8px 8px;
+}
+:root[data-theme="matrix"] .tile > h3 { text-transform: lowercase; letter-spacing: .01em; }
+:root[data-theme="matrix"] .tile > h3::before { content: ""; flex: none; width: 6px; height: 6px; margin-right: 1px; border-radius: 50%; background: #c42c32; }
+:root[data-theme="matrix"] .tile[data-tone="clock"] > h3::before { background: #c42c32; }
+@keyframes mx-led { 0% { opacity: 1; } 72% { opacity: .2; } }
+:root[data-theme="matrix"] .small { font-weight: 500; font-size: 1.1875rem; }
+:root[data-theme="matrix"] .clock .time { letter-spacing: 0; white-space: nowrap; line-height: 1.25; font-size: max(22px, min(56px, 16cqw)); }
+:root[data-theme="matrix"] .home-fit .clock .time { font-size: min(28px, 13cqw); line-height: 1.1; }
+:root[data-theme="matrix"] .home-fit .clock .dial { margin-top: 6px; padding: 6px 8px 4px; }
+/* level bars and meters are rows of dots */
+:root[data-theme="matrix"] .meter { height: 8px; border-radius: 0; background: radial-gradient(circle at 4px 4px, var(--tile-track) 2.4px, transparent 3px) 0 0 / 10px 8px repeat-x; }
+:root[data-theme="matrix"] .meter > span { border-radius: 0; background: var(--tile-fill); -webkit-mask: radial-gradient(circle at 4px 4px, #000 2.4px, transparent 3px) 0 0 / 10px 8px repeat-x; mask: radial-gradient(circle at 4px 4px, #000 2.4px, transparent 3px) 0 0 / 10px 8px repeat-x; }
+:root[data-theme="matrix"] .meter > span.warn { background: var(--tile-warn); } :root[data-theme="matrix"] .meter > span.crit { background: var(--tile-crit); }
+/* chrome */
+:root[data-theme="matrix"] .pager i { width: 5px; height: 5px; background: #444444; }
+:root[data-theme="matrix"] .pager i[data-on="true"] { width: 5px; background: #c42c32; box-shadow: 0 0 0 3px rgba(215, 25, 33, .25); }
+:root[data-theme="matrix"] .gear { border-radius: 50%; background: #181818; color: #f2f2f2; }
+:root[data-theme="matrix"] .lamp { top: 16px; right: 18px; width: 8px; height: 8px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--lamp-warn) 28%, transparent); }
+:root[data-theme="matrix"] .lamp.crit { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lamp-crit) 28%, transparent); }
+
+/* the level: a field of dots that twinkles, topped with a row of brighter dots */
+:root[data-theme="matrix"] .liquid::after { inset: 0; background: radial-gradient(circle, var(--tile-fill) 1.6px, transparent 2.1px) 0 0 / 8px 8px; opacity: .16; }
+:root[data-theme="matrix"] .liquid::before { -webkit-mask: radial-gradient(circle, #000 2.4px, transparent 2.9px) 0 0 / 8px 8px; mask: radial-gradient(circle, #000 2.4px, transparent 2.9px) 0 0 / 8px 8px; height: 16px; top: -8px; opacity: .3; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="matrix"] .tile > h3::before { animation: none !important; }
+}
+
+/* ---- polish ---- */
+/* no moving backgrounds: the page and the widgets sit still, only the LEDs blink */
+:root[data-theme="matrix"] .amb { display: none !important; }
+/* every key: one height, one corner (the tile's 26 minus its padding), the same gap between icon and label; keys in a row share the width equally */
+:root[data-theme="matrix"] .tile :is(.shortcut, .btnrow button, .media button, .power button, .btn, .mx-mic) { min-height: 52px; padding: 0 12px; gap: 8px; border-radius: var(--r-key); }
+:root[data-theme="matrix"] .tile :is(.shortcuts, .media, .power, .btnrow) > :is(button, .shortcut) { flex: 1 1 0; min-width: 0; }
+:root[data-theme="matrix"] .tile .shortcut { flex-direction: row; justify-content: center; }
+:root[data-theme="matrix"] .tile .power button { flex-direction: column; gap: 2px; padding: 4px 2px; line-height: 1.1; white-space: normal; text-align: center; }
+:root[data-theme="matrix"] .tile .btnrow { gap: 8px; }
+/* status words use the two tones and a hairline, not coloured fills */
+:root[data-theme="matrix"] .pill, :root[data-theme="matrix"] .pill.good { background: transparent; color: var(--tile-fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tile-fg) 35%, transparent); }
+:root[data-theme="matrix"] .pill.bad { background: transparent; color: #f7b8bb; box-shadow: inset 0 0 0 1px #ee6169; }
+:root[data-theme="matrix"] .tile textarea { border-radius: 14px; }
+:root[data-theme="matrix"] .tile .shortcuts .shortcut svg { display: none; }
+
+/* ---- impeccable pass: smallest tiles ---- */
+/* one cell, short: the two rows of the Network tile (and rows like it) take their own height, not the 24px list-row minimum */
+:root[data-theme="matrix"] .lay .tile[data-sh="xxs"] .small.row { min-height: 0; padding: 0; line-height: 1.15; }
+/* one cell wide, two high: the four power keys become a 2 x 2 grid of icon keys (the names stay for screen readers) */
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .power { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .power button { min-height: 44px; font-size: 0; padding: 0; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .power button svg { width: 22px; height: 22px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .power button :is(.sc-main > span, small) { display: none; }
+:root[data-theme="matrix"] .tile :is(.prog .now, .mx-read, .mx-read b, .mx-read small, .trend .now) { white-space: nowrap; overflow-wrap: normal; }
+:root[data-theme="matrix"] .lay .mixer:is([data-sw="xxs"], [data-sw="xs"]) .mx-read b { font-size: 1.5rem; }
+:root[data-theme="matrix"] .lay .tile[data-sh="xxs"] .small { font-size: 1rem; }
+/* a tile too narrow for five preset keys in a row: they wrap, three to a line, with tighter side padding */
+@container (max-width: 270px) {
+  :root[data-theme="matrix"] .btnrow.presets { flex-wrap: wrap; gap: 6px; }
+  :root[data-theme="matrix"] .tile .btnrow.presets > button { flex: 1 1 28%; padding: 0 4px; min-height: 44px; }
+  /* while a timer runs, Pause and Clear join the row: the 15 and 30 minute keys step aside so every key stays inside the tile */
+  :root[data-theme="matrix"] .tile .btnrow.presets.live > button:is(:nth-child(4), :nth-child(5)) { display: none; }
+  /* three keys in a row (Pomodoro) share a narrow tile as labels only */
+  :root[data-theme="matrix"] .tile .btnrow:has(> button:nth-child(3):last-child) > button { flex: 1 1 0; min-width: 0; padding: 0 6px; gap: 0; min-height: 40px; font-size: .8rem; }
+  :root[data-theme="matrix"] .tile .btnrow:has(> button:nth-child(3):last-child) > button svg { display: none; }
+}
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.presets.live > button:nth-child(3) { display: none; }
+:root[data-theme="matrix"] .tile .btnrow.presets .u { margin-left: .3em; }
+/* a tile 180-270px wide (a phone's two-column slot) keeps the five preset keys in one row as "1m 5m 10m 15m 30m", in any page layout: two rows of keys would run off a short tile */
+@container (min-width: 180px) and (max-width: 270px) {
+  :root[data-theme="matrix"] .tile .btnrow.presets { flex-wrap: nowrap; gap: 4px; }
+  :root[data-theme="matrix"] .tile .btnrow.presets > button { flex: 1 1 0; min-width: 0; padding: 0 2px; gap: 0; min-height: 44px; font-size: .8rem; }
+  :root[data-theme="matrix"] .tile .btnrow.presets .u { font-size: 0; margin: 0; }
+  :root[data-theme="matrix"] .tile .btnrow.presets .u::after { content: "m"; font-size: .75rem; margin-left: 1px; }
+  :root[data-theme="matrix"] .tile .btnrow.presets.live > button:is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
+  :root[data-theme="matrix"] .tile .btnrow.presets.live > button:nth-child(n+6) { font-size: 0; gap: 0; }
+}
+/* a short timer tile (under about 170px high) keeps its five preset keys in one row, as "1m 5m 10m 15m 30m", so a second row never runs off the bottom */
+:root[data-theme="matrix"] .lay .tile:is([data-sh="xs"], [data-sh="s"]):is([data-sw="s"], [data-sw="m"]) .btnrow.presets { flex-wrap: nowrap; gap: 4px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sh="xs"], [data-sh="s"]):is([data-sw="s"], [data-sw="m"]) .btnrow.presets > button { flex: 1 1 0; min-width: 0; padding: 0; min-height: 38px; font-size: .95rem; }
+:root[data-theme="matrix"] .lay .tile:is([data-sh="xs"], [data-sh="s"]):is([data-sw="s"], [data-sw="m"]) .btnrow.presets .u { font-size: 0; margin: 0; }
+:root[data-theme="matrix"] .lay .tile:is([data-sh="xs"], [data-sh="s"]):is([data-sw="s"], [data-sw="m"]) .btnrow.presets .u::after { content: "m"; font-size: .75rem; margin-left: 1px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sh="xs"], [data-sh="s"]):is([data-sw="s"], [data-sw="m"]) .btnrow.presets.live > button:is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
+:root[data-theme="matrix"] .lay .tile:is([data-sh="xs"], [data-sh="s"]):is([data-sw="s"], [data-sw="m"]) .btnrow.presets.live > button:nth-child(n+6) { font-size: 0; gap: 0; }
+/* in a short and narrow tile only the first two keys fit */
+:root[data-theme="matrix"] .lay .tile:is([data-sh="xs"], [data-sh="s"]):is([data-sw="xxs"], [data-sw="xs"]) .btnrow.presets > button:is(:nth-child(3), :nth-child(4), :nth-child(5)) { display: none; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .power { grid-auto-rows: 52px; align-content: start; }
+
+/* widget backgrounds are solid: no dot texture inside a tile, and the level behind a stat is a flat tone with a plain top edge */
+:root[data-theme="matrix"] .tile::after { background: none; -webkit-mask: none; mask: none; animation: none; }
+:root[data-theme="matrix"] .liquid::after { background: var(--tile-fill); opacity: .08; }
+:root[data-theme="matrix"] .liquid::before { background: var(--tile-fill); -webkit-mask: none; mask: none; height: 3px; top: 0; opacity: .3; animation: none; }
+/* a key's label wraps instead of ending in an ellipsis */
+:root[data-theme="matrix"] .tile .shortcut .sc-main > span { white-space: normal; overflow: visible; text-overflow: clip; text-align: center; line-height: 1.1; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.presets > button { min-height: 38px; }
+/* the four power keys in a short tile (one row high, up to a small width) become four icon keys in a row, so none runs off the tile */
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"])[data-sh="xxs"] .power { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"])[data-sh="xxs"] .power button { min-height: 44px; font-size: 0; padding: 0; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"])[data-sh="xxs"] .power button :is(.sc-main > span, small) { display: none; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"])[data-sh="xxs"] .power button svg { width: 22px; height: 22px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"])[data-sh="xxs"] .power button .sc-main > svg { display: block; }
+
+/* the text on keys is set in a mono face, lighter than the body text, so labels read like a display panel */
+:root[data-theme="matrix"] .tile :is(.shortcut, .btnrow button, .media button, .power button, .btn, .mx-mic, .cam) { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-weight: 600; letter-spacing: 0; font-size: .85rem; }
+
+/* one key language for the text keys (Start, Reset, Skip, 1m...): the same height, the same radius, the same label size and no icons, so every widget's keys read as a set; Pause and Clear while a timer runs stay icon-only */
+:root[data-theme="matrix"] .tile .btnrow.btnrow > button { min-height: 44px; border-radius: 12px; font-size: .85rem; line-height: 1; padding: 0 10px; gap: 0; }
+:root[data-theme="matrix"] .tile .btnrow.btnrow > button svg { display: none; }
+:root[data-theme="matrix"] .tile .btnrow.presets.live > button:nth-child(n+6) { font-size: 0; padding: 0; }
+:root[data-theme="matrix"] .tile .btnrow.presets.live > button:nth-child(n+6) svg { display: block; width: 20px; height: 20px; }
+
+/* breathing: the ring grows to 1.9x, so its resting size follows the room the tile gives it and the grown ring never reaches the "Ready" / phase line below */
+:root[data-theme="matrix"] .fit-rows .tile .breath { container-type: size; overflow: hidden; }
+:root[data-theme="matrix"] .fit-rows .tile .breath .orb { width: min(30px, 44cqh); height: min(30px, 44cqh); }
+
+/* the Power keys: icon over a one- or two-line label, centred, in the same label size as every other key */
+:root[data-theme="matrix"] .tile .power button { flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; font-size: .75rem; line-height: 1.1; }
+:root[data-theme="matrix"] .tile .power button .sc-main { flex-direction: column; align-items: center; gap: 4px; }
+
+/* Sound: the mic key keeps its own height and sits in the middle of the row, so the tile's edge never cuts it; Power labels leave room inside their keys */
+:root[data-theme="matrix"] .tile .mx-mic.mx-mic { align-self: center; height: 44px; min-height: 44px; max-height: calc(100% - 8px); }
+:root[data-theme="matrix"] .tile .power.power button { font-size: .8rem; letter-spacing: 0; padding: 4px 6px; }
+:root[data-theme="matrix"] .tile .power.power button .sc-main > span, :root[data-theme="matrix"] .tile .power.power button > span:not(.fill):not(.sc-main), :root[data-theme="matrix"] .tile .power.power button small { font-size: inherit; letter-spacing: inherit; }
+
+/* every tile is a square-cornered plate: the fill layers inside a tile (the level behind a stat, the dot grid) follow the tile's own square edge */
+:root[data-theme="matrix"] .tile, :root[data-theme="matrix"] .tile::before, :root[data-theme="matrix"] .tile::after, :root[data-theme="matrix"] .liquid::before, :root[data-theme="matrix"] .liquid::after { border-radius: 0; }
+
+/* ---- design pass (2026-11-19) ---- */
+/* every figure reads at full strength: the smaller dot figures (network, uptime, Wi-Fi) were a dim grey on black */
+:root[data-theme="matrix"] .tile :is(.small, .small.row) { color: var(--tile-fg); font-weight: 700; }
+/* dot digits sit a touch closer; Doto is a monospaced face, so a narrow digit such as 1 keeps some air either side */
+:root[data-theme="matrix"] .tile :is(.big, .small) { letter-spacing: -.03em; }
+/* a one-cell clock fills its tile instead of a small time in a large plate */
+:root[data-theme="matrix"] .fit-rows.lay .tile.clock[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) .time { font-size: min(32px, 27cqw); }
+:root[data-theme="matrix"] .tile :is(.big, .small) small, :root[data-theme="matrix"] .tile .mx-read small { margin-left: .15em; }
+/* in the night hours the clock tile, the one bright tile, goes dark like the rest of the page */
+:root[data-theme="matrix"][data-night-hours] .tile[data-tone="clock"] { --tile-bg: #121212; --tile-fg: #e6e6e6; --tile-data: #a8a8a8; --tile-track: #2a2a2a; --plate: rgba(255, 255, 255, .04); --clock-bg: #121212; --tile-edge: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+
+/* ==== unslop / polish pass (2026-11-19): one red LED that means something, plain figures, one rhythm ==== */
+/* the title LED sits dim and still; it lights red only where something is running or needs attention */
+:root[data-theme="matrix"] .tile > h3::before, :root[data-theme="matrix"] .tile[data-tone="clock"] > h3::before { background: color-mix(in srgb, var(--tile-fg) 22%, transparent); animation: none; }
+:root[data-theme="matrix"] .tile:is(:has(> .lamp), :has(> .amb-ring), :has(.meter > span.crit), :has(.meter > span.warn), :has(.pill.bad), :has(.mx-mic[data-off="true"]), :has(.timer.done)) > h3::before { background: #c42c32; }
+:root[data-theme="matrix"] .lamp { animation: none; }
+/* titles in sentence case, at the interface weight */
+:root[data-theme="matrix"] .tile > h3 { text-transform: none; letter-spacing: 0; font-weight: 500; margin-bottom: 8px; }
+/* a stat is its figure and its dotted meter: no tinted level band behind them */
+:root[data-theme="matrix"] .liquid::before, :root[data-theme="matrix"] .liquid::after { display: none; }
+/* status values are plain text with a small dot, not outlined pills */
+:root[data-theme="matrix"] .tile .pill, :root[data-theme="matrix"] .tile .pill.good, :root[data-theme="matrix"] .tile .pill.bad { background: none; box-shadow: none; border-radius: 0; padding: 0; min-height: 0; gap: 6px; font-variant-numeric: tabular-nums; }
+:root[data-theme="matrix"] .tile .pill svg { display: none; }
+:root[data-theme="matrix"] .tile .pill::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--tile-fg) 45%, transparent); }
+:root[data-theme="matrix"] .tile .pill.good::before { background: var(--good); }
+:root[data-theme="matrix"] .tile .pill.bad { color: var(--bad-fg); }
+:root[data-theme="matrix"] .tile .pill.bad::before { background: var(--bad); }
+/* three weights: 400 body, 500 labels and figures, 600 for the one emphasis in a row */
+:root[data-theme="matrix"] .tile :is(b, strong) { font-weight: 600; }
+/* one rhythm on the 4px grid: 16 inside a roomy tile, 12 in a one-cell or short tile, 8 in the smallest */
+:root[data-theme="matrix"] .fit-rows .tile, :root[data-theme="matrix"] .bento .tile { padding: 16px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xs"], [data-sh="xs"], [data-sh="s"]) { padding: 12px; }
+:root[data-theme="matrix"] .lay .tile[data-sw="xxs"], :root[data-theme="matrix"] .fit-rows.lay .tile[data-sh="xxs"] { padding: 8px 12px; }
+:root[data-theme="matrix"] .lay .tile[data-sw="xxs"] > h3, :root[data-theme="matrix"] .fit-rows.lay .tile[data-sh="xxs"] > h3 { margin-bottom: 4px; }
+/* centred tiles keep their title pinned to the same inset as the padding */
+:root[data-theme="matrix"] .lay .tile.ctr { padding-top: 44px; }
+:root[data-theme="matrix"] .lay .tile.ctr > h3 { top: 16px; left: 16px; right: 16px; }
+:root[data-theme="matrix"] .lay .tile.ctr:is([data-sw="xs"], [data-sh="xs"], [data-sh="s"]) { padding-top: 36px; }
+:root[data-theme="matrix"] .lay .tile.ctr:is([data-sw="xs"], [data-sh="xs"], [data-sh="s"]) > h3 { top: 12px; left: 12px; right: 12px; }
+:root[data-theme="matrix"] .lay .tile.ctr:is([data-sw="xxs"], [data-sh="xxs"]) { padding-top: 28px; }
+:root[data-theme="matrix"] .lay .tile.ctr:is([data-sw="xxs"], [data-sh="xxs"]) > h3 { top: 8px; left: 12px; right: 12px; }
+:root[data-theme="matrix"] .fit-rows.lay .stat.ctr:is([data-sw="l"], [data-sw="xl"]):is([data-sh="xs"], [data-sh="s"]) { padding-top: 12px; }
+/* the LED is the one attention mark: amber for a warning, red for a problem or something running; the separate corner lamp steps aside */
+:root[data-theme="matrix"] .lamp { display: none; }
+:root[data-theme="matrix"] .tile:is(:has(> .lamp.warn), :has(.meter > span.warn)):not(:has(> .lamp.crit)):not(:has(.meter > span.crit)) > h3::before { background: var(--warn); }
+/* the built-in pages pack more into each tile, so they use the 12px step */
+:root[data-theme="matrix"] .fit-rows:not(.lay) .tile, :root[data-theme="matrix"] .home-fit .tile { padding: 12px; }
+/* in a tile one cell wide the three Pomodoro keys stack, one per line, instead of squeezing into one row */
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.btnrow:has(> button:nth-child(3):last-child) { flex-wrap: wrap; gap: 4px; }
+:root[data-theme="matrix"] .lay .tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.btnrow:has(> button:nth-child(3):last-child) > button { flex: 1 1 100%; min-height: 36px; }
+/* 4. "Time's up": the title LED blinks three times, then stays lit red */
+:root[data-theme="matrix"] .tile:has(.timer.done) > h3::before { background: #c42c32; animation: mx-led 1s steps(1, end) 3; }
+
+/* ==== motion review (2026-11-19): live figures move on the GPU ==== */
+/* meters: the dot row is a mask on the whole meter; the fill is one plain bar that scales from the left */
+:root[data-theme="matrix"] .meter { background: var(--tile-track); -webkit-mask: radial-gradient(circle at 4px 4px, #000 2.4px, transparent 3px) 0 0 / 10px 8px repeat-x; mask: radial-gradient(circle at 4px 4px, #000 2.4px, transparent 3px) 0 0 / 10px 8px repeat-x; }
+:root[data-theme="matrix"] .meter > span { width: 100%; -webkit-mask: none; mask: none; transform: scaleX(var(--v, 0)); transform-origin: left center; transition: transform 300ms var(--ease-out); }
+/* equaliser: each bar is full height and scales from the floor; the peak line rides a full-height layer */
+:root[data-theme="matrix"] .mx-viz .b i { height: 100%; min-height: 0; transform: scaleY(max(var(--h, .07), .07)); transform-origin: bottom; transition: transform 200ms var(--ease-out); }
+:root[data-theme="matrix"] .mx-viz .b::after { top: 0; bottom: 0; height: auto; background: none; border-top: 2px solid var(--tile-fg); border-radius: 0; transform: translateY(calc((1 - var(--pk, 0)) * 100% - 2px)); transition: transform 250ms var(--ease-out); }
+/* the volume ring and the page dots */
+:root[data-theme="matrix"] .mx-ring .arc { transition: stroke-dasharray 200ms var(--ease-out); }
+:root[data-theme="matrix"] .pager i { transition: background-color 200ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="matrix"] .meter > span, :root[data-theme="matrix"] .mx-viz .b i, :root[data-theme="matrix"] .mx-viz .b::after { transition: none; }
+}

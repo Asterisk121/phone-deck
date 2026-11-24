@@ -1,0 +1,823 @@
+import { readFile, realpath } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
+import { extname, join, resolve, sep } from 'node:path';
+import type { TLSSocket } from 'node:tls';
+import { describeChanges, Problems, validateLayout, type AppConfig, type ConfigStore, type LayoutConfig } from './config.ts';
+import type { PcControls } from './controls.ts';
+import type { SettingsSessions } from './sessions.ts';
+import { lanAddresses, type DeviceRecord, type HostSet, type WifiPki } from './wifi.ts';
+import { AuditLog } from './audit.ts';
+import { bearer, Credentials, FailureLimiter, type Principal, type Role } from './auth.ts';
+import { snapshot } from './metrics.ts';
+import type { CameraHub } from './cameras.ts';
+import { Notifications } from './notifications.ts';
+import { RuleEngine, type Rule } from './rules.ts';
+import { Shortcuts, type Runner, type ShortcutDef } from './shortcuts.ts';
+
+export interface AgentOptions {
+  dataDir: string;
+  shortcuts: ShortcutDef[];
+  rules?: Rule[];
+  runner: Runner;
+  /** Each shortcut's own icon as a PNG data URL, read on the PC; and whether icons are still being read. */
+  shortcutIcons?: { get(id: string): string | undefined; readonly isPending: boolean };
+  /** Browser origins allowed to call the API cross-origin (e.g. a dev panel). Default: none. */
+  allowedOrigins?: string[];
+  port?: number;
+  /** Failed logins within a minute before a one-minute lockout (default 8). */
+  maxAuthFailures?: number;
+  /**
+   * Folder with the built panel (index.html + assets). Served to GET/HEAD requests outside /api
+   * without authentication: it is public code and contains no secrets. Must not contain the data dir.
+   */
+  panelDir?: string;
+  /** Read-only machine stats for the panel widgets (CPU, memory, disks, network, top programs). */
+  stats?: () => object;
+  /** Messages pushed by webhooks and shown on the panel. A fresh in-memory store is used when absent. */
+  notifications?: Notifications;
+  /** Media/volume keys and ending programs. Absent or switched off in config = those endpoints do not exist. */
+  controls?: PcControls;
+  /** live video from cameras on the local network (optional) */
+  cameras?: CameraHub;
+  /**
+   * The settings page's API. Reachable only on the loopback listener and only with the admin key or a
+   * settings session, never over Wi-Fi. Absent = the endpoints do not exist.
+   */
+  settings?: {
+    store: ConfigStore;
+    sessions: SettingsSessions;
+    /** true when a supervisor (the login script) will start the agent again after it exits */
+    supervised: boolean;
+    /** exits the agent so the supervisor restarts it with the new config */
+    restart: () => void;
+    /** lets the page list and revoke enrolled Wi-Fi phones */
+    pki?: WifiPki;
+  };
+  /**
+   * Wi-Fi mode: a second, HTTPS listener that accepts ONLY phones presenting a client certificate
+   * issued by this agent's private CA and still enrolled. Those phones get the limited `device`
+   * role; the admin and webhook keys do not work over Wi-Fi.
+   */
+  wifi?: {
+    pki: WifiPki;
+    /** addresses/names the server certificate must cover (and the only Host values accepted) */
+    hosts: HostSet;
+    port?: number;
+    /** interface to listen on (default 0.0.0.0 = all; give one LAN address to restrict it) */
+    bind?: string;
+  };
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
+};
+
+const PANEL_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; " +
+  "img-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+const MAX_BODY = 16 * 1024;
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):(\d{1,5})$/;
+const KEY_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export interface Agent {
+  server: Server;
+  credentials: Credentials;
+  auditPath: string;
+  /** present only when Wi-Fi mode is configured */
+  wifiServer?: HttpsServer;
+  listen(): Promise<number>;
+  /** starts the Wi-Fi (mutual TLS) listener; resolves with its port */
+  listenWifi(): Promise<number>;
+  close(): Promise<void>;
+}
+
+export function createAgent(opts: AgentOptions): Agent {
+  const credentials = new Credentials(opts.dataDir);
+  const auditPath = join(opts.dataDir, 'audit.jsonl');
+  const audit = new AuditLog(auditPath);
+  const shortcuts = new Shortcuts(opts.shortcuts, opts.runner);
+  const rules = new RuleEngine(opts.rules ?? [], shortcuts, (a, d) => audit.record('rules', a, d));
+  const limiter = new FailureLimiter(opts.maxAuthFailures ?? 8);
+  const values = new Map<string, string>();
+  const notices = opts.notifications ?? new Notifications();
+  let layoutSaves: number[] = [];
+  let layoutCache: { at: number; layout: LayoutConfig | undefined } | null = null;
+  /** The arrangement of widgets, read live from config.json so a change shows without a restart. */
+  function currentLayout(): LayoutConfig | undefined {
+    if (!opts.settings) return undefined;
+    const now = Date.now();
+    if (!layoutCache || now - layoutCache.at > 2000) layoutCache = { at: now, layout: opts.settings.store.load().config.layout };
+    return layoutCache.layout;
+  }
+  const auditThrottle = new Map<string, number>(); // keeps a busy slider from flooding the audit log
+  const allowedOrigins = new Set(opts.allowedOrigins ?? []);
+  const panelRoot = opts.panelDir ? resolve(opts.panelDir) : null;
+
+  /** Serves one file from the panel folder. Allowlisted extensions only; no dotfiles; no escaping the root. */
+  async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+    if (!panelRoot) throw new HttpError(404, 'not found');
+    let rel: string;
+    try {
+      rel = decodeURIComponent(pathname);
+    } catch {
+      throw new HttpError(400, 'bad path');
+    }
+    if (rel.includes('\0') || rel.includes('\\')) throw new HttpError(400, 'bad path');
+    if (rel === '/') rel = '/index.html';
+    if (rel.split('/').some((seg) => seg.startsWith('.'))) throw new HttpError(404, 'not found');
+    const type = MIME[extname(rel).toLowerCase()];
+    if (!type) throw new HttpError(404, 'not found');
+    let data: Buffer;
+    try {
+      const full = await realpath(resolve(panelRoot, '.' + rel)); // follows symlinks
+      const root = await realpath(panelRoot);
+      if (!full.startsWith(root + sep)) throw new HttpError(404, 'not found');
+      data = await readFile(full);
+    } catch (e) {
+      throw e instanceof HttpError ? e : new HttpError(404, 'not found');
+    }
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Security-Policy': PANEL_CSP,
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    res.end(req.method === 'HEAD' ? undefined : data);
+  }
+
+  const send = (res: ServerResponse, status: number, body: unknown, origin?: string) => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (origin && allowedOrigins.has(origin)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+      headers['Vary'] = 'Origin';
+    }
+    res.writeHead(status, headers);
+    res.end(JSON.stringify(body));
+  };
+
+  async function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<Record<string, unknown>> {
+    const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+    if (type !== 'application/json') throw new HttpError(415, 'content-type must be application/json');
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > limit) throw new HttpError(413, 'body too large');
+      chunks.push(chunk as Buffer);
+    }
+    try {
+      const v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new Error();
+      return v as Record<string, unknown>;
+    } catch {
+      throw new HttpError(400, 'invalid JSON');
+    }
+  }
+
+  const need = (p: Principal, ...roles: Role[]) => {
+    if (!roles.includes(p.role)) throw new HttpError(403, 'forbidden for this credential');
+  };
+
+  async function route(req: IncomingMessage, p: Principal, url: URL): Promise<[number, unknown]> {
+    const m = req.method ?? 'GET';
+    const path = url.pathname;
+
+    if (m === 'GET' && path === '/api/state') {
+      need(p, 'admin', 'device');
+      const s = opts.stats ? opts.stats() : { metrics: snapshot(), disks: [], net: null, top: [] };
+      const layout = currentLayout();
+      return [200, { ...s, values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}) }];
+    }
+    if (m === 'GET' && path === '/api/shortcuts') {
+      need(p, 'admin', 'device');
+      const icons = opts.shortcutIcons;
+      return [200, { shortcuts: shortcuts.list().map((x) => { const icon = icons?.get(x.id); return icon ? { ...x, icon } : x; }), iconsPending: icons?.isPending ?? false }];
+    }
+    if (m === 'POST' && path === '/api/run') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      const id = typeof body.id === 'string' ? body.id : '';
+      const confirm = typeof body.confirm === 'string' ? body.confirm : undefined;
+      const r = await shortcuts.execute(id, confirm);
+      if (r === 'unknown') throw new HttpError(404, 'unknown shortcut');
+      if (r === 'bad-confirm') {
+        audit.record(p.id, 'run.denied', `${id}: bad or expired confirmation`);
+        throw new HttpError(403, 'confirmation invalid or expired');
+      }
+      if (r === 'needs-confirm') {
+        return [202, { needsConfirm: true, confirm: shortcuts.challenge(id), expiresInMs: 5000 }];
+      }
+      audit.record(p.id, 'run', id);
+      return [200, { ok: true }];
+    }
+    if (m === 'POST' && path === '/api/media') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      const r = opts.controls ? await opts.controls.media(body.action, body.steps) : 'disabled';
+      if (r === 'disabled') throw new HttpError(404, 'not found');
+      if (r === 'bad-action') throw new HttpError(400, 'unknown action');
+      if (r === 'rate-limited') throw new HttpError(429, 'slow down');
+      if (r === 'unsupported') throw new HttpError(501, 'not supported on this PC');
+      if (r === 'failed') throw new HttpError(502, 'the PC could not do that');
+      audit.record(p.id, 'media', String(body.action));
+      return [200, { ok: true }];
+    }
+    if (path === '/api/media/now' || path === '/api/media/cover' || path === '/api/media/control') {
+      need(p, 'admin', 'device');
+      if (!opts.controls) throw new HttpError(404, 'not found');
+      const fail = (r: string): never => {
+        if (r === 'disabled') throw new HttpError(404, 'not found');
+        if (r === 'bad-request') throw new HttpError(400, 'bad request');
+        if (r === 'rate-limited') throw new HttpError(429, 'slow down');
+        if (r === 'unsupported') throw new HttpError(501, 'not supported on this PC');
+        throw new HttpError(502, 'the PC could not do that');
+      };
+      if (m === 'GET' && path === '/api/media/now') {
+        const r = await opts.controls.nowPlaying();
+        // the PC's clock goes with it, so a phone whose clock differs still works out the position correctly
+        return r.result === 'ok' ? [200, { ...r.now, track: r.now.track ? { ...r.now.track, serverNow: Date.now() } : null }] : fail(r.result);
+      }
+      if (m === 'GET' && path === '/api/media/cover') {
+        const r = await opts.controls.nowCover(url.searchParams.get('k'));
+        return r.result === 'ok' ? [200, { cover: r.cover }] : fail(r.result);
+      }
+      if (m === 'POST' && path === '/api/media/control') {
+        const body = await readJson(req);
+        const r = await opts.controls.nowControl(body);
+        if (r !== 'ok') fail(r);
+        audit.record(p.id, 'media.now', body.player !== undefined ? 'choose player' : String(body.action));
+        return [200, { ok: true }];
+      }
+      throw new HttpError(405, 'method not allowed');
+    }
+    if (m === 'POST' && path === '/api/kill') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      const out = opts.controls ? await opts.controls.kill(body.name, body.mode, body.confirm) : { result: 'disabled' as const };
+      const what = `${String(body.name).slice(0, 40)} (${String(body.mode).slice(0, 8)})`;
+      switch (out.result) {
+        case 'disabled': throw new HttpError(404, 'not found');
+        case 'bad-request': throw new HttpError(400, 'bad request');
+        case 'not-listed': throw new HttpError(404, 'that program is not in the list');
+        case 'protected':
+          audit.record(p.id, 'process.kill.denied', `${what}: protected`);
+          throw new HttpError(403, 'that program is protected');
+        case 'not-allowed':
+          audit.record(p.id, 'process.kill.denied', `${what}: not on the allow list`);
+          throw new HttpError(403, 'that program is not on the allow list');
+        case 'needs-confirm': return [202, { needsConfirm: true, confirm: out.confirm, expiresInMs: 5000 }];
+        case 'bad-confirm':
+          audit.record(p.id, 'process.kill.denied', `${what}: bad or expired confirmation`);
+          throw new HttpError(403, 'confirmation invalid or expired');
+        case 'rate-limited': throw new HttpError(429, 'too many in a row, wait a minute');
+        case 'unsupported': throw new HttpError(501, 'not supported on this PC');
+        case 'failed':
+          audit.record(p.id, 'process.kill.failed', what);
+          throw new HttpError(502, 'could not end it: Close only works for programs with a window, so try Force quit (or it already closed)');
+        case 'ok':
+          audit.record(p.id, 'process.kill', what);
+          return [200, { ok: true }];
+      }
+    }
+    if (path === '/api/layout') {
+      // Where widgets sit. A phone may rearrange them (and nothing else in config.json); the Settings page does the same with its own key.
+      need(p, 'admin', 'device');
+      if (!opts.settings) throw new HttpError(404, 'not found');
+      if (m === 'GET') return [200, { layout: currentLayout() ?? { pages: {} } }];
+      if (m === 'POST') {
+        const body = await readJson(req, 64 * 1024);
+        const nowMs = Date.now();
+        layoutSaves = layoutSaves.filter((t) => nowMs - t < 60_000);
+        if (layoutSaves.length >= 30) throw new HttpError(429, 'slow down');
+        const pr = new Problems();
+        const l = validateLayout(body.layout, pr);
+        if (!l || pr.errors.length) return [400, { errors: pr.errors }];
+        const S = opts.settings;
+        S.store.save({ ...S.store.load().config, layout: l }, { backup: false });
+        layoutCache = null;
+        layoutSaves.push(nowMs);
+        audit.record(p.id, 'layout.save', Object.keys(l.pages).map((pg) => `${pg} ${(l.pages[pg] ?? []).filter((i) => !i.hidden).length}`).join(', ').slice(0, 300));
+        return [200, { ok: true, layout: l }];
+      }
+    }
+    if (path === '/api/audio/devices') {
+      need(p, 'admin', 'device');
+      if (!opts.controls) throw new HttpError(404, 'not found');
+      if (m === 'GET') {
+        const r = await opts.controls.soundDevices();
+        if (r.result === 'disabled') throw new HttpError(404, 'not found');
+        if (r.result === 'unsupported') throw new HttpError(501, 'not supported on this PC');
+        if (r.result === 'failed') throw new HttpError(502, 'the PC could not read its sound devices');
+        return [200, r.devices];
+      }
+      if (m === 'POST') {
+        const body = await readJson(req);
+        const r = await opts.controls.setSoundDevice(body.id);
+        if (r === 'disabled') throw new HttpError(404, 'not found');
+        if (r === 'bad-request') throw new HttpError(400, 'that device is not available');
+        if (r === 'rate-limited') throw new HttpError(429, 'slow down');
+        if (r === 'unsupported') throw new HttpError(501, 'not supported on this PC');
+        if (r === 'failed') throw new HttpError(502, 'the PC could not switch device');
+        audit.record(p.id, 'audio.device', 'switched default device');
+        return [200, { ok: true }];
+      }
+      throw new HttpError(405, 'method not allowed');
+    }
+    if (m === 'POST' && path === '/api/audio/ptt') {
+      need(p, 'admin', 'device');
+      if (!opts.controls) throw new HttpError(404, 'not found');
+      const body = await readJson(req);
+      const r = await opts.controls.ptt(body.on);
+      if (r.result === 'disabled') throw new HttpError(404, 'not found');
+      if (r.result === 'bad-request') throw new HttpError(400, 'bad request');
+      if (r.result === 'rate-limited') throw new HttpError(429, 'slow down');
+      if (r.result === 'unsupported') throw new HttpError(501, 'not supported on this PC');
+      if (r.result === 'failed') throw new HttpError(502, 'the PC could not do that');
+      if (r.changed) audit.record(p.id, 'audio.ptt', r.active ? 'microphone opened' : 'microphone closed');
+      return [200, { ok: true, active: !!r.active }];
+    }
+    if (m === 'GET' && (path === '/api/audio' || path === '/api/audio/level')) {
+      need(p, 'admin', 'device');
+      if (!opts.controls) throw new HttpError(404, 'not found');
+      const r = path === '/api/audio' ? await opts.controls.audioState() : await opts.controls.audioLevel();
+      if (r.result === 'disabled') throw new HttpError(404, 'not found');
+      if (r.result === 'unsupported') throw new HttpError(501, 'not supported on this PC');
+      if (r.result === 'failed') throw new HttpError(502, 'the PC could not read the sound state');
+      return [200, 'state' in r ? r.state : { level: r.level }];
+    }
+    if (m === 'POST' && path === '/api/audio') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      const r = opts.controls ? await opts.controls.audioSet(body) : 'disabled';
+      if (r === 'disabled') throw new HttpError(404, 'not found');
+      if (r === 'bad-request') throw new HttpError(400, 'bad request');
+      if (r === 'rate-limited') throw new HttpError(429, 'slow down');
+      if (r === 'unsupported') throw new HttpError(501, 'not supported on this PC');
+      if (r === 'failed') throw new HttpError(502, 'the PC could not do that');
+      // a slider sends many values: one audit line per kind every few seconds is enough
+      const kind = Object.keys(body)[0] ?? 'audio';
+      const nowMs = Date.now();
+      if (kind === 'panic') audit.record(p.id, 'audio.panic', body.panic ? 'muted everything' : 'restored');
+      else if (nowMs - (auditThrottle.get(`audio.${kind}`) ?? 0) > 5_000) { auditThrottle.set(`audio.${kind}`, nowMs); audit.record(p.id, 'audio', kind); }
+      return [200, { ok: true }];
+    }
+    if (m === 'GET' && path === '/api/camera-access') {
+      need(p, 'admin', 'device');
+      const r = opts.controls ? await opts.controls.cameraAccessState() : 'disabled';
+      if (r === 'disabled') throw new HttpError(404, 'not found');
+      return [200, { access: r }];
+    }
+    if (m === 'POST' && path === '/api/camera-access') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      const out = opts.controls ? await opts.controls.cameraAccessSet(body.allowed, body.confirm) : { result: 'disabled' as const };
+      switch (out.result) {
+        case 'disabled': throw new HttpError(404, 'not found');
+        case 'bad-request': throw new HttpError(400, 'bad request');
+        case 'unsupported': throw new HttpError(501, 'not supported on this PC');
+        case 'needs-confirm': return [202, { needsConfirm: true, confirm: out.confirm, expiresInMs: 5000 }];
+        case 'bad-confirm':
+          audit.record(p.id, 'camera.access.denied', 'bad or expired confirmation');
+          throw new HttpError(403, 'confirmation invalid or expired');
+        case 'failed':
+          audit.record(p.id, 'camera.access.failed', body.allowed === true ? 'allow' : 'block');
+          throw new HttpError(502, 'Windows would not change the camera setting');
+        case 'ok':
+          audit.record(p.id, 'camera.access', body.allowed === true ? 'apps may use the camera' : 'apps blocked from the camera');
+          return [200, { ok: true }];
+      }
+    }
+    if (m === 'POST' && path === '/api/power') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      const out = opts.controls ? await opts.controls.power(body.action, body.confirm) : { result: 'disabled' as const };
+      const what = String(body.action).slice(0, 10);
+      switch (out.result) {
+        case 'disabled': throw new HttpError(404, 'not found');
+        case 'bad-request': throw new HttpError(400, 'bad request');
+        case 'not-allowed':
+          audit.record(p.id, 'power.denied', `${what}: not switched on`);
+          throw new HttpError(403, 'that power action is not switched on');
+        case 'unsupported': throw new HttpError(501, 'power buttons only work on Windows');
+        case 'needs-confirm': return [202, { needsConfirm: true, confirm: out.confirm, expiresInMs: 5000 }];
+        case 'bad-confirm':
+          audit.record(p.id, 'power.denied', `${what}: bad or expired confirmation`);
+          throw new HttpError(403, 'confirmation invalid or expired');
+        case 'rate-limited': throw new HttpError(429, 'too many in a row, wait a minute');
+        case 'failed':
+          audit.record(p.id, 'power.failed', what);
+          throw new HttpError(502, 'Windows would not do that');
+        case 'ok':
+          audit.record(p.id, 'power', what);
+          return [200, { ok: true, ...(out.graceSeconds ? { graceSeconds: out.graceSeconds } : {}) }];
+      }
+    }
+    if (m === 'POST' && path === '/api/docker') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      const out = opts.controls ? await opts.controls.docker(body.name, body.action, body.confirm) : { result: 'disabled' as const };
+      const what = `${String(body.name).slice(0, 40)} (${String(body.action).slice(0, 8)})`;
+      switch (out.result) {
+        case 'disabled': throw new HttpError(404, 'not found');
+        case 'bad-request': throw new HttpError(400, 'bad request');
+        case 'not-listed': throw new HttpError(404, 'that container is not in the list');
+        case 'not-allowed':
+          audit.record(p.id, 'docker.denied', `${what}: not on the allow list`);
+          throw new HttpError(403, 'that container is not on the allow list');
+        case 'needs-confirm': return [202, { needsConfirm: true, confirm: out.confirm, expiresInMs: 5000 }];
+        case 'bad-confirm':
+          audit.record(p.id, 'docker.denied', `${what}: bad or expired confirmation`);
+          throw new HttpError(403, 'confirmation invalid or expired');
+        case 'rate-limited': throw new HttpError(429, 'too many in a row, wait a minute');
+        case 'failed':
+          audit.record(p.id, 'docker.failed', what);
+          throw new HttpError(502, 'Docker could not do that');
+        case 'ok':
+          audit.record(p.id, 'docker', what);
+          return [200, { ok: true }];
+      }
+    }
+    if (m === 'POST' && path === '/api/push') {
+      need(p, 'admin', 'webhook');
+      const body = await readJson(req);
+      const key = typeof body.key === 'string' ? body.key : '';
+      const value = typeof body.value === 'string' ? body.value : '';
+      if (!KEY_RE.test(key) || value.length > 256) throw new HttpError(400, 'bad key or value');
+      if (!values.has(key) && values.size >= 200) throw new HttpError(429, 'too many keys');
+      values.set(key, value);
+      audit.record(p.id, 'push', key);
+      const fired = await rules.onValue(key, value);
+      return [200, { ok: true, fired }];
+    }
+    if (m === 'POST' && path === '/api/notify') {
+      need(p, 'admin', 'webhook'); // the phone can read and dismiss messages but never create them
+      const body = await readJson(req);
+      const r = notices.add(body);
+      if (!r.ok) throw new HttpError(r.reason === 'rate-limited' ? 429 : 400, r.reason === 'rate-limited' ? 'too many messages, wait a minute' : 'a title (up to 60 characters) and a level of info, warn or crit are needed');
+      audit.record(p.id, 'notify', r.notice.title.slice(0, 40));
+      return [201, { ok: true, id: r.notice.id }];
+    }
+    if (m === 'POST' && path === '/api/notify/dismiss') {
+      need(p, 'admin', 'device');
+      const body = await readJson(req);
+      if (!notices.dismiss(body.id)) throw new HttpError(404, 'no such message');
+      return [200, { ok: true }];
+    }
+    if (m === 'POST' && path === '/api/notify/clear') {
+      need(p, 'admin', 'device');
+      return [200, { ok: true, cleared: notices.clear() }];
+    }
+    if (m === 'POST' && (path === '/api/pair' || path === '/api/webhooks')) {
+      need(p, 'admin');
+      const body = await readJson(req);
+      const name = typeof body.name === 'string' && body.name ? body.name : 'unnamed';
+      const role = path === '/api/pair' ? 'device' : 'webhook';
+      const { credential, secret } = credentials.create(role, name);
+      audit.record(p.id, `${role}.created`, credential.id);
+      return [201, { id: credential.id, role, secret, note: 'shown once; only a hash is stored' }];
+    }
+    if (m === 'GET' && path === '/api/credentials') {
+      need(p, 'admin');
+      return [200, { credentials: credentials.list() }];
+    }
+    if (m === 'DELETE' && path.startsWith('/api/credentials/')) {
+      need(p, 'admin');
+      const id = path.slice('/api/credentials/'.length);
+      if (!credentials.revoke(id)) throw new HttpError(404, 'no such credential');
+      audit.record(p.id, 'credential.revoked', id);
+      return [200, { ok: true }];
+    }
+    if (m === 'GET' && path === '/api/audit') {
+      need(p, 'admin');
+      return [200, { entries: AuditLog.tail(auditPath, 100), integrity: AuditLog.verify(auditPath) }];
+    }
+    if (path === '/api/settings' || path.startsWith('/api/settings/')) {
+      need(p, 'admin'); // Wi-Fi phones are `device`, so they can never reach this
+      if (!opts.settings) throw new HttpError(404, 'not found');
+      return settingsRoute(req, p, m, path);
+    }
+    throw new HttpError(404, 'not found');
+  }
+
+  /** Validates, shows what would change, and (only when asked and confirmed) writes config.json. */
+  function applyConfig(p: Principal, next: AppConfig, body: Record<string, unknown>): [number, unknown] {
+    const S = opts.settings!;
+    const cur = S.store.load().config;
+    const changes = describeChanges(cur, next);
+    if (!changes.length) return [200, { ok: true, unchanged: true, changes: [] }];
+    // dryRun: show what WOULD change (used to review a restore) without writing anything
+    if (body.dryRun === true) return [200, { dryRun: true, changes, dangerous: changes.some((c) => c.danger) }];
+    if (changes.some((c) => c.danger) && body.confirmDangerous !== true) return [409, { needsConfirm: true, changes }];
+    const { backup } = S.store.save(next);
+    layoutCache = null;
+    audit.record(p.id, 'config.changed', changes.map((c) => `${c.area}: ${c.text}`).join(' | ').slice(0, 1500));
+    const restarting = body.restart === true && S.supervised;
+    if (restarting) {
+      S.sessions.saveHandoff(); // so the page is not signed out by the restart it asked for
+      setTimeout(S.restart, 400);
+    }
+    return [200, { ok: true, changes, backup, restarting, supervised: S.supervised }];
+  }
+
+  async function settingsRoute(req: IncomingMessage, p: Principal, m: string, path: string): Promise<[number, unknown]> {
+    const S = opts.settings!;
+    const BIG = 256 * 1024;
+    if (m === 'POST' && path === '/api/settings/session') {
+      audit.record(p.id, 'settings.code', 'one-time sign-in code issued');
+      return [200, S.sessions.issueCode()];
+    }
+    if (m === 'GET' && path === '/api/settings') {
+      const l = S.store.load();
+      return [200, { config: l.config, errors: l.errors, warnings: l.warnings, existed: l.existed, supervised: S.supervised, path: S.store.path, backups: S.store.backups() }];
+    }
+    if (m === 'POST' && path === '/api/settings/validate') {
+      const body = await readJson(req, BIG);
+      const v = S.store.validate(body.config);
+      const changes = v.errors.length ? [] : describeChanges(S.store.load().config, v.config);
+      return [200, { errors: v.errors, warnings: v.warnings, changes, dangerous: changes.some((c) => c.danger) }];
+    }
+    if (m === 'POST' && path === '/api/settings/save') {
+      const body = await readJson(req, BIG);
+      const v = S.store.validate(body.config);
+      if (v.errors.length) return [400, { errors: v.errors }];
+      return applyConfig(p, v.config, body);
+    }
+    if (m === 'POST' && path === '/api/settings/restore') {
+      const body = await readJson(req);
+      const b = typeof body.name === 'string' ? S.store.readBackup(body.name) : null;
+      if (!b) throw new HttpError(404, 'no such backup');
+      if (b.errors.length) return [400, { errors: b.errors }];
+      return applyConfig(p, b.config, body);
+    }
+    if (m === 'GET' && path === '/api/settings/addresses') {
+      // where a phone opens the panel: over the USB tunnel, and over the network when Wi-Fi mode is listening
+      const main = server.address();
+      const usbPort = typeof main === 'object' && main ? main.port : opts.port;
+      const lan = wifiServer?.listening ? wifiServer.address() : null;
+      const wifiPort = typeof lan === 'object' && lan ? lan.port : null;
+      const bind = opts.wifi?.bind ?? '0.0.0.0';
+      const live = lanAddresses().filter((x) => bind === '0.0.0.0' || x.ip === bind);
+      const served = opts.wifi?.hosts.ips ?? [];
+      return [200, {
+        usb: { url: `http://127.0.0.1:${usbPort}/` },
+        wifi: {
+          on: wifiPort !== null,
+          enrolled: S.pki?.listDevices().length ?? 0,
+          addresses: wifiPort === null ? [] : live.filter((x) => served.includes(x.ip)).map((x) => ({ name: x.name, url: `https://${x.ip}:${wifiPort}/` })),
+          // the PC got a new address since the agent started: its certificate does not cover it until a restart
+          restartNeeded: wifiPort !== null && live.some((x) => !served.includes(x.ip)),
+        },
+      }];
+    }
+    if (m === 'GET' && path === '/api/settings/wifi/devices') {
+      return [200, { devices: (S.pki?.listDevices() ?? []).map(({ id, name, createdAt, notAfter }) => ({ id, name, createdAt, notAfter })), available: !!S.pki }];
+    }
+    if (m === 'DELETE' && path.startsWith('/api/settings/wifi/devices/')) {
+      if (!S.pki) throw new HttpError(404, 'Wi-Fi mode is not set up');
+      const id = path.slice('/api/settings/wifi/devices/'.length);
+      if (!S.pki.revoke(id)) throw new HttpError(404, 'no such phone');
+      audit.record(p.id, 'wifi.revoked', id);
+      return [200, { ok: true }];
+    }
+    throw new HttpError(404, 'not found');
+  }
+
+  type Transport = 'loopback' | 'lan';
+  let wifiServer: HttpsServer | undefined;
+  let certTimer: NodeJS.Timeout | undefined;
+  const deniedAt = new Map<string, number>(); // throttles audit entries for refused certificates
+
+  async function handle(req: IncomingMessage, res: ServerResponse, transport: Transport): Promise<void> {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    const selfOrigin = `${transport === 'lan' ? 'https' : 'http'}://${req.headers.host}`;
+    let lanDevice: DeviceRecord | null = null;
+    try {
+      if (transport === 'loopback') {
+        // 1. Host must be loopback with the port we actually listen on (blocks DNS rebinding).
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 0;
+        const hm = LOOPBACK_HOST.exec(req.headers.host ?? '');
+        if (!hm || Number(hm[2]) !== port) throw new HttpError(403, 'bad host');
+      } else {
+        // 1b. Wi-Fi: Host must be one of this PC's own addresses/names on the Wi-Fi port, and the
+        // TLS handshake must have presented a certificate from our CA that is still enrolled.
+        const wifi = opts.wifi!;
+        const addr = wifiServer?.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 0;
+        const hm = /^([A-Za-z0-9.-]+):(\d{1,5})$/.exec(req.headers.host ?? '');
+        const allowed = new Set([...wifi.hosts.ips, ...wifi.hosts.dns].map((h) => h.toLowerCase()));
+        if (!hm || Number(hm[2]) !== port || !allowed.has(hm[1]!.toLowerCase())) throw new HttpError(403, 'bad host');
+        const sock = req.socket as TLSSocket;
+        const peer = sock.authorized ? sock.getPeerCertificate() : null;
+        lanDevice = peer?.fingerprint256 ? wifi.pki.findByFingerprint(peer.fingerprint256) : null;
+        if (!lanDevice) {
+          const fp = peer?.fingerprint256 ?? 'none';
+          if (Date.now() - (deniedAt.get(fp) ?? 0) > 60_000) {
+            deniedAt.set(fp, Date.now());
+            audit.record('wifi', 'wifi.denied', `certificate not enrolled (${fp.slice(0, 23)})`);
+          }
+          throw new HttpError(403, 'device not enrolled');
+        }
+      }
+
+      // The public panel files (GET/HEAD, never under /api) need no key and no cross-site check:
+      // they hold no secrets, a cross-site page cannot read them, and frame-ancestors/X-Frame-Options
+      // stop them being embedded. Opening the panel from another app (e.g. an Android intent) is
+      // marked "cross-site" by the browser, so refusing it here would only break launching.
+      const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+      const isApi = pathname === '/api' || pathname.startsWith('/api/');
+      if (!isApi && (req.method === 'GET' || req.method === 'HEAD')) {
+        await serveStatic(req, res, pathname);
+        return;
+      }
+
+      // 2. Browser guards for everything else (the API): a cross-site request is refused
+      // unless its origin is explicitly allowed.
+      const site = req.headers['sec-fetch-site'];
+      if (site && site !== 'same-origin' && site !== 'none' && !(origin && allowedOrigins.has(origin))) {
+        throw new HttpError(403, 'cross-site request refused');
+      }
+      if (origin && !allowedOrigins.has(origin) && origin !== selfOrigin) {
+        throw new HttpError(403, 'origin not allowed');
+      }
+
+      // CORS preflight is answered without credentials, only for allowed origins.
+      if (req.method === 'OPTIONS') {
+        if (!origin || !allowedOrigins.has(origin)) throw new HttpError(403, 'origin not allowed');
+        res.writeHead(204, {
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+          'Access-Control-Allow-Methods': 'GET, POST, DELETE',
+          'Access-Control-Max-Age': '600',
+          'Vary': 'Origin',
+        });
+        res.end();
+        return;
+      }
+
+      // Settings sign-in: swaps a one-time code (from a local command) for a short-lived session token.
+      // Loopback only; wrong codes count against the same lockout as wrong keys.
+      if (transport === 'loopback' && opts.settings && req.method === 'POST' && pathname === '/api/settings/exchange') {
+        if (limiter.locked()) throw new HttpError(429, 'too many failed attempts');
+        const body = await readJson(req);
+        const token = opts.settings.sessions.exchange(body.code);
+        if (!token) {
+          limiter.fail();
+          audit.record('anonymous', 'settings.exchange.fail', 'invalid or expired code');
+          throw new HttpError(401, 'invalid or expired code');
+        }
+        audit.record('settings', 'settings.session', 'signed in with a one-time code');
+        send(res, 200, { token }, origin);
+        return;
+      }
+
+      // 3. EVERY API request is authenticated.
+      let principal: Principal | null;
+      if (transport === 'lan') {
+        // Identity is the enrolled client certificate. Bearer keys are ignored on Wi-Fi, so the
+        // admin and webhook keys can never be used over the network, and the role is always `device`.
+        principal = { role: 'device', id: `wifi-${lanDevice!.id}` };
+      } else {
+        if (limiter.locked()) throw new HttpError(429, 'too many failed attempts');
+        const token = bearer(req.headers.authorization);
+        principal = token ? credentials.authenticate(token) : null;
+        // a live settings session counts as admin (loopback only: this whole branch is skipped for Wi-Fi)
+        if (!principal && token && opts.settings?.sessions.authenticate(token)) principal = { role: 'admin', id: 'settings' };
+        if (!principal) {
+          limiter.fail();
+          audit.record('anonymous', 'auth.fail', `${req.method} ${(req.url ?? '').split('?')[0]}`);
+          throw new HttpError(401, 'authentication required');
+        }
+      }
+
+      // Live camera video: a long-lived response, so it is answered here instead of through route().
+      const cam = req.method === 'GET' ? /^\/api\/camera\/([a-z0-9-]{1,24})\/stream$/.exec(pathname) : null;
+      if (cam) {
+        need(principal, 'admin', 'device');
+        if (!opts.cameras?.size) throw new HttpError(404, 'not found');
+        const BOUNDARY = 'pbframe';
+        let timer: NodeJS.Timeout | undefined;
+        let ended = false;
+        const finish = () => { if (ended) return; ended = true; if (timer) clearTimeout(timer); sub?.unsubscribe(); try { res.end(); } catch { /* closed */ } };
+        const sub = (() => {
+          const r = opts.cameras!.subscribe(cam[1]!, (frame) => {
+            if (ended || res.writableLength > 1_000_000) return; // a slow phone just skips frames
+            if (!res.headersSent) {
+              res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+            }
+            res.write(`--${BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`);
+            res.write(frame);
+            res.write('\r\n');
+          }, finish);
+          return r.ok ? r : null;
+        })();
+        if (!sub) {
+          const busy = opts.cameras.list().some((c) => c.id === cam[1]);
+          throw new HttpError(busy ? 503 : 404, busy ? 'too many cameras are being watched, try again in a moment' : 'unknown camera');
+        }
+        if (!res.headersSent) res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.flushHeaders();
+        audit.record(principal.id, 'camera.view', cam[1]!);
+        req.on('close', finish);
+        timer = setTimeout(finish, 10 * 60_000); // the phone reconnects if it is still watching
+        timer.unref();
+        return;
+      }
+
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const [status, body] = await route(req, principal, url);
+      send(res, status, body, origin);
+    } catch (e) {
+      if (e instanceof HttpError) send(res, e.status, { error: e.message }, origin);
+      else send(res, 500, { error: 'internal error' }, origin);
+    }
+  }
+
+  const server = createServer((req, res) => { void handle(req, res, 'loopback'); });
+
+  function wifiContext() {
+    const w = opts.wifi!;
+    const { key, cert, renewed } = w.pki.ensureServerCert(w.hosts);
+    return {
+      renewed,
+      options: {
+        key,
+        cert,
+        ca: w.pki.caPem(),
+        requestCert: true, // the phone MUST present a client certificate...
+        rejectUnauthorized: true, // ...from our CA, or the handshake fails before any request is read
+        minVersion: 'TLSv1.2' as const,
+      },
+    };
+  }
+
+  return {
+    server,
+    get wifiServer() { return wifiServer; },
+    credentials,
+    auditPath,
+    listenWifi: () =>
+      new Promise((resolvePort, reject) => {
+        if (!opts.wifi) { reject(new Error('Wi-Fi mode is not configured')); return; }
+        const ctx = wifiContext();
+        const s = createHttpsServer(ctx.options, (req, res) => { void handle(req, res, 'lan'); });
+        s.on('tlsClientError', () => { /* handshake refused (no/unknown certificate): nothing to log or answer */ });
+        wifiServer = s;
+        // renew the server certificate before it expires, without a restart
+        certTimer = setInterval(() => {
+          try {
+            const c = wifiContext();
+            if (c.renewed) s.setSecureContext(c.options);
+          } catch { /* keep serving with the current certificate */ }
+        }, 12 * 3_600_000);
+        certTimer.unref();
+        s.once('error', reject);
+        s.listen(opts.wifi.port ?? 8766, opts.wifi.bind ?? '0.0.0.0', () => {
+          const a = s.address();
+          resolvePort(typeof a === 'object' && a ? a.port : 0);
+        });
+      }),
+    listen: () =>
+      new Promise((resolve, reject) => {
+        server.once('error', reject);
+        // Loopback only. There is deliberately no option to bind another interface.
+        server.listen(opts.port ?? 0, '127.0.0.1', () => {
+          const a = server.address();
+          resolve(typeof a === 'object' && a ? a.port : 0);
+        });
+      }),
+    close: () =>
+      new Promise((resolve) => {
+        if (certTimer) clearInterval(certTimer);
+        opts.cameras?.close();
+        opts.controls?.close();
+        wifiServer?.close();
+        wifiServer?.closeAllConnections();
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}

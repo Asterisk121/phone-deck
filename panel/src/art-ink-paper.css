@@ -1,0 +1,23 @@
+/* ================= EXPERIMENT: one paper, everything drawn with a brush =================
+   Every widget gets the same washi paper, whatever its job; dark tiles become paper too. Icons, figures, bars and lines get a rough, hand-inked edge.
+   TO GO BACK: delete the @import of this file from themes.css. A full backup of the previous Ink Wash files is in panel/backup/ink-2026-11-18/. */
+:root[data-theme="ink"] .tile[data-tone][data-tone], :root[data-theme="ink"] .tile.clock {
+  --tile-bg: #eee8da; --tile-fg: #1d1b18; --tile-fill: #1d1b18; --tile-warn: #7a5200; --tile-crit: #a82a17; --tile-live: #aa3827; --clock-bg: #eee8da; --clock-fg: #1d1b18;
+  --tile-label: #34312b; --tile-data: #1d1b18; --tile-track: rgba(29, 27, 24, .16); --tile-key: rgba(29, 27, 24, .1); --tile-key-fg: #1d1b18; --tile-key-press: rgba(29, 27, 24, .2);
+}
+:root[data-theme="ink"] .tile::before { border-image-source: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27100%27%20height%3D%27100%27%20viewBox%3D%270%200%20100%20100%27%3E%3Cg%20fill%3D%27%231d1b18%27%20fill-opacity%3D%27.92%27%3E%3Cpath%20d%3D%27M9%209%20Q40%205%2066%208%20T88%207%20L88%2011%20Q60%2012.5%2036%2011.5%20T9%2013Z%27%2F%3E%3Cpath%20d%3D%27M7%2011%20Q5%2050%208%2091%20L13.5%2090%20Q12%2050%2012%2013Z%27%2F%3E%3Cpath%20d%3D%27M5%2091%20Q30%2085.5%2060%2089.5%20T97%2087%20L98%2096%20Q62%2099.5%2030%2097%20T6%2099Z%27%2F%3E%3Cpath%20d%3D%27M91%2027%20Q93.5%2058%2090%2088%20L95%2088%20Q97%2058%2095.5%2029Z%27%2F%3E%3C%2Fg%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27%231d1b18%27%20stroke-opacity%3D%27.5%27%20stroke-width%3D%271.2%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M16%2094.5%20H58%27%2F%3E%3Cpath%20d%3D%27M66%2093%20H88%27%20stroke-dasharray%3D%276%204%27%2F%3E%3Cpath%20d%3D%27M3%2022%20V70%27%20stroke-dasharray%3D%279%205%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") !important; }
+:root[data-theme="ink"] .tile > h3::before { background: #aa3827 !important; }
+:root[data-theme="ink"] .tile.clock::after { filter: none; }
+
+/* hand-inked edges: a very light roughening on everything that is drawn */
+:root[data-theme="ink"] .tile :is(svg, .big, .time, .tl, .cores > span, .pill, .shortcut, .btnrow button, .mx-ring, .mx-mic) { filter: url(#pb-rough); }
+:root[data-theme="ink"] .tile .cam, :root[data-theme="ink"] .tile .camtile * { filter: none; }
+
+/* bars and blobs are brush marks, not rectangles */
+:root[data-theme="ink"] .tile .eq > *, :root[data-theme="ink"] .tile .bars > * { clip-path: polygon(0 52%, 5% 28%, 28% 16%, 62% 14%, 90% 30%, 100% 46%, 96% 66%, 66% 84%, 32% 88%, 6% 74%); border-radius: 0; }
+:root[data-theme="ink"] .tile .slider::-webkit-slider-thumb { clip-path: polygon(8% 40%, 30% 6%, 70% 0, 96% 34%, 100% 70%, 74% 100%, 28% 96%, 0 72%); border-radius: 0; }
+:root[data-theme="ink"] .tile .orb { border-radius: 50%; }
+:root[data-theme="ink"] .tile :is(.shortcut, .power button, .media button, .mx-ring, .mx-mic) svg { stroke-width: 2.2; }
+/* the slider: a brush-drawn track and a solid ink blot for the thumb (on the old dark tiles it was cream, which vanished on paper) */
+:root[data-theme="ink"] .tile .slider::-webkit-slider-thumb { background: var(--tile-fg); width: 16px; height: 26px; margin-top: -9px; }
+:root[data-theme="ink"] .tile .slider::-moz-range-thumb { background: var(--tile-fg); border: 0; width: 16px; height: 26px; }

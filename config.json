@@ -1,0 +1,7 @@
+{
+  "shortcuts": [
+    { "id": "calc", "label": "Calculator", "file": "calc.exe", "danger": "safe" },
+    { "id": "lock", "label": "Lock PC", "file": "rundll32.exe", "args": ["user32.dll,LockWorkStation"], "danger": "confirm" }
+  ],
+  "rules": []
+}

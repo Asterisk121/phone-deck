@@ -1,0 +1,28 @@
+/*
+ * Glazed Tile as ceramic: a lattice of eight-pointed stars in the glaze, a highlight that glides over it now and then, tiles that flip into place,
+ * bars made of separate tiles with grout between them. (Its widget effects are in art-ambient.css.)
+ */
+:root[data-theme="glaze"] {
+  --bg-sheen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'%3E%3Cpolygon points='22.0,2.0 26.2,11.8 36.1,7.9 32.2,17.8 42.0,22.0 32.2,26.2 36.1,36.1 26.2,32.2 22.0,42.0 17.8,32.2 7.9,36.1 11.8,26.2 2.0,22.0 11.8,17.8 7.9,7.9 17.8,11.8' fill='none' stroke='white' stroke-opacity='.05' stroke-width='1'/%3E%3C/svg%3E") 0 0 / 44px 44px;
+  --key-edge: inset 0 1px 0 rgba(255, 255, 255, .28), 0 2px 0 rgba(0, 0, 0, .32);
+}
+:root[data-theme="glaze"] .tile::before { content: ""; position: absolute; inset: 0; z-index: -2; pointer-events: none; border-radius: inherit; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'%3E%3Cpolygon points='22.0,2.0 26.2,11.8 36.1,7.9 32.2,17.8 42.0,22.0 32.2,26.2 36.1,36.1 26.2,32.2 22.0,42.0 17.8,32.2 7.9,36.1 11.8,26.2 2.0,22.0 11.8,17.8 7.9,7.9 17.8,11.8' fill='none' stroke='white' stroke-opacity='.16' stroke-width='1'/%3E%3Crect x='-1' y='-1' width='46' height='46' fill='none' stroke='white' stroke-opacity='.06'/%3E%3C/svg%3E") 0 0 / 44px 44px; -webkit-mask: linear-gradient(160deg, #000 0, transparent 72%); mask: linear-gradient(160deg, #000 0, transparent 72%); }
+:root[data-theme="glaze"] .tile::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 300%; transform: translateX(-93.333%); z-index: -2; pointer-events: none; border-radius: inherit; background: linear-gradient(112deg, transparent 42%, rgba(255, 255, 255, .2) 48% 52%, transparent 58%) 0 0 / 100% 100% no-repeat; animation: gz-gloss 11s ease-in-out infinite; }
+:root[data-theme="glaze"] .lay > .tile:nth-child(2n)::after { animation-delay: -3.5s; }
+:root[data-theme="glaze"] .lay > .tile:nth-child(3n)::after { animation-delay: -7s; animation-duration: 13s; }
+@keyframes gz-gloss { 0%, 62% { transform: translateX(-93.333%); } 92%, 100% { transform: translateX(26.667%); } }
+:root[data-theme="glaze"] .tile > h3::before { content: ""; flex: none; width: 10px; height: 10px; background: var(--tile-fill); clip-path: polygon(50.0% 0.0%, 60.3% 25.1%, 85.4% 14.6%, 74.9% 39.7%, 100.0% 50.0%, 74.9% 60.3%, 85.4% 85.4%, 60.3% 74.9%, 50.0% 100.0%, 39.7% 74.9%, 14.6% 85.4%, 25.1% 60.3%, 0.0% 50.0%, 25.1% 39.7%, 14.6% 14.6%, 39.7% 25.1%); animation: gz-turn 24s linear infinite; }
+:root[data-theme="glaze"] .pager i { border-radius: 2px; transform: rotate(45deg); }
+:root[data-theme="glaze"] .pager i[data-on="true"] { width: 9px; height: 9px; }
+:root[data-theme="glaze"] .gear { border-radius: 10px; }
+/* bars are rows of separate glazed tiles with grout between */
+:root[data-theme="glaze"] .meter { height: 10px; border-radius: 0; -webkit-mask: repeating-linear-gradient(90deg, #000 0 14px, transparent 14px 16px); mask: repeating-linear-gradient(90deg, #000 0 14px, transparent 14px 16px); }
+:root[data-theme="glaze"] .meter > span { border-radius: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--tile-fill) 80%, #ffffff), var(--tile-fill)); }
+:root[data-theme="glaze"] .dial .d-track { stroke-dasharray: 14 2; stroke-linecap: butt; }
+:root[data-theme="glaze"] .tile .cores > span { border-radius: 2px 2px 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--tile-fill) 80%, #ffffff), var(--tile-fill)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), inset 1px 0 0 rgba(255, 255, 255, .2); }
+:root[data-theme="glaze"] .tile .spark .s-line { stroke-width: 2.2; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .3)); }
+:root[data-theme="glaze"] .tile .spark .s-area { opacity: .3; }
+:root[data-theme="glaze"] .tile .orb { border-radius: 0; clip-path: polygon(50.0% 0.0%, 60.3% 25.1%, 85.4% 14.6%, 74.9% 39.7%, 100.0% 50.0%, 74.9% 60.3%, 85.4% 85.4%, 60.3% 74.9%, 50.0% 100.0%, 39.7% 74.9%, 14.6% 85.4%, 25.1% 60.3%, 0.0% 50.0%, 25.1% 39.7%, 14.6% 14.6%, 39.7% 25.1%); border: 0; background: var(--tile-fill); opacity: .85; }
+@media (prefers-reduced-motion: reduce) { :root[data-theme="glaze"] .tile::after, :root[data-theme="glaze"] .tile > h3::before { animation: none !important; } }
+/* the gloss layer is three tiles wide and slides across; the tile clips it to its own shape */
+:root[data-theme="glaze"] .tile { overflow: clip; }

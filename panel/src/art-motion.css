@@ -1,0 +1,65 @@
+/*
+ * Motion that belongs to each art style (the widget ambients in ambient.css stay the same everywhere):
+ *   1. how tiles arrive when a page opens,  2. a slow idle layer behind the tiles,  3. what the stat "liquid" is made of.
+ * The page-slide timing per style is in App.tsx. Everything moves with transform, opacity, filter (once, on arrival) or a mask
+ * position, and nothing runs for reduced motion.
+ */
+@keyframes art-slide { to { transform: translateX(var(--per, 12px)); } }
+
+/* ---- the idle layer behind the tiles: one fixed pseudo element per style ---- */
+:root[data-theme="ink"] body::before {
+  content: ""; position: fixed; inset: -12%; z-index: -1; pointer-events: none;
+}
+
+/* Ink Wash: mist drifts across the mountains */
+:root[data-theme="ink"] body::before {
+  background:
+    radial-gradient(38% 9% at 28% 74%, rgba(246, 241, 228, .95), transparent 72%),
+    radial-gradient(42% 8% at 76% 64%, rgba(246, 241, 228, .85), transparent 72%),
+    radial-gradient(34% 7% at 52% 86%, rgba(246, 241, 228, .8), transparent 72%);
+  animation: ink-mist 46s ease-in-out infinite alternate;
+}
+@keyframes ink-mist { from { transform: translateX(-7%); opacity: .6; } to { transform: translateX(7%); opacity: 1; } }
+
+/* Surreal: the impossible sun breathes and the sky slides */
+
+
+
+/* ---- tiles arrive with the page slide (App.tsx); no per-tile entrance ---- */
+
+
+/* ---- the level liquid ---- */
+/* Ink: a wash of ink that fades upward, with a slow rolling edge */
+:root[data-theme="ink"] .liquid::after { inset: 0; background: linear-gradient(to top, var(--tile-fill), transparent); opacity: .2; }
+:root[data-theme="ink"] .liquid::before { --per: 64px; left: -64px; right: 0; opacity: .16; animation: art-slide 16s linear infinite; }
+
+/* Surreal: a thick, melting wave that bobs as it moves */
+
+
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] body::before, :root[data-theme] .lay > .tile, :root[data-theme] .liquid::before { animation: none !important; }
+}
+
+/* ======================================================================================================
+   Idle motion that belongs to each style. The tile's painted shape (::before) moves and the text stays still,
+   so nothing you read ever drifts. Each style has its own tempo and its own way of moving.
+   ====================================================================================================== */
+
+/* ---- Ink Wash: slow, damp, hand-drawn. The paper breathes, edges boil a little (see the filter in index.html), the bar by each heading sways, the seal is stamped. */
+/* (the paper no longer "breathes": a 1.4% scale on every tile under the SVG roughness filter re-ran the filter on every tile each frame and halved the frame rate on the phone) */
+:root[data-theme="ink"] .tile > h3::before { transform-origin: 50% 0; animation: ink-sway 7s ease-in-out infinite alternate; }
+@keyframes ink-sway { from { transform: skewX(-8deg) scaleY(1); } to { transform: skewX(-8deg) scaleY(.65); } }
+
+/* ---- Surreal: weightless. Every shape floats at its own pace and tilt, like objects in a dream; the drips keep growing and shrinking. */
+
+
+
+
+
+
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] .tile::before, :root[data-theme] .tile::after, :root[data-theme] .tile > h3, :root[data-theme] .tile > h3::before, :root[data-theme] .lamp, :root[data-theme] body::after { animation: none !important; }
+  :root[data-theme] .tile::before { filter: none !important; }
+}

@@ -1,0 +1,3 @@
+@echo off
+rem Opens the phonebox-safe Settings page in your browser, signed in. Run from this PC only.
+node "%~dp0..\agent\src\settings-cli.ts" %*
