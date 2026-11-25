@@ -31,6 +31,9 @@ $port = '8765'
 if ($env:PHONEBOX_PORT) { $port = $env:PHONEBOX_PORT }
 
 function Assert-Node {
+  # the installed app carries its own Node
+  $bundled = Join-Path $root 'node\node.exe'
+  if (Test-Path $bundled) { return (& $bundled --version).Trim() }
   $n = Get-Command node -ErrorAction SilentlyContinue
   if (-not $n) { throw 'Node.js was not found on PATH. Install Node 24 or newer first.' }
   $v = (& node --version).Trim()

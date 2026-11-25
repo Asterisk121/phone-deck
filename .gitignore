@@ -6,3 +6,5 @@ panel/archive/
 *.png
 !panel/public/*.png
 .env*
+release/
+tray/*.exe

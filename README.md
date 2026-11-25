@@ -1,7 +1,7 @@
-# phonebox-safe
+# Phone Deck
 
-A hardened re-design of the PhoneBox idea (old Android phone as a desk panel), based on a
-static analysis of PhoneBox v0.9.5. See the risk table for what changed and why.
+A hardened re-design of the Phone Deck idea (old Android phone as a desk panel), based on a
+static analysis of Phone Deck v0.9.5. See the risk table for what changed and why.
 
 - `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 255 tests.
 - `panel/` — React + Vite phone UI. The agent serves its production build, so one process is enough.
@@ -353,9 +353,9 @@ file never stops the agent (the valid parts are used and the problems are logged
 Pair a phone: `POST /api/pair` with `Authorization: Bearer <admin.key>` and `{"name":"my phone"}`.
 Create a webhook key: `POST /api/webhooks`. Secrets are shown once; only SHA-256 hashes are stored.
 
-## Risks found in PhoneBox 0.9.5 and how this design handles them
+## Risks found in Phone Deck 0.9.5 and how this design handles them
 
-| PhoneBox 0.9.5 | Here | Test |
+| Phone Deck 0.9.5 | Here | Test |
 |---|---|---|
 | Loopback requests need no key | Every request needs a Bearer key | refuses unauthenticated requests |
 | Webhook key accepted as `?token=` | Header only; query strings ignored | ignores credentials in the query string |

@@ -49,7 +49,7 @@ try {
   $logStart = 0L
   if (Test-Path $log) { $logStart = (Get-Item $log).Length }
 
-  Write-Host 'Restarting PhoneBox...'
+  Write-Host 'Restarting Phone Deck...'
   & (Join-Path $scripts 'autostart.ps1') stop
   & (Join-Path $scripts 'autostart.ps1') start
 
@@ -94,6 +94,6 @@ try {
   Write-Host 'Panel opened on the phone. Touch the screen once for full screen.'
   Finish 0
 } catch {
-  Write-Host "Could not restart PhoneBox: $($_.Exception.Message)"
+  Write-Host "Could not restart Phone Deck: $($_.Exception.Message)"
   Finish 1
 }

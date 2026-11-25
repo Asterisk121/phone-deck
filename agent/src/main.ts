@@ -118,7 +118,7 @@ const agent = createAgent({
 
 const port = await agent.listen();
 void shortcutIcons.load(config.shortcuts ?? []);
-console.log(`phonebox-safe agent on http://127.0.0.1:${port}`);
+console.log(`Phone Deck agent on http://127.0.0.1:${port}`);
 console.log(`admin key file: ${join(dataDir, 'admin.key')}`);
 console.log(existsSync(join(panelDir, 'index.html'))
   ? `panel: open http://127.0.0.1:${port}/   settings: run scripts\\settings.cmd`

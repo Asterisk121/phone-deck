@@ -14,7 +14,7 @@ One person: the owner, on their own Windows PC, with an old Android phone set up
 
 ## Product Purpose
 
-PhoneBox Safe turns a spare Android phone into a glanceable desk panel for a Windows PC: clock, system vitals, weather, prayer times, calendar, world clocks, one-tap shortcuts, media keys and a few tools. The PC-side Settings page lets the owner configure everything in plain language. It is a hardened rebuild of the PhoneBox idea, designed so a phone can never make the PC run anything the owner has not configured. Success is a panel that is readable from arm's length, trustworthy, and safe to leave on all day.
+Phone Deck turns a spare Android phone into a glanceable desk panel for a Windows PC: clock, system vitals, weather, prayer times, calendar, world clocks, one-tap shortcuts, media keys and a few tools. The PC-side Settings page lets the owner configure everything in plain language. It is a hardened rebuild of the PhoneBox idea, designed so a phone can never make the PC run anything the owner has not configured. Success is a panel that is readable from arm's length, trustworthy, and safe to leave on all day.
 
 ## Positioning
 
@@ -37,7 +37,7 @@ The phone only ever sends the id of a shortcut or a fixed action; the commands l
 
 ## Brand Commitments
 
-The name is PhoneBox Safe. The owner wants a look with personality: default style Graphite Desk Radio (warm graphite, one orange live signal, a Day Dial), with Glazed Tile, Ink Wash, Dot Matrix and Midnight Deck selectable from a Style control in both surfaces (Surreal and Manga were retired). The Settings page must be usable by someone who is not technical: plain words, pick from lists instead of typing paths or coordinates, advanced options folded away. Binding: nothing that reads as a dark blue dashboard, neon or gamer glow, hard to read at a distance, or childish. Drawn SVG icons (no emoji), bento-style tiles. No other brand assets or voice rules were set.
+The name is Phone Deck (it was called PhoneBox Safe until 25 Nov 2026). The owner wants a look with personality: default style Graphite Desk Radio (warm graphite, one orange live signal, a Day Dial), with Glazed Tile, Ink Wash, Dot Matrix and Midnight Deck selectable from a Style control in both surfaces (Surreal and Manga were retired). The Settings page must be usable by someone who is not technical: plain words, pick from lists instead of typing paths or coordinates, advanced options folded away. Binding: nothing that reads as a dark blue dashboard, neon or gamer glow, hard to read at a distance, or childish. Drawn SVG icons (no emoji), bento-style tiles. No other brand assets or voice rules were set.
 
 ## Evidence on Hand
 

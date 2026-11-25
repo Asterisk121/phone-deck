@@ -1,4 +1,4 @@
-/* PhoneBox Safe: settings page. A careful local admin tool: calm, dense enough to scan, risk made visible. */
+/* Phone Deck: settings page. A careful local admin tool: calm, dense enough to scan, risk made visible. */
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--raised) transparent; }
 html { background: var(--bg-sheen), var(--bg); background-attachment: fixed; }
 body { margin: 0; color: var(--text); font: 15px/1.45 var(--font); font-stretch: var(--stretch); }

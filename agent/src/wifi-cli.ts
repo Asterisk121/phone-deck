@@ -40,7 +40,7 @@ function firewallHint(port: number) {
     '',
     'Windows Firewall: the first time the agent listens on Wi-Fi, Windows may ask whether to allow it.',
     'Allow it on PRIVATE networks only. Or add the rule yourself, in an administrator PowerShell:',
-    `  New-NetFirewallRule -DisplayName "PhoneBox Safe Wi-Fi" -Direction Inbound -Protocol TCP -LocalPort ${port} -Profile Private -Action Allow -Program "${process.execPath}"`,
+    `  New-NetFirewallRule -DisplayName "Phone Deck Wi-Fi" -Direction Inbound -Protocol TCP -LocalPort ${port} -Profile Private -Action Allow -Program "${process.execPath}"`,
   );
 }
 

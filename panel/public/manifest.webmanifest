@@ -1,6 +1,6 @@
 {
-  "name": "PhoneBox Safe",
-  "short_name": "PhoneBox",
+  "name": "Phone Deck",
+  "short_name": "Phone Deck",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",

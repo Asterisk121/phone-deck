@@ -413,8 +413,8 @@ export class PcControls {
     if (!this.within(this.powerTimes, 60_000, 4)) return { result: 'rate-limited' };
     const sys = this.sys32();
     try {
-      if (action === 'shutdown') await this.exec(`${sys}\\shutdown.exe`, ['/s', '/t', String(POWER_GRACE_SECONDS), '/c', 'Shut down from PhoneBox']);
-      else if (action === 'restart') await this.exec(`${sys}\\shutdown.exe`, ['/r', '/t', String(POWER_GRACE_SECONDS), '/c', 'Restart from PhoneBox']);
+      if (action === 'shutdown') await this.exec(`${sys}\\shutdown.exe`, ['/s', '/t', String(POWER_GRACE_SECONDS), '/c', 'Shut down from Phone Deck']);
+      else if (action === 'restart') await this.exec(`${sys}\\shutdown.exe`, ['/r', '/t', String(POWER_GRACE_SECONDS), '/c', 'Restart from Phone Deck']);
       else if (action === 'cancel') await this.exec(`${sys}\\shutdown.exe`, ['/a']);
       else if (action === 'sleep') await this.exec(`${sys}\\rundll32.exe`, ['powrprof.dll,SetSuspendState', '0,1,0']);
       else await this.exec(`${sys}\\rundll32.exe`, ['user32.dll,LockWorkStation']);

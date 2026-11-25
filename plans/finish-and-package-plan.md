@@ -1,4 +1,4 @@
-# PhoneBox Safe 1.0: finish and package
+# Phone Deck 1.0: finish and package
 
 Date: 24 Nov 2026. Decisions taken: a **native Android app** on the phone, a **Windows installer** on the PC, and a release that **other people** can install without a terminal.
 
@@ -70,6 +70,17 @@ Someone who has never seen a terminal must be able to set it up.
 
 ## Phase 3: Windows installer (about 3–4 days)
 
+**Status, 25 Nov, in progress.**
+- **Done:** `scripts\build-release.ps1` builds `release\PhoneDeck-Setup-<version>.exe` (26.8 MB).
+  - **The package:** Node is bundled (no install needed on the target PC). There's a tray app (status lamp; Open Settings; open the panel; restart; start when I sign in; quit), built with the compiler that ships with Windows.
+  - **The installer:** Inno Setup, per user, no admin rights. It adds two Start menu entries (Phone Deck, Phone Deck Settings) and an optional start at sign-in. The uninstaller asks whether to delete the settings, keys and history.
+  - **Tested on this PC:** a silent install ran the agent on its own Node, the phone connected (full screen, 9 tiles), and a silent uninstall left nothing behind and kept the settings.
+- **Left:**
+  - fetching adb on first run (winget, or a download with consent);
+  - the Wi-Fi firewall rule, requested only when Wi-Fi is turned on;
+  - an update check in Settings;
+  - testing on a clean PC or Windows account.
+
 - **Agent build:** compile the TypeScript to one JavaScript file at build time (esbuild, used only during the build). Ship it with the official `node.exe` (MIT licence). No runtime dependencies are added.
 - **Tray app:** a small native tray icon showing connected and phone status. Its menu opens Settings and the panel, shows the pairing QR code, restarts the agent, toggles start at login, and quits. It can be compiled with the .NET compiler that ships with Windows, so no SDK install is needed.
 - **Installer:** Inno Setup, installing per user with no admin rights. It adds a Start menu entry, start at login and an uninstaller. The uninstaller asks whether to keep your settings in `%USERPROFILE%\.phonebox-safe`.
@@ -94,7 +105,7 @@ Someone who has never seen a terminal must be able to set it up.
 ## Phase 5: release 1.0 (about 2 days)
 
 - **Repository:** on GitHub, with LICENSE, README, PRIVACY, SECURITY and CHANGELOG, plus credit to the original PhoneBox idea.
-- **CI:** GitHub Actions runs the tests and builds the installer and the APK on every tag. Each release attaches `PhoneBoxSafe-Setup-1.0.0.exe` and `PhoneBoxSafe-1.0.0.apk` with checksums.
+- **CI:** GitHub Actions runs the tests and builds the installer and the APK on every tag. Each release attaches `PhoneDeck-Setup-1.0.0.exe` and `PhoneDeck-1.0.0.apk` with checksums.
 - **QA before tagging:** a clean Windows install, an old phone (Android 8 or later) and a newer one, USB and Wi-Fi, all five styles, and a night-dimming and 24 h soak.
 - **Docs:** screenshots of each style and a one-page setup guide.
 

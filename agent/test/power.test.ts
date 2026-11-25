@@ -50,7 +50,7 @@ describe('PcControls: power', () => {
     const done = await c.power('shutdown', first.confirm);
     assert.equal(done.result, 'ok');
     assert.equal(done.graceSeconds, POWER_GRACE_SECONDS);
-    assert.deepEqual(calls, [['C:\\Windows\\System32\\shutdown.exe', '/s', '/t', String(POWER_GRACE_SECONDS), '/c', 'Shut down from PhoneBox']]);
+    assert.deepEqual(calls, [['C:\\Windows\\System32\\shutdown.exe', '/s', '/t', String(POWER_GRACE_SECONDS), '/c', 'Shut down from Phone Deck']]);
     assert.equal((await c.power('shutdown', first.confirm)).result, 'bad-confirm'); // single use
   });
 
@@ -70,7 +70,7 @@ describe('PcControls: power', () => {
     const s = await c.power('sleep'); await c.power('sleep', s.confirm);
     assert.equal((await c.power('lock')).result, 'ok');
     assert.deepEqual(calls, [
-      ['C:\\Windows\\System32\\shutdown.exe', '/r', '/t', String(POWER_GRACE_SECONDS), '/c', 'Restart from PhoneBox'],
+      ['C:\\Windows\\System32\\shutdown.exe', '/r', '/t', String(POWER_GRACE_SECONDS), '/c', 'Restart from Phone Deck'],
       ['C:\\Windows\\System32\\rundll32.exe', 'powrprof.dll,SetSuspendState', '0,1,0'],
       ['C:\\Windows\\System32\\rundll32.exe', 'user32.dll,LockWorkStation'],
     ]);

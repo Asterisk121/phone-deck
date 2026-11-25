@@ -1,5 +1,5 @@
 ---
-name: PhoneBox Safe
+name: Phone Deck
 description: A desk instrument with personality: warm graphite tiles, one orange live signal, and a Day Dial. Three more styles are one tap away.
 colors:
   graphite-night: "#100f0e"
@@ -312,7 +312,7 @@ components:
     height: "44px"
 ---
 
-# Design System: PhoneBox Safe
+# Design System: Phone Deck
 
 ## Overview
 

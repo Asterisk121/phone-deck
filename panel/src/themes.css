@@ -1,5 +1,5 @@
 /*
- * PhoneBox Safe: styles. Every colour, radius and type voice the app uses is a token defined here, per style.
+ * Phone Deck: styles. Every colour, radius and type voice the app uses is a token defined here, per style.
  * Graphite Desk Radio is the default; Glazed Tile and the four art styles (Ink Wash, Surreal, Manga, Dot Matrix) are alternates picked in settings.
  * Components never contain a literal colour: they read these tokens, so a new style is only a new block of tokens.
  */

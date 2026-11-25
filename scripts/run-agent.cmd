@@ -15,11 +15,14 @@ set "PHONEBOX_SUPERVISED=1"
 rem keep the log small: roll it over at 1 MB
 if exist "%LOG%" for %%F in ("%LOG%") do if %%~zF GTR 1048576 move /y "%LOG%" "%LOG%.old" >nul
 
+set "NODE=node"
+if exist "%ROOT%\node\node.exe" set "NODE=%ROOT%\node\node.exe"
+
 cd /d "%ROOT%\agent" || exit /b 1
 
 :loop
 echo [%date% %time%] starting agent>> "%LOG%"
-node src/main.ts >> "%LOG%" 2>&1
+"%NODE%" src/main.ts >> "%LOG%" 2>&1
 set "CODE=%errorlevel%"
 if "%CODE%"=="75" (
   echo [%date% %time%] restarting to apply new settings>> "%LOG%"

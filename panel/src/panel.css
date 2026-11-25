@@ -1,4 +1,4 @@
-/* PhoneBox Safe: phone panel. Glanceable, touch first. Colours, radii and type come from themes.css, never from here. */
+/* Phone Deck: phone panel. Glanceable, touch first. Colours, radii and type come from themes.css, never from here. */
 :root {
   --tap: 44px;
   --sat: env(safe-area-inset-top, 0px);

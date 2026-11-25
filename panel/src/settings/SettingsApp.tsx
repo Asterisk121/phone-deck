@@ -328,7 +328,7 @@ function SetupFlow({ d, set, theme, setTheme, onSave, onDone }: SectionProps & {
           <ol className="howto">
             <li>On the phone, open <b>Settings › About phone</b> and tap <b>Build number</b> seven times.</li>
             <li>In <b>Settings › Developer options</b>, turn on <b>USB debugging</b>.</li>
-            <li>Plug the phone into this PC and tap <b>Allow</b>. PhoneBox opens on the phone and pairs by itself.</li>
+            <li>Plug the phone into this PC and tap <b>Allow</b>. Phone Deck opens on the phone and pairs by itself.</li>
           </ol>
           <p className="help">Rather use Wi-Fi? You can add a Wi-Fi phone later under Settings.</p>
         </div>
@@ -522,7 +522,7 @@ function Controls({ d, set }: SectionProps) {
           </div>
         )}
         <Toggle label="Camera on and off" help="The Windows camera privacy switch: blocks every app from using a camera. Turning it back on needs a hold." value={!!c.cameraAccess} onChange={(v) => set('controls.cameraAccess', v ? true : undefined)} />
-        <Toggle label="Close programs" help="A close button next to programs in the Top lists. Each needs a hold and a second confirmation. Windows, security software and PhoneBox itself can never be closed." value={!!c.kill?.enabled} onChange={(v) => set('controls.kill', v ? tidy({ ...(c.kill ?? {}), enabled: true }) : undefined)} />
+        <Toggle label="Close programs" help="A close button next to programs in the Top lists. Each needs a hold and a second confirmation. Windows, security software and Phone Deck itself can never be closed." value={!!c.kill?.enabled} onChange={(v) => set('controls.kill', v ? tidy({ ...(c.kill ?? {}), enabled: true }) : undefined)} />
         {c.kill?.enabled && (
           <Field label="Only these programs (one per line, optional)" help="Leave empty to allow any program in the Top lists. Listing a few is safer." path="controls.kill.allow">
             <Lines value={c.kill?.allow} onChange={(v) => set('controls.kill', tidy({ ...c.kill, allow: v }))} placeholder={'chrome\nCode'} />
@@ -755,7 +755,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
         <ol className="howto">
           <li>On the phone, open <b>Settings › About phone</b> and tap <b>Build number</b> seven times to unlock Developer options.</li>
           <li>In <b>Settings › Developer options</b>, turn on <b>USB debugging</b>.</li>
-          <li>Plug the phone into this PC and tap <b>Allow</b> when the phone asks. PhoneBox opens on the phone by itself.</li>
+          <li>Plug the phone into this PC and tap <b>Allow</b> when the phone asks. Phone Deck opens on the phone by itself.</li>
         </ol>
         {addr && <Copyable label="Address" text={addr.usb.url} />}
         <More label="Pair a phone by hand">
@@ -771,7 +771,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
       <Card wide id="wifi" title="Over Wi-Fi" help="No cable needed. Each phone gets its own certificate, so no other device on your network can get in." path="wifi">
         {!wifiPhones.available ? (
           <>
-            <p className="help">Wi-Fi is not set up on this PC yet. Setting it up creates a private certificate for PhoneBox. Nothing is opened to the network until you also save.</p>
+            <p className="help">Wi-Fi is not set up on this PC yet. Setting it up creates a private certificate for Phone Deck. Nothing is opened to the network until you also save.</p>
             <div className="row-btns"><button className="btn primary" disabled={busy === 'setup'} onClick={() => void setUpWifi()}>{busy === 'setup' ? 'Setting up…' : 'Set up Wi-Fi'}</button></div>
           </>
         ) : (
@@ -779,7 +779,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
             <Toggle label="Let phones connect over Wi-Fi" help="Opens a second, certificate-only door on this PC’s home network." value={wifiOn} onChange={(v) => set('wifi.enabled', v ? true : undefined)} />
             {wifiOn && addr?.wifi.addresses.map((x) => <Copyable key={x.url} label={x.name} text={x.url} />)}
             {wifiOn && !addr?.wifi.on && <div className="warnline">Save and apply your changes to start listening on Wi-Fi.</div>}
-            {addr?.wifi.restartNeeded && <div className="warnline">This PC has a new network address. Save and apply, or restart PhoneBox, to use it.</div>}
+            {addr?.wifi.restartNeeded && <div className="warnline">This PC has a new network address. Save and apply, or restart Phone Deck, to use it.</div>}
             <h3 className="gh">Add a phone</h3>
             {!enrolled ? (
               <>
@@ -792,7 +792,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
             ) : (
               <div className="enrol">
                 <p><b>“{enrolled.device.name}” is added.</b> {enrolled.pushed ? 'Its two files are in the phone’s Download folder.' : enrolled.pushError ? `The files could not be copied to the phone (${enrolled.pushError}). Download them and move them to the phone.` : 'Download its two files and move them to the phone.'}</p>
-                <div className="row-btns">{enrolled.files.map((f) => <button key={f.name} className="btn" onClick={() => download(f)}>Download {f.name.endsWith('.crt') ? 'PhoneBox certificate' : 'phone certificate'}</button>)}</div>
+                <div className="row-btns">{enrolled.files.map((f) => <button key={f.name} className="btn" onClick={() => download(f)}>Download {f.name.endsWith('.crt') ? 'Phone Deck certificate' : 'phone certificate'}</button>)}</div>
                 <p className="help">Certificate password, shown once:</p>
                 <Copyable text={enrolled.password} />
                 <ol className="howto">
@@ -923,9 +923,9 @@ function Advanced({ d, set, notify, only }: SectionProps & { notify: (m: string)
         <ul className="plain">{hooks.map((h) => <li key={h.id}><span>{h.name} <small className="muted">added {localDay(h.createdAt)}</small></span><button className="btn quiet" onClick={async () => { await api('DELETE', `/api/credentials/${h.id}`); await loadHooks(); notify(`Removed ${h.name}.`); }}>Remove</button></li>)}{!hooks.length && <li className="muted">No webhook keys.</li>}</ul>
         <div className="row-btns"><button className="btn" onClick={async () => { const r = await api<Cfg>('POST', '/api/webhooks', { name: 'webhook' }); if (r.status === 201) { setMade(r.data.secret); await loadHooks(); } }}>Make a webhook key</button></div>
       </Card>}
-      {show('usb-adv') && <Card id="usb-adv" title="USB connection" help="How PhoneBox sets up a phone that is plugged in.">
+      {show('usb-adv') && <Card id="usb-adv" title="USB connection" help="How Phone Deck sets up a phone that is plugged in.">
         <Toggle label="Connect plugged-in phones automatically" value={a.enabled ?? true} onChange={(v) => set('adb.enabled', v ? undefined : false)} />
-        <Toggle label="Open PhoneBox on the phone when it is plugged in" value={a.openOnConnect ?? true} onChange={(v) => set('adb.openOnConnect', v ? undefined : false)} />
+        <Toggle label="Open Phone Deck on the phone when it is plugged in" value={a.openOnConnect ?? true} onChange={(v) => set('adb.openOnConnect', v ? undefined : false)} />
         <Field label="Only this phone (serial number)" help="Leave empty to use any phone you have allowed. adb devices shows the serial." path="adb.serial"><Text value={a.serial ?? undefined} onChange={(v) => set('adb.serial', v)} /></Field>
         <Field label="Browser on the phone" path="adb.browser"><Text value={a.browser} onChange={(v) => set('adb.browser', v)} placeholder="com.android.chrome" /></Field>
         <Field label="Where adb is" help="Only if it is not found by itself." path="adb.path"><Text value={a.path ?? undefined} onChange={(v) => set('adb.path', v)} /></Field>
@@ -995,7 +995,7 @@ function History({ d, meta, onRestore }: { d: Cfg; meta: Meta; onRestore: (name:
   return (
     <>
       <Card wide id="activity" title="What happened" help="Everything the phone or this page changed on this PC, newest first.">
-        {ok === false && <div className="ferr block">The history file has been edited outside PhoneBox. Entries may be missing or changed.</div>}
+        {ok === false && <div className="ferr block">The history file has been edited outside Phone Deck. Entries may be missing or changed.</div>}
         <Toggle label="Include sign-ins and refused requests" value={all} onChange={setAll} />
         <div className="tscroll">
           <table>
@@ -1199,7 +1199,7 @@ function KillBlock({ d, set }: SectionProps) {
   return (
     <>
       <Sw d={d} set={set} path="stats.processes" def label="Show the busiest programs" help="Names of the programs using the most memory and processor." />
-      <Toggle label="Let the phone close programs" help="A close button next to each program. Each needs a hold and a second confirmation. Windows, security software and PhoneBox itself can never be closed." value={!!c.kill?.enabled} onChange={(v) => set('controls.kill', v ? tidy({ ...(c.kill ?? {}), enabled: true }) : undefined)} />
+      <Toggle label="Let the phone close programs" help="A close button next to each program. Each needs a hold and a second confirmation. Windows, security software and Phone Deck itself can never be closed." value={!!c.kill?.enabled} onChange={(v) => set('controls.kill', v ? tidy({ ...(c.kill ?? {}), enabled: true }) : undefined)} />
       {c.kill?.enabled && (
         <Field label="Only these programs (one per line, optional)" help="Leave empty to allow any program in the list. Listing a few is safer." path="controls.kill.allow">
           <Lines value={c.kill?.allow} onChange={(v) => set('controls.kill', tidy({ ...c.kill, allow: v }))} placeholder={'chrome\nCode'} />
@@ -1686,7 +1686,7 @@ export function SettingsApp() {
       } catch { /* still restarting */ }
     }
     setBusy('');
-    notify('PhoneBox did not come back within 30 seconds. Use “Restart PhoneBox” in the Start menu.');
+    notify('Phone Deck did not come back within 30 seconds. Use “Restart Phone Deck” in the Start menu.');
   };
 
   const apply = async (restart: boolean) => {
@@ -1699,7 +1699,7 @@ export function SettingsApp() {
       setPending(null);
       if (r.data.restarting) return void waitForAgent();
       await load();
-      return notify(restart && !meta.supervised ? 'Saved. Restart PhoneBox to apply it.' : 'Saved. It applies the next time PhoneBox restarts.');
+      return notify(restart && !meta.supervised ? 'Saved. Restart Phone Deck to apply it.' : 'Saved. It applies the next time Phone Deck restarts.');
     }
     if (r.status === 409) return notify('Tick the box to confirm the highlighted changes.');
     if (r.status === 400) { setPending(null); return notify(`Not saved: ${(r.data.errors ?? ['invalid']).join('; ')}`); }
@@ -1711,7 +1711,7 @@ export function SettingsApp() {
     return (
       <div className="center card">
         <h1>Open Settings from this PC</h1>
-        <p className="help">For your safety, Settings only opens from this PC. Use <b>PhoneBox Settings</b> in the Start menu, or run <span className="mono">scripts\settings.cmd</span>.</p>
+        <p className="help">For your safety, Settings only opens from this PC. Use <b>Phone Deck Settings</b> in the Start menu, or run <span className="mono">scripts\settings.cmd</span>.</p>
       </div>
     );
   }
@@ -1725,13 +1725,13 @@ export function SettingsApp() {
       <div className="app">
         <header className="top">
           <div className="brand">
-            <h1>PhoneBox</h1>
+            <h1>Phone Deck</h1>
             <span className="agentline" role="status"><Dot tone="good" />Running on this PC</span>
           </div>
           <div className="tools">
             <SearchBox onPick={(h) => goToCard(h.tab, h.card)} />
             <button className="btn" onClick={() => goToCard('settings', 'style')} aria-label={`Style: ${current.name}`}><span className="swatches" aria-hidden="true">{current.swatches.map((c) => <i key={c} style={{ background: c }} />)}</span>Style</button>
-            <button className="btn quiet" onClick={() => setAsking({ title: 'Sign out?', body: dirty ? 'Your unsaved changes will be lost.' : 'To come back, open PhoneBox Settings from the Start menu again.', label: 'Sign out', run: async () => { sessionStorage.removeItem(TOKEN_KEY); setAuth('signedout'); } })}>Sign out</button>
+            <button className="btn quiet" onClick={() => setAsking({ title: 'Sign out?', body: dirty ? 'Your unsaved changes will be lost.' : 'To come back, open Phone Deck Settings from the Start menu again.', label: 'Sign out', run: async () => { sessionStorage.removeItem(TOKEN_KEY); setAuth('signedout'); } })}>Sign out</button>
           </div>
         </header>
         {loadErrors.length > 0 && (
@@ -1818,8 +1818,8 @@ export function SettingsApp() {
           </div>
           <p className="consequence">
             {meta.supervised
-              ? 'Applying restarts PhoneBox for about a second; the phone reconnects by itself.'
-              : 'PhoneBox was started by hand, so restart it yourself to apply the changes.'}
+              ? 'Applying restarts Phone Deck for about a second; the phone reconnects by itself.'
+              : 'Phone Deck was started by hand, so restart it yourself to apply the changes.'}
           </p>
         </Dialog>
       )}
