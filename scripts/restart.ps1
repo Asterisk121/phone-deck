@@ -79,7 +79,7 @@ try {
 
   $opened = $false
   for ($i = 0; $i -lt 16 -and -not $opened; $i++) {
-    $opened = (Get-NewLog $logStart) -match 'adb: opened the panel'
+    $opened = (Get-NewLog $logStart) -match 'adb: opened the (panel|Phone Deck app)'
     if (-not $opened) { Start-Sleep -Milliseconds 500 }
   }
   if ($opened) {
@@ -88,6 +88,11 @@ try {
   }
 
   foreach ($phone in $phones) {
+    # the Phone Deck app when it is installed (full screen by itself), otherwise Chrome
+    if ((& $adb.Source -s $phone shell pm path app.phonedeck) -match '^package:') {
+      & $adb.Source -s $phone shell am start -n app.phonedeck/.MainActivity | Out-Null
+      continue
+    }
     # the same application id as the agent, so Chrome reuses the panel's tab
     & $adb.Source -s $phone shell am start -a android.intent.action.VIEW --es com.android.browser.application_id phonebox -d "http://127.0.0.1:${port}/?fs=1" com.android.chrome | Out-Null
   }

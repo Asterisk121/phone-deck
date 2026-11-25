@@ -29,6 +29,8 @@ export interface AdbOptions {
 }
 
 const SERIAL_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+/** the Phone Deck Android app; when it is installed the panel opens there instead of in the browser */
+const APP_ID = 'app.phonedeck';
 const PACKAGE_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 
 /** Serials of devices that are connected AND authorized ("device"); skips unauthorized/offline. */
@@ -121,6 +123,12 @@ export class AdbTunnel {
           this.seen.add(s);
           if (this.openOnConnect) {
             const pair = this.pairFor?.(s) ?? null;
+            if (await this.hasApp(s)) {
+              // the Phone Deck app is full screen by itself; it takes the one-time code as an extra and pairs over this tunnel
+              await this.exec(this.adb, ['-s', s, 'shell', 'am', 'start', '-n', `${APP_ID}/.MainActivity`, ...(pair ? ['--es', 'pair', pair] : [])]);
+              this.log(`adb: opened the Phone Deck app on phone ${s}`);
+              continue;
+            }
             await this.exec(this.adb, [
               '-s', s, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW',
               // the same application id every time makes Chrome reuse the panel's tab instead of opening a new one per connection
@@ -135,6 +143,11 @@ export class AdbTunnel {
         this.fail(e);
       }
     }
+  }
+
+  /** Is the Phone Deck Android app installed on this phone? (`pm path` prints package:… only when it is.) */
+  private async hasApp(serial: string): Promise<boolean> {
+    try { return /^package:/m.test(await this.exec(this.adb, ['-s', serial, 'shell', 'pm', 'path', APP_ID])); } catch { return false; }
   }
 
   /** Browsers only go full screen on a touch, so give the page time to load and touch the middle of the screen once. The panel's full-screen gate is what is there. */

@@ -109,13 +109,29 @@ Someone who has never seen a terminal must be able to set it up.
   - **Settings:** **Pair the Phone Deck app** shows a one-time QR code (5 minutes, using qrcode-generator, MIT). There are also QR codes for the Wi-Fi addresses.
   - **The phone's pairing page** is redesigned for one landscape screen. Inside the app it shows a Scan button, which goes to `phonedeck://scan`.
   - **Tested on the Nord N10:** it paired by QR over USB, and the live panel shows full screen.
+- **Done, later on 25 Nov:**
+  - **Plug-in:** plugging the phone in opens the app instead of Chrome when the app is installed. It passes the one-time code as an intent extra, and the restart script does the same.
+  - **Signing:** `scripts\android-release.ps1` makes the owner's signing key the first time (in `%USERPROFILE%\.phonedeck-signing`, outside the repository), then builds, aligns, signs, verifies and writes a SHA-256. The owner runs it, because it asks for the password.
+  - **Release build:** R8 shrinks it to 286 KB, and it ran on the phone, still paired.
+- **Security review (25 Nov):**
+  - **OK:**
+    - there's no JavaScript bridge;
+    - file and content access are off; there are no downloads and no new windows;
+    - mixed content is never allowed, and only the panel's own origin opens;
+    - backups and device transfer are off;
+    - plain http is allowed only to 127.0.0.1 and localhost;
+    - the camera is asked for only when scanning;
+    - Safe Browsing is off, so no page addresses go to Google.
+  - **OK, with a reason:**
+    - `MainActivity` is exported, because it's the launcher. Its `pair` extra is only ever used against this phone's own USB tunnel, so another app can at most make the panel try a code that the PC refuses.
+    - `BootReceiver` is exported, because the system boot broadcast needs it; it checks the action.
+  - **To fix before 1.0:**
+    - Wi-Fi trusts all user-installed CAs, not just this PC's Phone Deck CA. Pin the CA by putting its SHA-256 fingerprint in the Wi-Fi QR code, and refuse any other chain.
 - **Left:**
-  - Wi-Fi in the app with the installed certificate;
-  - start on boot on Android 10 and later (background starts are limited, so it may need a home-app option);
-  - a release keystore and signing (the owner keeps the key);
-  - the security review;
-  - the 24 h soak;
-  - the adb tunnel still opens Chrome when the phone is plugged in; it should open the app when the app is installed.
+  - Wi-Fi in the app with the installed certificate, plus the CA pin above;
+  - start on boot on Android 10 and later (background starts are limited, so maybe an opt-in "use as home screen");
+  - making the owner's signing key and the first signed release (the owner runs the script);
+  - the 24 h soak.
 
 - **What it is:** a Kotlin app with one full-screen WebView showing the panel. It has no JavaScript bridge to begin with, and if one is ever added it stays small and reviewed.
 - **Desk-panel behaviour:** immersive full screen, screen kept on, starts on boot, a reconnecting screen with backoff when the PC is away, and optional screen pinning. This also ends Chrome's full-screen pop-up and the stale-height bug.

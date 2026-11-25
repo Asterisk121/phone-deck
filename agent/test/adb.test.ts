@@ -5,7 +5,7 @@ import { AdbTunnel, parseDevices, resolveAdb, type Exec } from '../src/adb.ts';
 /** A fake adb: phones with an authorization state and a set of tunnels. Records every call. */
 function fakeAdb() {
   const calls: string[][] = [];
-  const phones = new Map<string, { state: string; tunnels: Set<string> }>();
+  const phones = new Map<string, { state: string; tunnels: Set<string>; app?: boolean }>();
   let failDevices = false;
   const exec: Exec = async (_file, args) => {
     calls.push(args);
@@ -20,6 +20,7 @@ function fakeAdb() {
       if (args[2] === 'reverse' && args[3] === '--list') return [...phone.tunnels].map((t) => `UsbFfs ${t} ${t}`).join('\n');
       if (args[2] === 'reverse') { phone.tunnels.add(args[3]!); return args[3]!.slice(4); }
       if (args[2] === 'shell' && args[3] === 'wm') return 'Physical size: 1080x2400\nOverride size: 720x1600\n';
+      if (args[2] === 'shell' && args[3] === 'pm') return phone.app ? 'package:/data/app/~~x/app.phonedeck-1/base.apk\n' : '';
       if (args[2] === 'shell') return 'Starting: Intent {}';
     }
     throw new Error('unexpected adb call: ' + args.join(' '));
@@ -32,7 +33,7 @@ const make = (f: ReturnType<typeof fakeAdb>, extra: object = {}) => {
   const t = new AdbTunnel({ adb: 'adb', port: 8765, exec: f.exec, log: (m) => logs.push(m), sleep: async () => {}, fullscreen: false, ...extra });
   return { t, logs };
 };
-const opens = (f: ReturnType<typeof fakeAdb>) => f.calls.filter((c) => c.includes('shell'));
+const opens = (f: ReturnType<typeof fakeAdb>) => f.calls.filter((c) => c.includes('shell') && c[3] !== 'pm');
 const reverses = (f: ReturnType<typeof fakeAdb>) => f.calls.filter((c) => c[2] === 'reverse' && c[3] !== '--list');
 
 describe('parseDevices', () => {
@@ -48,13 +49,22 @@ describe('AdbTunnel', () => {
     f.phones.set('PH1', { state: 'device', tunnels: new Set() });
     const { t } = make(f, { fullscreen: true });
     await t.tick();
-    assert.deepEqual(f.calls.filter((c) => c.includes('shell')), [
+    assert.deepEqual(opens(f), [
       ['-s', 'PH1', 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '--es', 'com.android.browser.application_id', 'phonebox', '-d', 'http://127.0.0.1:8765/?fs=1', 'com.android.chrome'],
       ['-s', 'PH1', 'shell', 'wm', 'size'],
       ['-s', 'PH1', 'shell', 'input', 'tap', '360', '800'], // the override size is the one in use
     ]);
     await t.tick();
     assert.equal(f.calls.filter((c) => c.includes('tap')).length, 1); // only once per connection
+  });
+
+  it('opens the Phone Deck app instead of the browser when it is installed, passing the one-time code', async () => {
+    const f = fakeAdb();
+    f.phones.set('PH1', { state: 'device', tunnels: new Set(), app: true });
+    const { t } = make(f, { fullscreen: true, pairCode: () => 'CODE1234567890abcdef' });
+    await t.tick();
+    assert.deepEqual(opens(f), [['-s', 'PH1', 'shell', 'am', 'start', '-n', 'app.phonedeck/.MainActivity', '--es', 'pair', 'CODE1234567890abcdef']]);
+    assert.equal(f.calls.filter((c) => c.includes('tap')).length, 0); // the app is full screen by itself
   });
 
   it('creates the tunnel and opens the panel when an authorized phone appears', async () => {
@@ -149,7 +159,7 @@ describe('AdbTunnel', () => {
     assert.equal(reverses(f).length, 1);
   });
 
-  it('only ever runs the four allowed adb command shapes, for the agent port only', async () => {
+  it('only ever runs the allowed adb command shapes, for the agent port only', async () => {
     const f = fakeAdb();
     f.phones.set('PH1', { state: 'device', tunnels: new Set() });
     const { t } = make(f);
@@ -161,6 +171,7 @@ describe('AdbTunnel', () => {
         : c.slice(2, 4).join(' ') === 'reverse --list' ? 'list'
         : c[2] === 'reverse' && c[3] === 'tcp:8765' && c[4] === 'tcp:8765' && c.length === 5 ? 'reverse'
         : c.slice(2).join(' ') === 'shell am start -a android.intent.action.VIEW --es com.android.browser.application_id phonebox -d http://127.0.0.1:8765/ com.android.chrome' ? 'open'
+        : c.slice(2).join(' ') === 'shell pm path app.phonedeck' ? 'has-app'
         : 'FORBIDDEN';
       assert.notEqual(shape, 'FORBIDDEN', c.join(' '));
     }

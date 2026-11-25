@@ -3,6 +3,7 @@ package app.phonedeck
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -78,7 +79,24 @@ class MainActivity : ComponentActivity() {
         root.addView(away, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         hideBars()
-        open(prefs.url)
+        open(pairFrom(intent) ?: prefs.url)
+    }
+
+    // the PC opens the app over USB again on each plug-in; a fresh one-time code comes along when it has one
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pairFrom(intent)?.let { open(it) }
+    }
+
+    /**
+     * A one-time code from the PC (adb: am start --es pair <code>). It is only ever used against this phone's own
+     * USB tunnel, so another app sending one can at most make the panel try a code the PC will refuse.
+     */
+    private fun pairFrom(i: Intent?): String? {
+        val code = i?.getStringExtra("pair")?.takeIf { Regex("^[A-Za-z0-9_-]{16,80}$").matches(it) } ?: return null
+        i.removeExtra("pair")
+        if (prefs.url != Prefs.USB_URL) return null
+        return "${Prefs.USB_URL}?paired=${System.currentTimeMillis()}#pair=$code"
     }
 
     override fun onResume() { super.onResume(); hideBars(); web.onResume() }
