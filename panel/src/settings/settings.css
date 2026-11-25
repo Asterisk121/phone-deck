@@ -434,3 +434,12 @@ h1, h2, h3, .card > h2, .lay-panel h3, .w-head h2 { font-weight: 600; }
 .w-sizes { max-width: 100%; }
 /* the clip follows the style's own tile corners, so the edge is the tile's edge */
 .tile-pv { border-radius: var(--r); }
+
+/* first-run setup */
+.setup-steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 16px; padding: 0; list-style: none; }
+.setup-steps li button { padding: 6px 12px; border-radius: var(--r-btn); color: var(--muted); text-decoration: none; }
+.setup-steps li[data-done] button { color: var(--data); }
+.setup-steps li[data-on] button { background: var(--accent-soft); color: var(--accent-soft-fg); }
+.setup-body { max-width: 640px; }
+.setup-body h2 { font-size: 20px; margin-bottom: 6px; }
+.plain-link { text-decoration: none; }

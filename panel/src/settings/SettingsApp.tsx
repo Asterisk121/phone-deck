@@ -238,7 +238,7 @@ function useStatus(): Status | null {
   return s;
 }
 
-function Home({ d, meta, go, addShortcut }: { d: Cfg; meta: Meta; go: (tab: string, card?: string) => void; addShortcut: () => void }) {
+function Home({ d, meta, go, addShortcut, onSetup }: { d: Cfg; meta: Meta; go: (tab: string, card?: string) => void; addShortcut: () => void; onSetup: () => void }) {
   const st = useStatus();
   const phoneNow = st?.phone && st.phone.secondsAgo < 30;
   const phoneLine = !st ? 'Checking…'
@@ -301,12 +301,72 @@ function Home({ d, meta, go, addShortcut }: { d: Cfg; meta: Meta; go: (tab: stri
       <Card title="Safe by design">
         <p className="help">The phone can only press the buttons you set up here. Every change is checked and shown to you before it is saved, and the last ten versions are kept.</p>
         <p className="help">{meta.backups[0] ? `Last saved ${local(meta.backups[0].at)}.` : 'Nothing has been saved yet.'}</p>
-        <div className="row-btns"><button className="btn quiet" onClick={() => go('settings', 'activity')}>See history and backups</button></div>
+        <div className="row-btns"><button className="btn quiet" onClick={() => go('settings', 'activity')}>See history and backups</button><button className="btn quiet" onClick={onSetup}>Run setup again</button></div>
       </Card>
     </>
   );
 }
 
+
+// ----------------------------------------------------------------------------------------------- first-run setup
+/** Four steps for a PC that has never been set up: connect the phone, choose the town, pick a style, save. */
+function SetupFlow({ d, set, theme, setTheme, onSave, onDone }: SectionProps & { theme: string; setTheme: (t: string) => void; onSave: () => void; onDone: () => void }) {
+  const [step, setStep] = useState(0);
+  const st = useStatus();
+  const w: Cfg = d.feeds?.weather ?? {};
+  const steps = ['Connect your phone', 'Your town', 'Style', 'Save'];
+  const phoneOk = !!st?.phone || !!st?.usb?.phones.length;
+  return (
+    <section className="card wide setup" data-card="setup" tabIndex={-1}>
+      <ol className="setup-steps" aria-label="Setup steps">
+        {steps.map((t, i) => <li key={t} data-on={i === step || undefined} data-done={i < step || undefined}><button className="linkish plain-link" onClick={() => setStep(i)}>{i + 1}. {t}</button></li>)}
+      </ol>
+      {step === 0 && (
+        <div className="setup-body">
+          <h2>Connect your phone</h2>
+          <div className="status-line"><Dot tone={phoneOk ? 'good' : 'off'} /><span>{phoneOk ? 'Your phone is connected. It paired itself.' : 'Waiting for a phone to be plugged in by USB.'}</span></div>
+          <ol className="howto">
+            <li>On the phone, open <b>Settings › About phone</b> and tap <b>Build number</b> seven times.</li>
+            <li>In <b>Settings › Developer options</b>, turn on <b>USB debugging</b>.</li>
+            <li>Plug the phone into this PC and tap <b>Allow</b>. PhoneBox opens on the phone and pairs by itself.</li>
+          </ol>
+          <p className="help">Rather use Wi-Fi? You can add a Wi-Fi phone later under Settings.</p>
+        </div>
+      )}
+      {step === 1 && (
+        <div className="setup-body">
+          <h2>Your town</h2>
+          <p className="help">For the weather, sunrise and sunset. Only the town’s position is sent to the weather service.</p>
+          <PlaceSearch name={w.name} lat={w.latitude} lon={w.longitude} onPick={(pl) => set('feeds.weather', tidy({ units: 'metric', ...w, name: pl.name, latitude: pl.latitude, longitude: pl.longitude }))} />
+          {d.feeds?.weather && <Toggle label="Prayer times too" help="For the same town." value={!!d.feeds?.prayer} onChange={(v) => set('feeds.prayer', v ? { method: 16 } : undefined)} />}
+        </div>
+      )}
+      {step === 2 && (
+        <div className="setup-body">
+          <h2>Style</h2>
+          <p className="help">How the phone and this page look on this device. You can change it any time under Settings.</p>
+          <StylePicker value={theme} onChange={setTheme} />
+        </div>
+      )}
+      {step === 3 && (
+        <div className="setup-body">
+          <h2>Ready</h2>
+          <p className="help">Save to send this to the phone. You can add buttons for your apps and arrange the screen next.</p>
+          <ul className="plain">
+            <li><span>Phone</span><span className="muted">{phoneOk ? 'Connected' : 'Not connected yet'}</span></li>
+            <li><span>Town</span><span className="muted">{w.name || 'Not chosen'}</span></li>
+            <li><span>Style</span><span className="muted">{THEMES.find((t) => t.id === theme)?.name}</span></li>
+          </ul>
+        </div>
+      )}
+      <div className="row-btns end">
+        <button className="btn quiet" onClick={onDone}>{step === 3 ? 'Finish later' : 'Skip setup'}</button>
+        {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}>Back</button>}
+        {step < 3 ? <button className="btn primary" onClick={() => setStep(step + 1)}>Next</button> : <button className="btn primary" onClick={() => { onSave(); onDone(); }}>Save and finish</button>}
+      </div>
+    </section>
+  );
+}
 // ----------------------------------------------------------------------------------------------- choosing an app for a shortcut
 interface AppEntry { name: string; path: string }
 
@@ -1449,6 +1509,7 @@ export function SettingsApp() {
   const [styleOpen, setStyleOpen] = useState(false);
   const [pickFor, setPickFor] = useState<number | 'new' | null>(null);
   const [widget, setWidget] = useState('clock');
+  const [setup, setSetup] = useState(false);
   const [view, setView] = useState<{ page: PageId; wide: boolean }>({ page: 'home', wide: true });
   const [layoutSel, setLayoutSel] = useState<string | null>(null);
   const [theme, setTheme] = useTheme();
@@ -1456,6 +1517,7 @@ export function SettingsApp() {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
   const booted = useRef(false);
+  const booted2 = useRef(false);
   const noticeTimer = useRef<number>(0);
 
   const setTab = useCallback((t: string) => {
@@ -1480,6 +1542,8 @@ export function SettingsApp() {
     setDraft(r.data.config ?? {});
     setMeta({ supervised: !!r.data.supervised, path: r.data.path ?? '', backups: r.data.backups ?? [], existed: !!r.data.existed });
     setLoadErrors(r.data.errors ?? []);
+    if (!r.data.existed && !booted2.current) setSetup(true);
+    booted2.current = true;
     setAuth('ready');
     return true;
   }, []);
@@ -1691,7 +1755,8 @@ export function SettingsApp() {
           </nav>
           <main>
             <h1 className="page-title">{TABS.find((t) => t.id === tab)?.label}</h1>
-            {tab === 'home' && <Home d={draft} meta={meta} go={goToCard} addShortcut={() => { setWidget('shortcuts'); setTab('widgets'); setPickFor('new'); }} />}
+            {tab === 'home' && setup && <SetupFlow {...body} theme={theme} setTheme={setTheme} onSave={() => void openReview()} onDone={() => setSetup(false)} />}
+            {tab === 'home' && !setup && <Home onSetup={() => setSetup(true)} d={draft} meta={meta} go={goToCard} addShortcut={() => { setWidget('shortcuts'); setTab('widgets'); setPickFor('new'); }} />}
             {tab === 'layout' && (
               <LayoutEditor
                 d={draft} set={set} onSettings={(id) => { setWidget(id); setTab('widgets'); }} onView={(page, wide) => setView({ page, wide })} select={layoutSel}
