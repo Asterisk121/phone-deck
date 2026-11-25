@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import qrcode from 'qrcode-generator';
 import { Dialog } from '../a11y';
 import { LayoutEditor } from './LayoutEditor';
 import { metaFor, pageTitle, resolveFull, spanLabel, spanOf, WIDGETS, withSpan, type Item, type OptionValue, type PageId, type Span, type WidgetMeta } from '../catalog';
@@ -699,6 +700,37 @@ function download(f: { name: string; base64: string; type: string }) {
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/** A QR code for the Android app's scanner. Dark on light so any phone camera reads it. */
+function Qr({ text, label }: { text: string; label: string }) {
+  const svg = useMemo(() => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 3, scalable: true }); }, [text]);
+  return <div className="qr" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+/** Pairs the Phone Deck app on a phone plugged in by USB: a one-time code that works for five minutes. */
+function AppPairing({ notify }: { notify: (m: string) => void }) {
+  const [pair, setPair] = useState<{ link: string; until: number } | null>(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (!pair) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [pair]);
+  const make = async () => {
+    const r = await api<{ code: string; url: string; expiresIn: number }>('POST', '/api/settings/pair-code', { name: 'Phone Deck app' });
+    if (r.status !== 200) return notify('Could not make a pairing code.');
+    setPair({ link: `phonedeck://pair?url=${encodeURIComponent(r.data.url)}&code=${encodeURIComponent(r.data.code)}`, until: Date.now() + r.data.expiresIn * 1000 });
+    setNow(Date.now());
+  };
+  const left = pair ? Math.max(0, Math.round((pair.until - now) / 1000)) : 0;
+  return (
+    <More label="Pair the Phone Deck app">
+      <p className="help">With the phone plugged in, open the Phone Deck app and tap <b>Scan pairing code</b>. The code works once, for five minutes.</p>
+      {pair && left > 0 ? (
+        <div className="qr-row">
+          <Qr text={pair.link} label="Pairing code for the Phone Deck app" />
+          <p className="help">Works for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} more.</p>
+        </div>
+      ) : <div className="row-btns"><button className="btn" onClick={() => void make()}>{pair ? 'Make a new code' : 'Show a pairing code'}</button></div>}
+    </More>
+  );
+}
+
 function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) => void; ask: (a: Ask) => void }) {
   const st = useStatus();
   const [addr, setAddr] = useState<PhoneAddresses | null>(null);
@@ -788,6 +820,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
           <li>Plug the phone into this PC and tap <b>Allow</b> when the phone asks. Phone Deck opens on the phone by itself.</li>
         </ol>
         {addr && <Copyable label="Address" text={addr.usb.url} />}
+        <AppPairing notify={notify} />
         <More label="Pair a phone by hand">
           <p className="help">Only needed if the phone asks for a pairing key. The key is shown once; type or paste it into the phone.</p>
           {made && <div className="note" role="status">New pairing key: <span className="secret">{made}</span><div className="row-btns"><button className="btn" onClick={() => setMade(null)}>Done</button></div></div>}
@@ -808,6 +841,12 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
           <>
             <Toggle label="Let phones connect over Wi-Fi" help="Opens a second, certificate-only door on this PC’s home network." value={wifiOn} onChange={(v) => set('wifi.enabled', v ? true : undefined)} />
             {wifiOn && addr?.wifi.addresses.map((x) => <Copyable key={x.url} label={x.name} text={x.url} />)}
+            {wifiOn && addr?.wifi.on && addr.wifi.addresses.length > 0 && (
+              <More label="Set up the Phone Deck app on Wi-Fi">
+                <p className="help">After the phone has its certificate, open the app and tap <b>Scan pairing code</b>.</p>
+                <div className="qr-row">{addr.wifi.addresses.map((x) => <div key={x.url}><Qr text={`phonedeck://pair?url=${encodeURIComponent(x.url)}`} label={`Wi-Fi address ${x.name}`} /><p className="help">{x.name}</p></div>)}</div>
+              </More>
+            )}
             {wifiOn && !addr?.wifi.on && <div className="warnline">Save and apply your changes to start listening on Wi-Fi.</div>}
             {wifiOn && addr?.wifi.on && firewall === 'allowed' && <div className="status-line"><Dot tone="good" /><span>Windows Firewall lets phones on your home network in.</span></div>}
             {wifiOn && addr?.wifi.on && firewall === 'missing' && (

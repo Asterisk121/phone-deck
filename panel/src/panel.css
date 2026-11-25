@@ -222,11 +222,19 @@ input.switch[type="checkbox"]:checked::after { transform: translateX(20px); back
 .night .t { font-size: clamp(64px, 26vmin, 150px); font-weight: var(--clock-weight); font-variant-numeric: tabular-nums; }
 
 /* ---------- pairing ---------- */
-.pair { max-width: 480px; margin: 9vh auto 0; padding: 0 20px; }
-.pair h1 { font-size: 24px; margin-bottom: 10px; }
-.pair p { color: var(--data); }
-.pair .steps { padding-left: 20px; margin: 12px 0 18px; color: var(--data); }
-.pair .steps li { margin: 6px 0; }
+/* pairing: one landscape screen, the words on the left and the one action on the right */
+.pair { min-height: 100dvh; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 32px; padding: 24px 48px; box-sizing: border-box; }
+.pair h1 { font-size: 28px; margin: 0 0 8px; }
+.pair p { color: var(--data); margin: 0; max-width: 32ch; line-height: 1.45; }
+.pair-act { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.pair .pair-scan { min-height: 56px; padding: 0 28px; font-size: 18px; }
+.pair-key summary { color: var(--data); cursor: pointer; min-height: 44px; display: flex; align-items: center; list-style: none; }
+.pair-key summary::-webkit-details-marker { display: none; }
+.pair-key summary::after { content: '›'; margin-left: 8px; transition: transform .15s ease; }
+.pair-key[open] summary::after { transform: rotate(90deg); }
+.pair-row { display: flex; gap: 8px; width: min(340px, 40vw); }
+.pair-row input { flex: 1; min-width: 0; }
+@media (max-width: 600px) { .pair { grid-template-columns: 1fr; padding: 24px; } .pair-row { width: 100%; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }

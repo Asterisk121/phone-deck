@@ -143,6 +143,14 @@ export function createAgent(opts: AgentOptions): Agent {
   let lastPhone: { at: number; via: 'usb' | 'wifi' } | null = null;
   // pairing codes handed to a plugged-in phone; only a hash is kept, each works once
   const pairCodes = new Map<string, { name: string; exp: number }>();
+  /** a one-time code (5 minutes, single use, stored hashed) that a phone on the USB tunnel swaps for its own key */
+  function newPairCode(name: string): string {
+    const now = Date.now();
+    for (const [k, v] of pairCodes) if (v.exp < now) pairCodes.delete(k);
+    const code = randomBytes(18).toString('base64url');
+    pairCodes.set(codeHash(code), { name: name.slice(0, 40), exp: now + 5 * 60_000 });
+    return code;
+  }
   const codeHash = (c: string) => createHash('sha256').update(c).digest('hex');
   /** The arrangement of widgets (and the shared display choices), read live from config.json so a change shows without a restart. */
   function liveConfig() {
@@ -681,6 +689,15 @@ export function createAgent(opts: AgentOptions): Agent {
         throw new HttpError(502, 'the release page did not answer');
       }
     }
+    if (m === 'POST' && path === '/api/settings/pair-code') {
+      // for the Android app's QR scanner: the USB address plus a one-time code (the code only works over the tunnel)
+      const body = await readJson(req);
+      const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().replace(/[\u0000-\u001f]/g, '') : 'Phone Deck app';
+      const code = newPairCode(name);
+      audit.record(p.id, 'pair.code', `QR pairing code for ${name.slice(0, 40)}`);
+      const a = server.address();
+      return [200, { code, url: `http://127.0.0.1:${typeof a === 'object' && a ? a.port : opts.port ?? 8765}/`, expiresIn: 300 }];
+    }
     if (m === 'POST' && path === '/api/settings/usb/install') {
       if (!S.installAdb) throw new HttpError(404, 'not available');
       if (adbInstalling) throw new HttpError(409, 'already getting the USB tool');
@@ -971,13 +988,7 @@ export function createAgent(opts: AgentOptions): Agent {
         };
         attempt();
       }),
-    pairCode: (name: string) => {
-      const now = Date.now();
-      for (const [k, v] of pairCodes) if (v.exp < now) pairCodes.delete(k);
-      const code = randomBytes(18).toString('base64url');
-      pairCodes.set(codeHash(code), { name: name.slice(0, 40), exp: now + 5 * 60_000 });
-      return code;
-    },
+    pairCode: newPairCode,
     close: () =>
       new Promise((resolve) => {
         if (certTimer) clearInterval(certTimer);

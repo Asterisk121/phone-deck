@@ -10,6 +10,9 @@ import { DevicesPage, hasDevices } from './devices';
 import { HoldButton } from './HoldButton';
 import { IconCheck, IconClose, IconCloud, IconDevices, IconGauge, IconHome, IconSliders, IconTimer, IconWarning } from './icons';
 import { PageOverview } from './pack';
+
+/** true inside the Phone Deck Android app (its WebView adds PhoneDeckApp to the user agent) */
+const inApp = /\bPhoneDeckApp\//.test(navigator.userAgent);
 import { IDLE_CHOICES, inNightWindow, NIGHT_MAX, NIGHT_MIN, useSettings, validZone, type Settings } from './settings';
 import { Breathing, Notes, Pomodoro, Stopwatch, Timer } from './tools';
 import { useFullscreen, useFullscreenGate, useWakeLock } from './wakelock';
@@ -399,16 +402,21 @@ export function App() {
   if (!paired) {
     return (
       <main className="pair">
-        <h1>Pair this phone</h1>
-        <p>This phone shows your PC at a glance and runs your shortcuts. It needs a key from the PC first.</p>
-        <ol className="steps">
-          <li>On your PC, run <b>scripts\settings.cmd</b>.</li>
-          <li>Open <b>Phones &amp; keys</b> and choose <b>New device key</b>.</li>
-          <li>Copy the key and paste it here.</li>
-        </ol>
-        <label className="label" htmlFor="key">Device key</label>
-        <input id="key" type="text" value={input} onChange={(e) => setInput(e.target.value.trim())} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="Paste the key here" />
-        <p style={{ marginTop: 14 }}><button className="btn primary" disabled={!input} onClick={() => { setKey(input); location.replace(location.pathname + location.search); }}>Pair</button></p>
+        <div className="pair-lead">
+          <h1>Pair this phone</h1>
+          <p>On the PC, open <b>Phone Deck Settings</b>, then <b>Settings › With a USB cable</b>.</p>
+        </div>
+        {/* no hooks here: this screen returns early, so the open/closed state lives in <details> */}
+        <div className="pair-act">
+          {inApp && <a className="btn primary pair-scan" href="phonedeck://scan">Scan pairing code</a>}
+          <details className="pair-key" open={!inApp}>
+            <summary>{inApp ? 'Paste a key instead' : 'Paste the key from Pair a phone by hand'}</summary>
+            <div className="pair-row">
+              <input id="key" type="text" aria-label="Device key" value={input} onChange={(e) => setInput(e.target.value.trim())} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="Device key" />
+              <button className="btn primary" disabled={!input} onClick={() => { setKey(input); location.replace(location.pathname + location.search); }}>Pair</button>
+            </div>
+          </details>
+        </div>
       </main>
     );
   }

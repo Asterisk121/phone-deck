@@ -94,6 +94,29 @@ Someone who has never seen a terminal must be able to set it up.
 
 ## Phase 4: Android app (about 4–5 days)
 
+**Status, 25 Nov, about to start.** Decided:
+- Gradle + Kotlin. The Android SDK goes into `C:\Users\aslam\tools\android-sdk`. Already on this PC: JDK 21 (`JAVA_HOME`) and adb.
+- QR pairing is in the first version, using ZXing (Apache 2.0).
+- The phone is Android 11 (API 30) with WebView 157.
+- **Done, 25 Nov:**
+  - **Build tools:** the SDK is installed (Android 36, build-tools 37.0.0; the owner accepted Google's licence). Gradle 9.9.2 (checksum verified) and AGP 9.5.3 are set up, and `android/` has a Gradle wrapper. The debug APK is 2.9 MB.
+  - **The app** (`app.phonedeck`, minSdk 26):
+    - one full-screen WebView with no JavaScript bridge, no file access and no backups;
+    - only the PC's own address opens;
+    - a reconnect screen with backoff; the screen kept on; start on boot;
+    - the Wi-Fi client certificate is answered through KeyChain;
+    - a ZXing scanner reads `phonedeck://pair?url=…&code=…`.
+  - **Settings:** **Pair the Phone Deck app** shows a one-time QR code (5 minutes, using qrcode-generator, MIT). There are also QR codes for the Wi-Fi addresses.
+  - **The phone's pairing page** is redesigned for one landscape screen. Inside the app it shows a Scan button, which goes to `phonedeck://scan`.
+  - **Tested on the Nord N10:** it paired by QR over USB, and the live panel shows full screen.
+- **Left:**
+  - Wi-Fi in the app with the installed certificate;
+  - start on boot on Android 10 and later (background starts are limited, so it may need a home-app option);
+  - a release keystore and signing (the owner keeps the key);
+  - the security review;
+  - the 24 h soak;
+  - the adb tunnel still opens Chrome when the phone is plugged in; it should open the app when the app is installed.
+
 - **What it is:** a Kotlin app with one full-screen WebView showing the panel. It has no JavaScript bridge to begin with, and if one is ever added it stays small and reviewed.
 - **Desk-panel behaviour:** immersive full screen, screen kept on, starts on boot, a reconnecting screen with backoff when the PC is away, and optional screen pinning. This also ends Chrome's full-screen pop-up and the stale-height bug.
 - **Connections:** over USB it loads `127.0.0.1:8765` through `adb reverse`. Over Wi-Fi it uses `https` with the phone's client certificate, held in the Android KeyChain, and trusts only PhoneBox's own CA.

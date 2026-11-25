@@ -98,6 +98,16 @@ describe('settings helper routes', () => {
     assert.equal(((await (await call('POST', '/api/settings/wifi/setup', token, {})).json()) as { created: boolean }).created, false);
   });
 
+  it('makes a one-time QR pairing code for the app that only works once', async () => {
+    const r = await call('POST', '/api/settings/pair-code', token, { name: 'Desk app' });
+    assert.equal(r.status, 200);
+    const { code, url } = (await r.json()) as { code: string; url: string };
+    assert.equal(url, `http://127.0.0.1:${port}/`);
+    assert.equal((await call('POST', '/api/pair/exchange', null, { code })).status, 200);
+    assert.equal((await call('POST', '/api/pair/exchange', null, { code })).status, 401);
+    assert.notEqual((await call('POST', '/api/settings/pair-code', device, {})).status, 200);
+  });
+
   it('gets adb and allows the Wi-Fi port by button', async () => {
     const r = await call('POST', '/api/settings/usb/install', token, {});
     assert.equal(r.status, 200);

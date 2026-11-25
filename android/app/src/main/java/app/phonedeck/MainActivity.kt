@@ -1,0 +1,230 @@
+package app.phonedeck
+
+import android.annotation.SuppressLint
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.security.KeyChain
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.webkit.ClientCertRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlin.concurrent.thread
+import kotlin.math.min
+
+/**
+ * One full-screen WebView showing the Phone Deck panel from the PC, and nothing else.
+ * - It opens only the PC address it was set up with: other links are refused, downloads and file access are off,
+ *   and there is no JavaScript bridge.
+ * - When the PC is away it shows a quiet reconnecting screen and tries again with a growing wait.
+ * - Over Wi-Fi it answers the PC's certificate request with the phone certificate the owner installed.
+ */
+class MainActivity : ComponentActivity() {
+    private lateinit var prefs: Prefs
+    private lateinit var web: WebView
+    private lateinit var away: LinearLayout
+    private lateinit var awayText: TextView
+    private val main = Handler(Looper.getMainLooper())
+    private var retryMs = 2_000L
+    private var failed = false
+
+    private val scan = registerForActivityResult(ScanContract()) { result ->
+        val text = result.contents
+        if (text == null) { Log.i(TAG, "scan: closed without a code"); return@registerForActivityResult }
+        val pairing = Prefs.parsePairing(text)
+        Log.i(TAG, if (pairing == null) "scan: not a Phone Deck code" else "scan: pairing with ${pairing.url} (code ${if (pairing.code != null) "present" else "absent"})")
+        if (pairing == null) {
+            showAway("That code is not a Phone Deck pairing code. Open Settings on the PC, then Phone connection.")
+            return@registerForActivityResult
+        }
+        prefs.url = pairing.url
+        prefs.certAlias = null
+        retryMs = 2_000L
+        // the panel swaps a one-time code for its own key (only over the USB tunnel; Wi-Fi phones use their certificate)
+        // a query makes this a real page load even when the panel is already open (a #-only change would not reload it)
+        open(if (pairing.code != null) "${pairing.url}?paired=${System.currentTimeMillis()}#pair=${pairing.code}" else pairing.url)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        val root = FrameLayout(this).apply { setBackgroundColor(GRAPHITE) }
+        web = buildWebView()
+        away = buildAwayScreen()
+        root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        root.addView(away, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        hideBars()
+        open(prefs.url)
+    }
+
+    override fun onResume() { super.onResume(); hideBars(); web.onResume() }
+    override fun onPause() { web.onPause(); super.onPause() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
+    override fun onDestroy() { main.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy() }
+
+    private fun hideBars() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    private fun open(url: String) {
+        failed = false
+        web.loadUrl(url)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildWebView(): WebView = WebView(this).apply {
+        setBackgroundColor(GRAPHITE)
+        settings.apply {
+            javaScriptEnabled = true // the panel is a web app
+            domStorageEnabled = true // it keeps its pairing key and style in localStorage
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+            mediaPlaybackRequiresUserGesture = false
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            setGeolocationEnabled(false)
+            safeBrowsingEnabled = false // the only page is on the PC; nothing to send to Google
+        }
+        settings.userAgentString = settings.userAgentString + " PhoneDeckApp/" + BuildConfig.VERSION_NAME
+        isHapticFeedbackEnabled = true
+        overScrollMode = View.OVER_SCROLL_NEVER
+        webViewClient = PanelClient()
+    }
+
+    private inner class PanelClient : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            // the panel's pairing page asks for the scanner with this one address; anything else off the PC is refused
+            if (request.url.scheme == "phonedeck" && request.url.host == "scan" && request.isForMainFrame && request.hasGesture()) { startScan(); return true }
+            return !sameOrigin(request.url)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (!failed) { away.visibility = View.GONE; retryMs = 2_000L }
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            failed = true
+            val usb = prefs.url.startsWith("http://127.0.0.1")
+            showAway(
+                if (usb) "Waiting for the PC. Plug the phone in with USB debugging on, and make sure Phone Deck is running on the PC."
+                else "Waiting for the PC on Wi-Fi. Check that both are on the same network and that Phone Deck is running.",
+            )
+            main.removeCallbacksAndMessages(null)
+            main.postDelayed({ open(prefs.url) }, retryMs)
+            retryMs = min(retryMs * 2, 30_000L)
+        }
+
+        override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+            // the PC asks for this phone's certificate over Wi-Fi; the owner picks it once, Android remembers the grant
+            val saved = prefs.certAlias
+            if (saved != null) { answer(request, saved); return }
+            KeyChain.choosePrivateKeyAlias(this@MainActivity, { alias ->
+                if (alias == null) request.cancel() else { prefs.certAlias = alias; answer(request, alias) }
+            }, arrayOf("RSA", "EC"), null, request.host, request.port, null)
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            recreate() // a crashed page must not take the app down
+            return true
+        }
+    }
+
+    private fun answer(request: ClientCertRequest, alias: String) = thread {
+        try {
+            val key = KeyChain.getPrivateKey(this, alias)
+            val chain = KeyChain.getCertificateChain(this, alias)
+            if (key == null || chain == null) { prefs.certAlias = null; request.cancel() } else request.proceed(key, chain)
+        } catch (_: Exception) {
+            prefs.certAlias = null
+            request.cancel()
+        }
+    }
+
+    private fun startScan() {
+        scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code on the PC's Settings page").setBeepEnabled(false).setOrientationLocked(false))
+    }
+
+    private fun sameOrigin(u: Uri): Boolean {
+        val home = Uri.parse(prefs.url)
+        return u.scheme == home.scheme && u.host == home.host && u.port == home.port
+    }
+
+    private fun showAway(text: String) {
+        awayText.text = text
+        away.visibility = View.VISIBLE
+    }
+
+    private fun buildAwayScreen(): LinearLayout {
+        val pad = dp(32)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad * 2, pad, pad * 2, pad)
+            setBackgroundColor(GRAPHITE)
+            visibility = View.GONE
+            isClickable = true
+            addView(TextView(context).apply {
+                text = getString(R.string.app_name)
+                setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            })
+            awayText = TextView(context).apply {
+                setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setPadding(0, dp(8), 0, dp(24)); maxWidth = dp(520)
+            }
+            addView(awayText)
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(button("Try again") { retryMs = 2_000L; open(prefs.url) })
+            row.addView(button("Scan pairing code") { startScan() })
+            row.addView(button("Use USB") { prefs.url = Prefs.USB_URL; prefs.certAlias = null; retryMs = 2_000L; open(prefs.url) })
+            addView(row)
+        }
+    }
+
+    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        setTextColor(INK)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(12) }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val TAG = "PhoneDeck"
+        private val GRAPHITE = Color.parseColor("#161412")
+        private val INK = Color.parseColor("#F3EEE6")
+        private val MUTED = Color.parseColor("#A39A8E")
+    }
+}
+

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plain http only for this phone's own loopback (the USB tunnel). Everything else must be https.
+  Wi-Fi uses the PC's private Phone Deck certificate, which the owner installs as a user CA, so user CAs
+  are trusted too; the app only ever opens the one PC address it was set up with.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

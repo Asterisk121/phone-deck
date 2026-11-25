@@ -104,3 +104,6 @@ html[data-preview][data-solo] body::before, html[data-preview][data-solo] body::
 
 /* the Now Playing seek bar gets a 44px touch band without changing how it looks */
 .np-seek .slider { height: 44px; margin-block: -8px; }
+
+/* a link styled as a button (the app's Scan pairing code) */
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }

@@ -8,3 +8,12 @@ panel/archive/
 .env*
 release/
 tray/*.exe
+
+# Android build
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+*.keystore
+*.jks
