@@ -101,3 +101,6 @@ html[data-preview][data-solo] body::before, html[data-preview][data-solo] body::
 .lay .tile.tile.clock[data-sw="xxs"] .time { white-space: nowrap; overflow-wrap: normal; font-size: min(17px, 19cqw); letter-spacing: 0; }
 .lay .tile.tile.clock[data-sw="xxs"] .time > * { white-space: nowrap; }
 :root[data-theme="ink"] .lay .tile.tile.clock[data-sw="xxs"]::after { display: none; }
+
+/* the Now Playing seek bar gets a 44px touch band without changing how it looks */
+.np-seek .slider { height: 44px; margin-block: -8px; }

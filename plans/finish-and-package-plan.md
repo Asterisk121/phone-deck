@@ -37,6 +37,17 @@ Fix in phase 1 unless marked.
 
 **Done when** the tests pass, the log is quiet for a day, and the docs match the app.
 
+**Status, 25 Nov: done**, apart from the day of quiet logs, which needs time to pass.
+- **Problems 1–3, 5 and 6:** fixed. Currency now loads AED to INR, the agent waits for its port, stats errors log only on a second failure in a row, the docs are current, and the unused font is removed.
+- **Item 9, tried live on the PC:**
+  - **Device switch:** headphones to the BenQ monitor and back, restored.
+  - **Panic mute:** muted speakers and mic, then restored 14% volume with the mic on.
+  - **Push to talk:** with the mic muted, it opened while held and closed itself about 2.5 s after the hold stopped.
+  - **Shortcuts:** Steam, Chrome and WhatsApp ran from real taps.
+- **Item 10:** the checklist and the Now Playing seek bar now have 44 px touch areas. 1 × 1 tiles with four keys stay smaller: four 44 px keys cannot fit in a tile that size, so use 2 × 1 or larger for Power.
+- **Version:** 1.0.0-beta.1.
+- **Also done:** the Settings page was reworked into four pages, which covers part of phase 2.
+
 ## Phase 2: first run without a terminal (about 3 days)
 
 Someone who has never seen a terminal must be able to set it up.
