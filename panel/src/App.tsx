@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
-import { PREVIEW, saveDisplay } from './api';
+import { exchangePairCode, PREVIEW, saveDisplay } from './api';
 import { withSamples } from './preview';
 import { applyTheme } from './theme';
 import { certMode, clearKey, saveLayout, dockerAction, powerAction, type PowerAction, clearNotices, dismissNotice, getKey, getShortcuts, getState, killProcess, media, run, setKey, type MediaAction, type Shortcut, type State } from './api';
@@ -225,6 +225,16 @@ export function App() {
     return () => window.clearTimeout(id);
   }, []);
   const [paired, setPaired] = useState(certMode() || !!getKey()); // Wi-Fi: the certificate is the pairing
+  // Plugged in over USB, the PC opens this page with a one-time pairing code: an unpaired phone pairs itself with it.
+  // The code is removed from the address at once; a phone that already has a key simply ignores it.
+  useEffect(() => {
+    const m = /pair=([A-Za-z0-9_-]{16,80})/.exec(location.hash);
+    if (!m || PREVIEW) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (getKey() || certMode()) return;
+    // a fresh start once paired: the paired panel sets up more than the pairing screen does
+    void exchangePairCode(m[1]!).then((k) => { if (k) { setKey(k); location.replace(location.pathname + location.search); } });
+  }, []);
   const [state, setState] = useState<State | null>(null);
   const [lastOk, setLastOk] = useState<number | null>(null);
   const [fails, setFails] = useState(0);
@@ -398,7 +408,7 @@ export function App() {
         </ol>
         <label className="label" htmlFor="key">Device key</label>
         <input id="key" type="text" value={input} onChange={(e) => setInput(e.target.value.trim())} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="Paste the key here" />
-        <p style={{ marginTop: 14 }}><button className="btn primary" disabled={!input} onClick={() => { setKey(input); setPaired(true); }}>Pair</button></p>
+        <p style={{ marginTop: 14 }}><button className="btn primary" disabled={!input} onClick={() => { setKey(input); location.replace(location.pathname + location.search); }}>Pair</button></p>
       </main>
     );
   }

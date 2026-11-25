@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
@@ -114,6 +115,8 @@ export interface Agent {
   /** present only when Wi-Fi mode is configured */
   wifiServer?: HttpsServer;
   listen(): Promise<number>;
+  /** A one-time code (5 minutes, single use) that a phone on the USB tunnel swaps for its own device key. */
+  pairCode(name: string): string;
   /** starts the Wi-Fi (mutual TLS) listener; resolves with its port */
   listenWifi(): Promise<number>;
   close(): Promise<void>;
@@ -131,6 +134,9 @@ export function createAgent(opts: AgentOptions): Agent {
   let layoutSaves: number[] = [];
   let layoutCache: { at: number; layout: LayoutConfig | undefined; display: DisplayConfig | undefined } | null = null;
   let lastPhone: { at: number; via: 'usb' | 'wifi' } | null = null;
+  // pairing codes handed to a plugged-in phone; only a hash is kept, each works once
+  const pairCodes = new Map<string, { name: string; exp: number }>();
+  const codeHash = (c: string) => createHash('sha256').update(c).digest('hex');
   /** The arrangement of widgets (and the shared display choices), read live from config.json so a change shows without a restart. */
   function liveConfig() {
     const now = Date.now();
@@ -754,6 +760,25 @@ export function createAgent(opts: AgentOptions): Agent {
         return;
       }
 
+      // Phone pairing: a phone the agent opened over USB swaps its one-time code for a device key, so nobody types a key.
+      // Loopback only (the USB tunnel); wrong codes count against the same lockout as wrong keys.
+      if (transport === 'loopback' && req.method === 'POST' && pathname === '/api/pair/exchange') {
+        if (limiter.locked()) throw new HttpError(429, 'too many failed attempts');
+        const body = await readJson(req);
+        const h = typeof body.code === 'string' ? codeHash(body.code) : '';
+        const entry = h ? pairCodes.get(h) : undefined;
+        if (h) pairCodes.delete(h); // single use
+        if (!entry || entry.exp < Date.now()) {
+          limiter.fail();
+          audit.record('anonymous', 'pair.exchange.fail', 'invalid or expired pairing code');
+          throw new HttpError(401, 'invalid or expired code');
+        }
+        const { credential, secret } = credentials.create('device', entry.name);
+        audit.record(credential.id, 'device.paired', `${entry.name}, paired over USB with a one-time code`);
+        send(res, 200, { secret, name: entry.name }, origin);
+        return;
+      }
+
       // Settings sign-in: swaps a one-time code (from a local command) for a short-lived session token.
       // Loopback only; wrong codes count against the same lockout as wrong keys.
       if (transport === 'loopback' && opts.settings && req.method === 'POST' && pathname === '/api/settings/exchange') {
@@ -900,6 +925,13 @@ export function createAgent(opts: AgentOptions): Agent {
         };
         attempt();
       }),
+    pairCode: (name: string) => {
+      const now = Date.now();
+      for (const [k, v] of pairCodes) if (v.exp < now) pairCodes.delete(k);
+      const code = randomBytes(18).toString('base64url');
+      pairCodes.set(codeHash(code), { name: name.slice(0, 40), exp: now + 5 * 60_000 });
+      return code;
+    },
     close: () =>
       new Promise((resolve) => {
         if (certTimer) clearInterval(certTimer);

@@ -123,3 +123,20 @@ describe('shared display choices', () => {
     await agent.close();
   });
 });
+
+describe('pairing a phone over USB with a one-time code', () => {
+  it('swaps a fresh code once for a working device key, and refuses reuse or a wrong code', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pb-pair-'));
+    const agent = createAgent({ dataDir: dir, shortcuts: [], runner: async () => {}, maxAuthFailures: 1000 });
+    const port = await agent.listen();
+    const post = (body: unknown) => fetch(`http://127.0.0.1:${port}/api/pair/exchange`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const code = agent.pairCode('Phone test');
+    const r = await post({ code });
+    assert.equal(r.status, 200);
+    const { secret } = (await r.json()) as { secret: string };
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { Authorization: `Bearer ${secret}` } })).status, 200);
+    assert.equal((await post({ code })).status, 401, 'a code works once');
+    assert.equal((await post({ code: 'not-a-real-code-at-all' })).status, 401);
+    await agent.close();
+  });
+});

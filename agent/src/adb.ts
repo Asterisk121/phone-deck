@@ -14,6 +14,8 @@ export interface AdbOptions {
   serial?: string | null;
   /** Open the panel in the phone's browser when a phone is plugged in. */
   openOnConnect?: boolean;
+  /** A one-time pairing code for a phone, put in the address so an unpaired phone pairs itself. */
+  pairCode?: (serial: string) => string | null;
   /** Android package of the browser to open (default Chrome). */
   browser?: string;
   /** Open the panel full screen (default true): it is opened with ?fs=1 and, once the page has had time to load, tapped once in the middle of the screen. */
@@ -67,7 +69,10 @@ export class AdbTunnel {
   /** Phones that are plugged in and tunnelled right now, and the last problem talking to adb (for the Settings page). */
   connected(): { phones: string[]; problem: string } { return { phones: [...this.seen], problem: this.lastError }; }
 
+  private readonly pairFor?: (serial: string) => string | null;
+
   constructor(o: AdbOptions) {
+    this.pairFor = o.pairCode;
     if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) throw new Error('adb: bad port');
     if (o.serial && !SERIAL_RE.test(o.serial)) throw new Error('adb: bad serial');
     if (o.browser && !PACKAGE_RE.test(o.browser)) throw new Error('adb: bad browser package');
@@ -115,11 +120,12 @@ export class AdbTunnel {
         if (!this.seen.has(s)) {
           this.seen.add(s);
           if (this.openOnConnect) {
+            const pair = this.pairFor?.(s) ?? null;
             await this.exec(this.adb, [
               '-s', s, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW',
               // the same application id every time makes Chrome reuse the panel's tab instead of opening a new one per connection
               '--es', 'com.android.browser.application_id', 'phonebox',
-              '-d', `http://127.0.0.1:${p}/${this.fullscreen ? '?fs=1' : ''}`, this.browser,
+              '-d', `http://127.0.0.1:${p}/${this.fullscreen ? '?fs=1' : ''}${pair ? `#pair=${pair}` : ''}`, this.browser,
             ]);
             this.log(`adb: opened the panel on phone ${s}`);
             if (this.fullscreen) await this.enterFullscreen(s);

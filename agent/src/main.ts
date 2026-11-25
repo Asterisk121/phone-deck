@@ -152,6 +152,7 @@ if (adbCfg.enabled !== false) {
         fullscreen: adbCfg.fullscreen,
         browser: adbCfg.browser,
         log: (m) => console.log(m),
+        pairCode: (serial) => agent.pairCode(`Phone ${serial.slice(0, 12)}`),
       });
       tunnel.start();
       console.log(`adb: watching for phones (${adb})`);

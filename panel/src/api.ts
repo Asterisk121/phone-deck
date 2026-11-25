@@ -82,6 +82,14 @@ export async function getState(): Promise<State> {
   if (r.status !== 200 || !r.data?.metrics) throw new Error('unavailable');
   return r.data;
 }
+/** Swaps the one-time code the PC put in the address (when it opened this page over USB) for this phone's own key. */
+export async function exchangePairCode(code: string): Promise<string | null> {
+  try {
+    const r = await fetch(BASE + '/api/pair/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }), cache: 'no-store', credentials: 'omit' });
+    if (r.status !== 200) return null;
+    return ((await r.json()) as { secret?: string }).secret ?? null;
+  } catch { return null; }
+}
 export async function saveDisplay(display: Record<string, unknown>): Promise<boolean> {
   try { return (await call('/api/display', { method: 'POST', body: { display } })).status === 200; } catch { return false; }
 }

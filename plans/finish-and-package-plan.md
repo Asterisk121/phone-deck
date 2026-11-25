@@ -50,6 +50,16 @@ Fix in phase 1 unless marked.
 
 ## Phase 2: first run without a terminal (about 3 days)
 
+**Status, 25 Nov, in progress.**
+- **Done:**
+  - **USB pairing:** a plugged-in phone pairs itself. The PC opens the panel with a one-time code (5 minutes, single use, sent only over the USB tunnel) that an unpaired phone swaps for its own key. Tested end to end on the Nord N10.
+  - **Pairing bug fixed:** the panel went blank right after pairing (by code or by pasted key). It now reloads once when pairing succeeds.
+  - **From the Settings rework:** Wi-Fi set up and phones added by button, and the USB steps with status.
+- **Left:**
+  - a first-run setup flow;
+  - pairing a Wi-Fi phone by QR code (best done with the Android app in phase 4);
+  - trying Wi-Fi on a real phone, which needs the owner to install the certificate.
+
 Someone who has never seen a terminal must be able to set it up.
 
 - **Setup wizard in Settings**, opened by the installer on first run: location and units, then how the phone connects (USB or Wi-Fi), then a test.
