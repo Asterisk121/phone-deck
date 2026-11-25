@@ -208,6 +208,7 @@ export class SystemSampler {
   private diskRounds = 0;
   private readonly inflight = new Set<string>();
   private readonly lastError = new Map<string, string>();
+  private readonly failStreak = new Map<string, number>();
   private timers: NodeJS.Timeout[] = [];
 
   constructor(o: SamplerOptions = {}) {
@@ -339,8 +340,12 @@ export class SystemSampler {
     try {
       await fn();
       this.lastError.delete(name);
+      this.failStreak.delete(name);
     } catch (e) {
       const msg = String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 160);
+      const streak = (this.failStreak.get(name) ?? 0) + 1;
+      this.failStreak.set(name, streak);
+      if (streak < 2) return; // one slow run that the next one fixes is not worth a log line
       if (this.lastError.get(name) !== msg) {
         this.lastError.set(name, msg);
         this.log(`stats: ${name}: ${msg}`);

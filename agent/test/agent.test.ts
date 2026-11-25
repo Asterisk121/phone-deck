@@ -221,7 +221,7 @@ describe('static panel serving', () => {
     assert.equal(r.status, 200);
     assert.match(String(r.headers['content-type']), /text\/html/);
     assert.match(String(r.headers['content-security-policy']), /default-src 'none'/);
-    assert.equal(r.headers['x-frame-options'], 'DENY');
+    assert.equal(r.headers['x-frame-options'], 'SAMEORIGIN');
     const a = await call(port, { path: '/assets/app.js' });
     assert.equal(a.status, 200);
     assert.match(String(a.headers['cache-control']), /immutable/);
@@ -287,5 +287,30 @@ describe('failure lockout', () => {
     } finally {
       await agent.close();
     }
+  });
+});
+
+describe('restart while the old agent still holds the port', () => {
+  it('waits for the port to be free instead of crashing', async () => {
+    const { createServer } = await import('node:net');
+    const blocker = createServer();
+    await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', () => r()));
+    const port = (blocker.address() as { port: number }).port;
+    const dir = mkdtempSync(join(tmpdir(), 'pb-port-'));
+    const agent = createAgent({ dataDir: dir, shortcuts: [], runner: async () => {}, port, listenRetries: 20, listenRetryMs: 50 });
+    const started = agent.listen();
+    setTimeout(() => blocker.close(), 200);
+    assert.equal(await started, port);
+    await agent.close();
+  });
+
+  it('still fails when the port never frees up', async () => {
+    const { createServer } = await import('node:net');
+    const blocker = createServer();
+    await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', () => r()));
+    const port = (blocker.address() as { port: number }).port;
+    const agent = createAgent({ dataDir: mkdtempSync(join(tmpdir(), 'pb-port-')), shortcuts: [], runner: async () => {}, port, listenRetries: 3, listenRetryMs: 20 });
+    await assert.rejects(agent.listen(), /EADDRINUSE/);
+    blocker.close();
   });
 });

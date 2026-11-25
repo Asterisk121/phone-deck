@@ -34,13 +34,13 @@ export class ShortcutIcons {
     mkdirSync(this.opts.dir, { recursive: true });
     const missing: { id: string; path: string; cache: string }[] = [];
     for (const d of defs) {
-      const path = unquote(d.file);
+      const path = iconTarget(d);
       const cache = join(this.opts.dir, `${createHash('sha256').update(path.toLowerCase()).digest('hex').slice(0, 24)}.png`);
       if (existsSync(cache)) {
         const b64 = readFileSync(cache).toString('base64');
         if (b64.startsWith(PNG_MAGIC)) { this.icons.set(d.id, `data:image/png;base64,${b64}`); continue; }
       }
-      if (existsSync(path)) missing.push({ id: d.id, path, cache });
+      if (path.startsWith('shell:') || existsSync(path)) missing.push({ id: d.id, path, cache });
     }
     if (!missing.length) return;
     this.pending = true;
@@ -62,6 +62,13 @@ export class ShortcutIcons {
   }
 }
 
+/** What to read the icon from: the shortcut's file, or for a Store app (explorer.exe shell:AppsFolder\id) the app itself. */
+export function iconTarget(d: Pick<ShortcutDef, 'file' | 'args'>): string {
+  const file = unquote(d.file);
+  const a0 = d.args?.[0] ?? '';
+  return /(^|\\)explorer(\.exe)?$/i.test(file) && /^shell:AppsFolder\\/i.test(a0) ? a0 : file;
+}
+
 // ---- the reader: one PowerShell run with a fixed script; the paths arrive in an environment variable ----
 
 const CSHARP = String.raw`
@@ -79,9 +86,19 @@ public static class PbIcon {
     [PreserveSig] int AddMasked(IntPtr a, int c, ref int p); [PreserveSig] int Draw(IntPtr p); [PreserveSig] int Remove(int i);
     [PreserveSig] int GetIcon(int i, int flags, ref IntPtr h);
   }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHParseDisplayName(string name, IntPtr bc, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHGetFileInfoW")] static extern IntPtr SHGetFileInfoPidl(IntPtr pidl, uint a, ref SHFILEINFO i, uint s, uint f);
+  [DllImport("ole32.dll")] static extern void CoTaskMemFree(IntPtr p);
   static Bitmap Get(string path, int list) {
     var info = new SHFILEINFO();
-    if (SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf(info), 0x4000) == IntPtr.Zero) return null;
+    if (path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) {
+      // a Store app: shell:AppsFolder\<app id>
+      IntPtr pidl; uint o;
+      if (SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out o) != 0) return null;
+      IntPtr ok;
+      try { ok = SHGetFileInfoPidl(pidl, 0, ref info, (uint)Marshal.SizeOf(info), 0x4000 | 0x8); } finally { CoTaskMemFree(pidl); }
+      if (ok == IntPtr.Zero) return null;
+    } else if (SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf(info), 0x4000) == IntPtr.Zero) return null;
     var g = new Guid("46EB5926-582E-4017-9FDF-E8998DAA0950"); IImageList il;
     if (SHGetImageList(list, ref g, out il) != 0) return null;
     IntPtr h = IntPtr.Zero; il.GetIcon(info.iIcon, 1, ref h);

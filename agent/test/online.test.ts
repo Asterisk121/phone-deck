@@ -75,6 +75,13 @@ describe('parsers', () => {
     assert.equal(parseCurrency({ rates: {} }, 'USD', ['EUR'], NOW), null);
   });
 
+  it('reads ExchangeRate-API rates, including currencies the ECB does not publish', () => {
+    const r = parseCurrency({ result: 'success', base_code: 'AED', time_last_update_unix: 1795478551, rates: { INR: 25.32, USD: 0.2723 } }, 'AED', ['INR'], NOW)!;
+    assert.deepEqual(r.rates, [{ symbol: 'INR', rate: 25.32 }]);
+    assert.match(r.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(parseCurrency({ result: 'error', 'error-type': 'unsupported-code' }, 'XXX', ['INR'], NOW), null);
+  });
+
   it('reads crypto prices with 24 h change and skips missing coins', () => {
     const json = { bitcoin: { usd: 65000.5, usd_24h_change: 2.345 }, ethereum: { usd: 3200 } };
     assert.deepEqual(parseCrypto(json, ['bitcoin', 'ethereum', 'nope'], 'usd', NOW)!.coins, [
@@ -142,7 +149,7 @@ describe('OnlineFeeds', () => {
       switch (u.hostname) {
         case 'api.open-meteo.com': return json(weatherBody);
         case 'air-quality-api.open-meteo.com': return json({ current: { european_aqi: 25, pm2_5: 6 } });
-        case 'api.frankfurter.dev': return json({ date: '2026-11-13', rates: { EUR: 0.9 } });
+        case 'open.er-api.com': return json({ result: 'success', base_code: 'USD', time_last_update_unix: 1795478551, rates: { EUR: 0.9, AED: 3.67 } });
         case 'api.coingecko.com': return json({ bitcoin: { usd: 1000, usd_24h_change: 1 } });
         case 'hn.algolia.com': return json({ hits: [{ title: 'Hello', points: 3 }] });
         case 'cal.example.com': return new Response(ics, { status: 200 });
@@ -186,7 +193,7 @@ describe('OnlineFeeds', () => {
     assert.equal(weatherUrl.searchParams.get('longitude'), '-0.12');
     assert.ok(f.urls.every((u) => u.startsWith('https://')));
     assert.deepEqual([...new Set(f.urls.map((u) => new URL(u).hostname))].sort(), [
-      'air-quality-api.open-meteo.com', 'api.coingecko.com', 'api.frankfurter.dev', 'api.open-meteo.com', 'cal.example.com', 'hn.algolia.com',
+      'air-quality-api.open-meteo.com', 'api.coingecko.com', 'api.open-meteo.com', 'cal.example.com', 'hn.algolia.com', 'open.er-api.com',
     ]);
   });
 

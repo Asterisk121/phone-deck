@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../a11y';
 import { LayoutEditor } from './LayoutEditor';
+import { metaFor, pageTitle, resolveFull, spanLabel, spanOf, WIDGETS, withSpan, type Item, type OptionValue, type PageId, type Span, type WidgetMeta } from '../catalog';
 import { StylePicker, THEMES, useTheme } from '../theme';
 import '../themes.css';
 import './settings.css';
@@ -25,6 +26,9 @@ async function api<T = any>(method: string, path: string, body?: unknown): Promi
     cache: 'no-store',
     credentials: 'omit',
   });
+  // A refused sign-in (the agent restarted, or the session ran out) stops the page at once: retrying would count as
+  // failed attempts, and enough of those lock every client out for a minute, the phone included.
+  if (res.status === 401 && token) { sessionStorage.removeItem(TOKEN_KEY); window.dispatchEvent(new Event('pb-signedout')); }
   return { status: res.status, data: (await res.json().catch(() => ({}))) as T };
 }
 
@@ -53,6 +57,40 @@ const localDay = (s: unknown) => {
   const d = new Date(String(s));
   return Number.isNaN(+d) ? String(s ?? '').slice(0, 10) : d.toLocaleDateString([], { dateStyle: 'medium' });
 };
+const ago = (sec: number) => (sec < 45 ? 'just now' : sec < 3600 ? `${Math.round(sec / 60)} min ago` : sec < 86400 ? `${Math.round(sec / 3600)} h ago` : `${Math.round(sec / 86400)} days ago`);
+
+/** A shortcut id from a name: "Google Chrome" -> "google-chrome", kept unique. */
+function makeId(name: string, taken: string[]): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'shortcut';
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base.slice(0, 28)}-${n}`;
+  return id;
+}
+
+// ----------------------------------------------------------------------------------------------- the sections, and which one a setting lives in
+const TABS: { id: string; label: string; group?: string }[] = [
+  { id: 'home', label: 'Home' },
+  { id: 'layout', label: 'Layout' },
+  { id: 'widgets', label: 'Widgets' },
+  { id: 'settings', label: 'Settings' },
+];
+/** Old section names (still used by the layout editor's "set it up" links) mapped to the new ones. */
+const OLD_TAB: Record<string, string> = { stats: 'widgets', feeds: 'widgets', controls: 'widgets', shortcuts: 'widgets', buttons: 'widgets', cameras: 'settings', rules: 'settings', network: 'settings', phones: 'settings', connect: 'settings', advanced: 'settings', backups: 'settings', history: 'settings', activity: 'settings' };
+/** The widget whose settings hold this setting (for jumping to a problem), or '' when it is on the Settings page. */
+function widgetFor(path: string): string {
+  const rules: [RegExp, string][] = [
+    [/^shortcuts\b/, 'shortcuts'], [/^display\b/, 'clock'], [/^feeds\.weather\b/, 'weather'], [/^feeds\.prayer\b/, 'prayer'], [/^feeds\.currency\b/, 'currency'],
+    [/^feeds\.crypto\b/, 'crypto'], [/^feeds\.news\b/, 'news'], [/^feeds\.calendar\b/, 'events'], [/^stats\.ping\b/, 'ping'], [/^(stats|controls)\.docker\b/, 'containers'],
+    [/^stats\.(disks|diskPaths)\b/, 'disks'], [/^(stats\.processes|controls\.kill)\b/, 'top-cpu'], [/^stats\.gpu\b/, 'gpu'], [/^stats\.battery\b/, 'battery'], [/^stats\.(wifi|wifiName)\b/, 'wifi'],
+    [/^stats\.network\b/, 'network'], [/^stats\.deviceBatteries\b/, 'device-batteries'], [/^controls\.power\b/, 'power'], [/^controls\.media\b/, 'media'], [/^controls\.audio\b/, 'sound'],
+    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'],
+  ];
+  return rules.find(([re]) => re.test(path))?.[1] ?? '';
+}
+function tabFor(path: string): string {
+  if (/^layout\b/.test(path)) return 'layout';
+  return widgetFor(path) ? 'widgets' : 'settings';
+}
 
 // ----------------------------------------------------------------------------------------------- validation errors, shown where they happen
 interface Problem { path: string; msg: string }
@@ -61,28 +99,27 @@ const parseProblems = (errors: string[]): Problem[] => errors.map((e) => {
   return i > 0 ? { path: e.slice(0, i), msg: e.slice(i + 2) } : { path: '', msg: e };
 });
 const ErrCtx = createContext<Record<string, string[]>>({});
+const hasErrUnder = (errs: Record<string, string[]>, prefix: string) => Object.keys(errs).some((k) => k === prefix || k.startsWith(`${prefix}.`) || k.startsWith(`${prefix}[`));
 
 const FIELD_NAMES: Record<string, string> = {
-  id: 'Id', label: 'Label', file: 'Program', args: 'Arguments', danger: 'Confirmation', webhookSafe: 'Webhook access', host: 'Host', name: 'Name',
-  run: 'Shortcut to run', when: 'Trigger', cooldownMs: 'Wait time', port: 'Port', bind: 'Listen on', diskPaths: 'Drives', allow: 'Allowed programs',
-  latitude: 'Latitude', longitude: 'Longitude', units: 'Units', method: 'Method', base: 'Base currency', symbols: 'Currencies', ids: 'Coin ids',
-  vs: 'Price in', count: 'How many', url: 'Calendar link', days: 'Look ahead', maxEvents: 'Event limit', serial: 'Phone serial', browser: 'Browser', path: 'Path', items: 'Cameras',
+  id: 'Id', label: 'Name on the phone', file: 'Program', args: 'Arguments', danger: 'Hold to run', webhookSafe: 'Webhook access', host: 'Address', name: 'Name',
+  run: 'Shortcut to run', when: 'Trigger', cooldownMs: 'Wait time', port: 'Port', bind: 'Network address', diskPaths: 'Drives', allow: 'Allowed names',
+  latitude: 'Latitude', longitude: 'Longitude', units: 'Units', method: 'Method', base: 'Your currency', symbols: 'Currencies to show', ids: 'Coins',
+  vs: 'Price in', count: 'How many', url: 'Calendar link', days: 'Days ahead', maxEvents: 'Events', serial: 'Phone serial', browser: 'Browser', path: 'Path', items: 'Cameras',
 };
-const TAB_FOR: Record<string, string> = { layout: 'layout', shortcuts: 'shortcuts', rules: 'rules', stats: 'stats', controls: 'controls', feeds: 'feeds', wifi: 'network', adb: 'network', cameras: 'cameras' };
-const tabFor = (path: string) => TAB_FOR[path.split(/[.[]/)[0] ?? ''] ?? 'shortcuts';
 /** "shortcuts[4].id" becomes "Shortcut 5 · Id", the way the page itself numbers things. */
 function where(path: string): string {
-  const parts: string[] = [];
   const m = /^(shortcuts|rules|stats\.ping|cameras\.items)\[(\d+)\](?:\.(\w+))?/.exec(path);
   if (m) {
-    const noun = m[1] === 'shortcuts' ? 'Shortcut' : m[1] === 'rules' ? 'Rule' : m[1] === 'cameras.items' ? 'Camera' : 'Latency host';
-    parts.push(`${noun} ${Number(m[2]) + 1}`);
+    const noun = m[1] === 'shortcuts' ? 'Shortcut' : m[1] === 'rules' ? 'Rule' : m[1] === 'cameras.items' ? 'Camera' : 'Ping address';
+    const parts = [`${noun} ${Number(m[2]) + 1}`];
     if (m[3]) parts.push((m[1] === 'cameras.items' && m[3] === 'url' ? 'Stream address' : FIELD_NAMES[m[3]]) ?? m[3]);
     return parts.join(' · ');
   }
   const segs = path.split('.');
   const last = segs[segs.length - 1] ?? path;
-  return FIELD_NAMES[last] ? `${segs.length > 1 ? (segs[segs.length - 2] === 'weather' ? 'Weather' : segs[segs.length - 2] === 'prayer' ? 'Prayer times' : segs[segs.length - 2] === 'kill' ? 'End programs' : segs[segs.length - 2]!.replace(/^\w/, (c) => c.toUpperCase())) + ' · ' : ''}${FIELD_NAMES[last]}` : path || 'Settings';
+  const area = segs.length > 1 ? ({ weather: 'Weather', prayer: 'Prayer times', kill: 'Closing programs', currency: 'Currency', crypto: 'Crypto', calendar: 'Calendar', news: 'Headlines', wifi: 'Wi-Fi', adb: 'USB' } as Record<string, string>)[segs[segs.length - 2]!] ?? segs[segs.length - 2]!.replace(/^\w/, (c) => c.toUpperCase()) : '';
+  return FIELD_NAMES[last] ? `${area ? `${area} · ` : ''}${FIELD_NAMES[last]}` : path || 'Settings';
 }
 
 // ----------------------------------------------------------------------------------------------- field building blocks
@@ -104,17 +141,18 @@ function Field({ label, help, path, children }: { label: string; help?: string; 
 }
 const fieldProps = (c: { path?: string; invalid: boolean; describedBy?: string }) => ({ 'data-path': c.path, 'aria-invalid': c.invalid || undefined, 'aria-describedby': c.describedBy });
 
-function Toggle({ label, help, value, onChange }: { label: string; help?: string; value: boolean; onChange: (v: boolean) => void }) {
+/** A setting that is on or off: a switch with its name and, under it, what it does. */
+function Toggle({ label, help, value, onChange }: { label: string; help?: ReactNode; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="check">
-      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
-      <span><b>{label}</b>{help && <small>{help}</small>}</span>
+      <span className="txt"><b>{label}</b>{help && <small>{help}</small>}</span>
+      <input type="checkbox" role="switch" className="sw" checked={value} onChange={(e) => onChange(e.target.checked)} />
     </label>
   );
 }
-function Text({ value, onChange, placeholder, type = 'text' }: { value: string | undefined; onChange: (v: string | undefined) => void; placeholder?: string; type?: string }) {
+function Text({ value, onChange, placeholder, type = 'text', autoFocus }: { value: string | undefined; onChange: (v: string | undefined) => void; placeholder?: string; type?: string; autoFocus?: boolean }) {
   const c = useContext(FieldCtx);
-  return <input type={type} value={value ?? ''} placeholder={placeholder} autoComplete="off" {...fieldProps(c)} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)} />;
+  return <input type={type} value={value ?? ''} placeholder={placeholder} autoComplete="off" autoFocus={autoFocus} {...fieldProps(c)} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)} />;
 }
 function Num({ value, onChange, min, max, step }: { value: number | undefined; onChange: (v: number | undefined) => void; min?: number; max?: number; step?: number }) {
   const c = useContext(FieldCtx);
@@ -145,235 +183,352 @@ function Lines({ value, onChange, placeholder }: { value: string[] | undefined; 
 /** Problems that belong to a whole card or item rather than one field. */
 function Here({ path }: { path: string }) {
   const errs = useContext(ErrCtx)[path] ?? [];
-  return <>{errs.map((m, i) => <div className="note bad-note" key={i} data-path={i === 0 ? path : undefined} tabIndex={-1} style={{ color: 'var(--bad-fg)' }}>{m}</div>)}</>;
+  return <>{errs.map((m, i) => <div className="ferr block" key={i} data-path={i === 0 ? path : undefined} tabIndex={-1}>{m}</div>)}</>;
 }
-function Card({ title, help, path, wide, tall, children }: { title: string; help?: string; path?: string; wide?: boolean; tall?: boolean; children: ReactNode }) {
-  return <section className={`card${wide ? ' wide' : ''}${tall ? ' tall' : ''}`} data-card={title} tabIndex={-1}><h2>{title}</h2>{help && <p className="help">{help}</p>}{path && <Here path={path} />}{children}</section>;
+function Card({ title, help, path, wide, children, id }: { title: string; help?: ReactNode; path?: string; wide?: boolean; children: ReactNode; id?: string }) {
+  return <section className={`card${wide ? ' wide' : ''}`} data-card={id ?? title} tabIndex={-1}><h2>{title}</h2>{help && <p className="help">{help}</p>}{path && <Here path={path} />}{children}</section>;
 }
-function Item({ title, path, tags, onRemove, children }: { title: string; path: string; tags?: ReactNode; onRemove: () => void; children: ReactNode }) {
+function Item({ title, path, onRemove, children }: { title: string; path: string; onRemove: () => void; children: ReactNode }) {
   return (
     <div className="item" data-item={path}>
-      <div className="top"><h3>{title}{tags}</h3><button className="btn" onClick={onRemove}>Remove</button></div>
+      <div className="top"><h3>{title}</h3><button className="btn quiet" onClick={onRemove}>Remove</button></div>
       <Here path={path} />
       {children}
     </div>
   );
 }
+/** Settings most people never need, folded away; opened by itself when one of them has a problem. */
+function More({ label = 'More options', open, children }: { label?: string; open?: boolean; children: ReactNode }) {
+  return <details className="more" open={open || undefined}><summary>{label}</summary><div className="more-body">{children}</div></details>;
+}
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="group-block"><h3 className="gh">{title}</h3>{children}</div>;
+}
+function Copyable({ text, label }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* it stays on screen to select by hand */ }
+  };
+  return (
+    <div className="addr">
+      {label && <span className="addr-label">{label}</span>}
+      <span className="mono addr-url">{text}</span>
+      <button className="btn" onClick={() => void copy()} aria-label={`Copy ${text}`}>{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+function Dot({ tone }: { tone: 'good' | 'warn' | 'off' }) {
+  return <i className={`dot ${tone}`} aria-hidden="true" />;
+}
 
 type SectionProps = { d: Cfg; set: (path: string, value: unknown) => void };
 
-// ----------------------------------------------------------------------------------------------- sections
-function Shortcuts({ d, set }: SectionProps) {
-  const list: Cfg[] = d.shortcuts ?? [];
-  const put = (next: Cfg[]) => set('shortcuts', next.length ? next : undefined);
-  const upd = (i: number, patch: Cfg) => put(list.map((s, j) => (j === i ? tidy({ ...s, ...patch, ...(Object.keys(patch).includes('webhookSafe') && patch.webhookSafe === false ? { webhookSafe: undefined } : {}) }) : s)));
-  return (
-    <Card wide title="Shortcuts" help="Buttons on the phone. The phone only ever sends the shortcut's id; the command lives here and nowhere else.">
-      <div className="note">Each shortcut runs a program on this PC, as you. Add only commands you trust. Ones marked “needs a hold” ask for a 1.5-second hold on the phone.</div>
-      {list.map((s, i) => (
-        <Item
-          key={i}
-          path={`shortcuts[${i}]`}
-          title={`Shortcut ${i + 1}${s.label ? ` · ${s.label}` : ''}`}
-          tags={<><span className="tag warn">Runs a program</span>{s.danger === 'confirm' && <span className="tag">Needs a hold</span>}</>}
-          onRemove={() => put(list.filter((_, j) => j !== i))}
-        >
-          <div className="row3">
-            <Field label="Id" help="lowercase letters, digits, dashes" path={`shortcuts[${i}].id`}><Text value={s.id} onChange={(v) => upd(i, { id: v })} placeholder="calculator" /></Field>
-            <Field label="Label on the phone" path={`shortcuts[${i}].label`}><Text value={s.label} onChange={(v) => upd(i, { label: v })} placeholder="Calculator" /></Field>
-            <Field label="Confirmation" path={`shortcuts[${i}].danger`}>
-              <Select value={s.danger ?? 'safe'} onChange={(v) => upd(i, { danger: v, ...(v === 'confirm' ? { webhookSafe: undefined } : {}) })}>
-                <option value="safe">One tap</option>
-                <option value="confirm">Needs a hold to confirm</option>
-              </Select>
-            </Field>
-          </div>
-          <Field label="Program to run" help="full path, or a program that is on PATH, e.g. calc.exe" path={`shortcuts[${i}].file`}><Text value={s.file} onChange={(v) => upd(i, { file: v })} placeholder="calc.exe" /></Field>
-          <Field label="Arguments (one per line)" path={`shortcuts[${i}].args`}><Lines value={s.args} onChange={(v) => upd(i, { args: v })} /></Field>
-          {s.danger !== 'confirm' && <Toggle label="A webhook rule may run this" help="Only tick this if an outside signal (webhook) should be able to trigger it." value={!!s.webhookSafe} onChange={(v) => upd(i, { webhookSafe: v })} />}
-        </Item>
-      ))}
-      {!list.length && <p className="help">No shortcuts yet. Add one to get a button on the phone.</p>}
-      <button className="btn" onClick={() => put([...list, { id: '', label: '', file: '', danger: 'safe' }])}>Add a shortcut</button>
-    </Card>
-  );
+// ----------------------------------------------------------------------------------------------- Home
+interface Status { phone: { secondsAgo: number; via: 'usb' | 'wifi' } | null; usb: { found: boolean; phones: string[]; problem?: string } | null; wifi: { setUp: boolean; listening: boolean; enrolled: number } }
+
+function useStatus(): Status | null {
+  const [s, setS] = useState<Status | null>(null);
+  useEffect(() => {
+    let on = true;
+    const tick = () => void api<Status>('GET', '/api/settings/status').then((r) => { if (on && r.status === 200) setS(r.data); }).catch(() => {});
+    tick();
+    const t = window.setInterval(tick, 5000);
+    return () => { on = false; window.clearInterval(t); };
+  }, []);
+  return s;
 }
 
-function Rules({ d, set }: SectionProps) {
-  const list: Cfg[] = d.rules ?? [];
-  const ids: string[] = (d.shortcuts ?? []).map((s: Cfg) => s.id).filter(Boolean);
-  const put = (next: Cfg[]) => set('rules', next.length ? next : undefined);
-  const upd = (i: number, patch: Cfg) => put(list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  return (
-    <Card wide title="Rules" help="When another service tells this PC something happened (it calls a web address, called a webhook, with a name and a value), run a shortcut. Only shortcuts marked “a webhook rule may run this” will ever run.">
-      {list.map((r, i) => (
-        <Item key={i} path={`rules[${i}]`} title={`Rule ${i + 1}`} tags={<span className="tag warn">Triggers a shortcut</span>} onRemove={() => put(list.filter((_, j) => j !== i))}>
-          <div className="row3">
-            <Field label="When this value…" path={`rules[${i}].when.key`}><Text value={r.when?.key} onChange={(v) => upd(i, { when: { ...r.when, key: v ?? '' } })} placeholder="build" /></Field>
-            <Field label="…becomes" path={`rules[${i}].when.equals`}><Text value={r.when?.equals} onChange={(v) => upd(i, { when: { ...r.when, equals: v ?? '' } })} placeholder="done" /></Field>
-            <Field label="Run shortcut" path={`rules[${i}].run`}>
-              <Select value={r.run ?? ''} onChange={(v) => upd(i, { run: v })}>
-                <option value="">Choose…</option>
-                {ids.map((id) => <option key={id} value={id}>{id}</option>)}
-              </Select>
-            </Field>
-          </div>
-          <Field label="Wait at least (milliseconds) before it can fire again" path={`rules[${i}].cooldownMs`}><Num value={r.cooldownMs} onChange={(v) => upd(i, { cooldownMs: v })} min={0} max={86400000} /></Field>
-        </Item>
-      ))}
-      {!list.length && <p className="help">No rules yet.</p>}
-      <button className="btn" onClick={() => put([...list, { when: { key: '', equals: '' }, run: '' }])}>Add a rule</button>
-    </Card>
-  );
-}
-
-function Stats({ d, set }: SectionProps) {
-  const s: Cfg = d.stats ?? {};
-  const flag = (k: string, label: string, help: string, def = true) => <Toggle label={label} help={help} value={s[k] ?? def} onChange={(v) => set(`stats.${k}`, v === def ? undefined : v)} />;
-  const ping: Cfg[] = s.ping ?? [];
-  const putPing = (next: Cfg[]) => set('stats.ping', next.length ? next : undefined);
+function Home({ d, meta, go, addShortcut }: { d: Cfg; meta: Meta; go: (tab: string, card?: string) => void; addShortcut: () => void }) {
+  const st = useStatus();
+  const phoneNow = st?.phone && st.phone.secondsAgo < 30;
+  const phoneLine = !st ? 'Checking…'
+    : phoneNow ? `Your phone is connected ${st.phone!.via === 'usb' ? 'by USB cable' : 'over Wi-Fi'}`
+    : st.phone ? `Your phone was last connected ${ago(st.phone.secondsAgo)}, ${st.phone.via === 'usb' ? 'by USB cable' : 'over Wi-Fi'}`
+    : 'No phone has connected since the PC started';
+  const usbLine = !st?.usb ? 'The USB connection is turned off (Settings, System).'
+    : !st.usb.found ? 'The USB tool (adb) was not found on this PC, so the cable connection cannot work yet.'
+    : st.usb.phones.length ? `${st.usb.phones.length === 1 ? 'A phone is' : `${st.usb.phones.length} phones are`} plugged in by USB.`
+    : 'No phone is plugged in by USB right now.';
+  const shortcuts = (d.shortcuts ?? []).length;
+  const steps: { done: boolean; title: string; text: string; action: string; run: () => void }[] = [
+    { done: !!st?.phone, title: 'Connect your phone', text: 'Plug it in with a USB cable, or set it up over Wi-Fi.', action: 'Show me how', run: () => go('settings', 'usb') },
+    { done: !!d.feeds?.weather?.latitude, title: 'Choose your town', text: 'For the weather, sunrise and prayer times.', action: 'Choose', run: () => go('widgets', 'weather') },
+    { done: shortcuts > 0, title: 'Add a button for an app', text: 'Open a program on this PC with one tap on the phone.', action: 'Add a shortcut', run: addShortcut },
+    { done: !!d.layout, title: 'Arrange the phone screen', text: 'Pick which widgets show, and where.', action: 'Arrange', run: () => go('layout') },
+  ];
+  const left = steps.filter((s) => !s.done).length;
+  const c: Cfg = d.controls ?? {};
+  const allowed = [c.media && 'media keys', c.audio && 'volume', c.nowPlaying && 'now playing', c.audioDevices && 'sound devices', c.power?.enabled && 'power', c.cameraAccess && 'camera switch', c.kill?.enabled && 'closing programs'].filter(Boolean) as string[];
   return (
     <>
-      <Card tall title="Widgets from this PC" help="What the phone panel can show. All read-only; everything is on unless you turn it off.">
-        {flag('disks', 'Disk usage', 'free space per drive')}
-        {flag('network', 'Network speed', 'download and upload')}
-        {flag('processes', 'Top programs (by memory and CPU)', 'names only. Turn off if you would rather not expose what is running; this also hides the list the “end program” button uses.')}
-        {flag('gpu', 'GPU', 'NVIDIA only; hidden when there is none')}
-        {flag('battery', 'Battery', 'hidden on a desktop')}
-        {flag('wifi', 'Wi-Fi signal', 'this PC’s own Wi-Fi link; hidden on a wired PC')}
-        {flag('wifiName', 'Show the Wi-Fi network name', 'next to the signal')}
-        <Field label="Drives to show (one per line)" help="leave empty to detect drives automatically, e.g. C:\ and D:\" path="stats.diskPaths"><Lines value={s.diskPaths} onChange={(v) => set('stats.diskPaths', v)} placeholder={'C:\\\nD:\\'} /></Field>
+      <section className="card wide hero-status" data-card="status" tabIndex={-1}>
+        <div className="hs-main">
+          <Dot tone={phoneNow ? 'good' : st?.phone ? 'warn' : 'off'} />
+          <div>
+            <h2>{phoneLine}</h2>
+            <p className="help">{usbLine}{st?.wifi.setUp ? ` Wi-Fi: ${st.wifi.listening ? 'on' : 'set up, not on'}, ${st.wifi.enrolled === 1 ? '1 phone' : `${st.wifi.enrolled} phones`} added.` : ''}</p>
+          </div>
+        </div>
+        <button className="btn" onClick={() => go('settings', 'usb')}>Connect a phone</button>
+      </section>
+
+      {left > 0 && (
+        <Card wide title={left === steps.length ? 'Get started' : `${left} thing${left > 1 ? 's' : ''} left to set up`}>
+          <ol className="steps">
+            {steps.map((s) => (
+              <li key={s.title} data-done={s.done || undefined}>
+                <span className="tick" aria-hidden="true">{s.done && <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}</span>
+                <span className="st-text"><b>{s.title}</b><small>{s.done ? 'Done' : s.text}</small></span>
+                {!s.done && <button className="btn" onClick={s.run}>{s.action}</button>}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+
+      <Card title="On your phone">
+        <dl className="facts">
+          <div><dt>Shortcuts</dt><dd>{shortcuts ? `${shortcuts} button${shortcuts > 1 ? 's' : ''}` : 'None yet'}</dd></div>
+          <div><dt>The phone can control</dt><dd>{allowed.length ? allowed.join(', ') : 'Nothing beyond shortcuts'}</dd></div>
+          <div><dt>From the internet</dt><dd>{(['weather', 'prayer', 'currency', 'crypto', 'news', 'calendar'] as const).filter((k) => d.feeds?.[k]).map((k) => ({ weather: 'weather', prayer: 'prayer times', currency: 'currency', crypto: 'crypto', news: 'headlines', calendar: 'calendar' })[k]).join(', ') || 'Nothing'}</dd></div>
+        </dl>
+        <div className="row-btns">
+          <button className="btn" onClick={() => go('layout')}>Arrange the screen</button>
+          <button className="btn quiet" onClick={() => go('widgets', 'shortcuts')}>Shortcuts</button>
+        </div>
       </Card>
-      <Card title="Latency" help="Ping up to six hosts and show the time. Only hosts you list here are ever pinged." path="stats.ping">
-        {ping.map((p, i) => (
-          <Item key={i} path={`stats.ping[${i}]`} title={`Host ${i + 1}${p.name ? ` · ${p.name}` : ''}`} onRemove={() => putPing(ping.filter((_, j) => j !== i))}>
-            <div className="row2">
-              <Field label="Name" path={`stats.ping[${i}].name`}><Text value={p.name} onChange={(v) => putPing(ping.map((x, j) => (j === i ? { ...x, name: v ?? '' } : x)))} placeholder="Router" /></Field>
-              <Field label="Host or IP address" path={`stats.ping[${i}].host`}><Text value={p.host} onChange={(v) => putPing(ping.map((x, j) => (j === i ? { ...x, host: v ?? '' } : x)))} placeholder="192.168.1.1" /></Field>
-            </div>
-          </Item>
-        ))}
-        {ping.length < 6 && <button className="btn" onClick={() => putPing([...ping, { name: '', host: '' }])}>Add a host</button>}
-      </Card>
-      <Card title="Device batteries" help="Show the battery level of your connected Bluetooth devices (headphones, mouse, keyboard) on the Devices page. Names and a percentage only.">
-        <Toggle label="Show device batteries" value={!!s.deviceBatteries} onChange={(v) => set('stats.deviceBatteries', v ? true : undefined)} />
-      </Card>
-      <Card title="Containers" help="List Docker containers on the System page.">
-        <Toggle label="Show containers" value={!!s.docker?.enabled} onChange={(v) => set('stats.docker', v ? tidy({ ...(s.docker ?? {}), enabled: true }) : undefined)} />
-        {s.docker?.enabled && <Field label="Docker command" help="leave empty to use `docker` from PATH" path="stats.docker.command"><Text value={s.docker?.command} onChange={(v) => set('stats.docker', tidy({ ...s.docker, command: v }))} placeholder="docker" /></Field>}
+
+      <Card title="Safe by design">
+        <p className="help">The phone can only press the buttons you set up here. Every change is checked and shown to you before it is saved, and the last ten versions are kept.</p>
+        <p className="help">{meta.backups[0] ? `Last saved ${local(meta.backups[0].at)}.` : 'Nothing has been saved yet.'}</p>
+        <div className="row-btns"><button className="btn quiet" onClick={() => go('settings', 'activity')}>See history and backups</button></div>
       </Card>
     </>
+  );
+}
+
+// ----------------------------------------------------------------------------------------------- choosing an app for a shortcut
+interface AppEntry { name: string; path: string }
+
+function AppPicker({ onPick, onClose }: { onPick: (a: AppEntry) => void; onClose: () => void }) {
+  const [apps, setApps] = useState<AppEntry[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [q, setQ] = useState('');
+  const [manual, setManual] = useState(false);
+  const [path, setPath] = useState('');
+  useEffect(() => {
+    void api<{ apps: AppEntry[] }>('GET', '/api/settings/apps').then((r) => { if (r.status === 200) setApps(r.data.apps); else setFailed(true); }).catch(() => setFailed(true));
+  }, []);
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return (apps ?? []).filter((a) => !t || a.name.toLowerCase().includes(t)).slice(0, 200);
+  }, [apps, q]);
+  const fileName = (p: string) => p.replace(/^.*[\\/]/, '').replace(/\.(exe|lnk|url)$/i, '');
+  return (
+    <Dialog title="Choose an app" className="modal picker" onClose={onClose}>
+      {!manual ? (
+        <>
+          <p className="help">The apps from this PC’s Start menu and desktop. The phone gets a button that opens it.</p>
+          <input type="search" className="pick-search" placeholder="Search apps" aria-label="Search apps" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
+          {!apps && !failed && <div className="help pad">Reading the Start menu…</div>}
+          {failed && <div className="ferr block">Could not read the app list. You can still enter a program yourself.</div>}
+          {apps && (
+            <ul className="pick-list">
+              {shown.map((a) => (
+                <li key={a.path}>
+                  <button onClick={() => onPick(a)}><b>{a.name}</b><small>{a.path.startsWith('shell:') ? 'Start menu app' : a.path.replace(/^.*\\(Desktop|Start Menu)\\?/i, '$1 · ').slice(0, 70)}</small></button>
+                </li>
+              ))}
+              {!shown.length && <li className="none">No app called “{q}”. Try part of the name, or enter it yourself below.</li>}
+            </ul>
+          )}
+          <div className="foot">
+            <button className="btn quiet" onClick={() => setManual(true)}>Enter a program myself…</button>
+            <button className="btn" onClick={onClose}>Cancel</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <Field label="Program to open" help="The full path of a program or shortcut file, like C:\Program Files\App\app.exe. Tip: in File Explorer, Shift + right-click the file and choose “Copy as path”.">
+            <Text value={path} onChange={(v) => setPath(v ?? '')} placeholder="C:\Program Files\App\app.exe" autoFocus />
+          </Field>
+          <div className="foot">
+            <button className="btn quiet" onClick={() => setManual(false)}>Back to the list</button>
+            <button className="btn primary" disabled={!path.trim()} onClick={() => onPick({ name: fileName(path.trim().replace(/^"|"$/g, '')) || 'Program', path: path.trim().replace(/^"|"$/g, '') })}>Use this program</button>
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}
+/** What a picked app becomes in the config: Start-menu apps open the way Start opens them. */
+const fromApp = (a: AppEntry): Cfg => (a.path.startsWith('shell:') ? { file: 'C:\\Windows\\explorer.exe', args: [a.path] } : { file: a.path, args: undefined });
+/** A short, human description of what a shortcut opens. */
+function opens(s: Cfg): string {
+  if (/explorer(\.exe)?$/i.test(s.file ?? '') && /^shell:AppsFolder\\/i.test(s.args?.[0] ?? '')) return 'a Start menu app';
+  const f = String(s.file ?? '').replace(/^"|"$/g, '');
+  return f ? f.replace(/^.*[\\/]/, '').replace(/\.(exe|lnk|url)$/i, '') : 'nothing yet';
+}
+
+// ----------------------------------------------------------------------------------------------- Buttons: shortcuts and what the phone may control
+function Shortcuts({ d, set, pickFor, setPickFor }: SectionProps & { pickFor: number | 'new' | null; setPickFor: (v: number | 'new' | null) => void }) {
+  const errs = useContext(ErrCtx);
+  const list: Cfg[] = d.shortcuts ?? [];
+  const [open, setOpen] = useState<number | null>(null);
+  const put = (next: Cfg[]) => set('shortcuts', next.length ? next : undefined);
+  const upd = (i: number, patch: Cfg) => put(list.map((s, j) => (j === i ? tidy({ ...s, ...patch, ...(Object.keys(patch).includes('webhookSafe') && patch.webhookSafe === false ? { webhookSafe: undefined } : {}) }) : s)));
+  const picked = (a: AppEntry) => {
+    if (pickFor === 'new') {
+      const next = [...list, tidy({ id: makeId(a.name, list.map((s) => s.id)), label: a.name.slice(0, 40), danger: 'safe', ...fromApp(a) })];
+      put(next);
+      setOpen(next.length - 1);
+    } else if (typeof pickFor === 'number') upd(pickFor, fromApp(a));
+    setPickFor(null);
+  };
+  return (
+    <Card wide id="shortcuts" title="Shortcuts" help="Buttons on the phone that open an app on this PC. The app opens as you, so add only programs you trust.">
+      {list.length > 0 && (
+        <ul className="sc-list">
+          {list.map((s, i) => {
+            const bad = hasErrUnder(errs, `shortcuts[${i}]`);
+            const isOpen = open === i || bad;
+            return (
+              <li key={i} className={isOpen ? 'open' : ''} data-item={`shortcuts[${i}]`}>
+                <div className="sc-head">
+                  <span className="sc-name"><b>{s.label || 'Untitled'}</b><small>Opens {opens(s)}{s.danger === 'confirm' ? ' · needs a hold' : ''}</small></span>
+                  {bad && <span className="tag bad">Needs a fix</span>}
+                  <button className="btn quiet" aria-expanded={isOpen} onClick={() => setOpen(isOpen && !bad ? null : i)}>{isOpen ? 'Done' : 'Edit'}</button>
+                </div>
+                {isOpen && (
+                  <div className="sc-body">
+                    <Here path={`shortcuts[${i}]`} />
+                    <div className="row2">
+                      <Field label="Name on the phone" path={`shortcuts[${i}].label`}><Text value={s.label} onChange={(v) => upd(i, { label: v })} placeholder="Calculator" /></Field>
+                      <Field label="Opens" path={`shortcuts[${i}].file`}>
+                        <div className="inline"><span className="readout">{opens(s)}</span><button className="btn" onClick={() => setPickFor(i)}>Change…</button></div>
+                      </Field>
+                    </div>
+                    <Toggle label="Ask for a hold before running" help="The button needs a 1.5-second press, so it is never pressed by accident." value={s.danger === 'confirm'} onChange={(v) => upd(i, { danger: v ? 'confirm' : 'safe', ...(v ? { webhookSafe: undefined } : {}) })} />
+                    <More open={hasErrUnder(errs, `shortcuts[${i}].id`) || hasErrUnder(errs, `shortcuts[${i}].args`)}>
+                      <Field label="Program path" help="Filled in when you choose an app." path={`shortcuts[${i}].file`}><Text value={s.file} onChange={(v) => upd(i, { file: v })} /></Field>
+                      <Field label="Arguments (one per line)" path={`shortcuts[${i}].args`}><Lines value={s.args} onChange={(v) => upd(i, { args: v })} /></Field>
+                      <Field label="Id" help="Made for you from the name. Lowercase letters, digits and dashes." path={`shortcuts[${i}].id`}><Text value={s.id} onChange={(v) => upd(i, { id: v })} /></Field>
+                      {s.danger !== 'confirm' && <Toggle label="Let an automation rule press it" help="Only for rules under Advanced, which react to a signal from another service." value={!!s.webhookSafe} onChange={(v) => upd(i, { webhookSafe: v })} />}
+                    </More>
+                    <div className="row-btns end"><button className="btn danger" onClick={() => { put(list.filter((_, j) => j !== i)); setOpen(null); }}>Remove this shortcut</button></div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!list.length && <p className="empty">No shortcuts yet. Add one and a button appears on the phone.</p>}
+      <div className="row-btns"><button className="btn primary" onClick={() => setPickFor('new')}>Add a shortcut</button></div>
+      {pickFor !== null && <AppPicker onPick={picked} onClose={() => setPickFor(null)} />}
+    </Card>
   );
 }
 
 function Controls({ d, set }: SectionProps) {
   const c: Cfg = d.controls ?? {};
   return (
-    <Card wide title="Actions on this PC" help="The only things the phone can do beyond running your shortcuts. Both are off unless you turn them on.">
-      <div className="note">Over Wi-Fi, an enrolled phone can use these too, just like your shortcuts. If a phone is ever lost, revoke it under “Phones & keys”.</div>
-      <Toggle label="Media and volume buttons" help="previous, play/pause, next, volume down and up, mute. A fixed list; nothing else can be sent." value={!!c.media} onChange={(v) => set('controls.media', v ? true : undefined)} />
-      <Toggle
-        label="End programs from the Top lists"
-        help="A ✕ appears next to programs shown in the Top lists. Each needs a hold on the phone and a separate confirmation. System programs, security software and this agent can never be ended."
-        value={!!c.kill?.enabled}
-        onChange={(v) => set('controls.kill', v ? tidy({ ...(c.kill ?? {}), enabled: true }) : undefined)}
-      />
-      {c.kill?.enabled && (
-        <Field label="Only these programs (one name per line)" help="Leave empty to allow any program that is shown in the Top lists (except the protected ones). Narrowing this list is the safest setting." path="controls.kill.allow">
-          <Lines value={c.kill?.allow} onChange={(v) => set('controls.kill', tidy({ ...c.kill, allow: v }))} placeholder={'chrome\nCode'} />
-        </Field>
-      )}
-      {c.kill?.enabled && !(c.kill?.allow?.length) && <div className="warnline">Any program in the Top lists can be ended from the phone. Listing names above narrows this.</div>}
-      <Toggle
-        label="Sound: volume, microphone mute and level meter"
-        help="Adds sliders for the PC’s master volume and for each app that is playing, a microphone mute, and a live loudness meter. The meter shows how loud the PC is, nothing is recorded and no sound is sent to the phone."
-        value={!!c.audio} onChange={(v) => set('controls.audio', v ? true : undefined)}
-      />
-      {!!c.audio && <div className="note">Sound also adds Panic mute (one tap mutes the speakers and microphone) and Push to talk. Push to talk opens the microphone only while held, and the PC closes it by itself within a few seconds if the phone stops responding.</div>}
-      <Toggle
-        label="Now playing: track, cover, seek and player"
-        help="Shows the phone the title, artist and cover of what is playing on this PC, including in a browser tab, and lets it pause, skip, seek and choose the player."
-        value={!!c.nowPlaying} onChange={(v) => set('controls.nowPlaying', v ? true : undefined)}
-      />
-      <Toggle
-        label="Switch sound devices"
-        help="Lists this PC's speakers, headphones and microphones on the phone and lets it choose the default one."
-        value={!!c.audioDevices} onChange={(v) => set('controls.audioDevices', v ? true : undefined)}
-      />
-      <Toggle
-        label="Camera on/off (the Windows privacy switch)"
-        help="Blocks or allows apps using any camera, the same as Windows Settings > Privacy > Camera. It does not unplug the camera. Blocking is one tap; allowing again needs a hold on the phone."
-        value={!!c.cameraAccess} onChange={(v) => set('controls.cameraAccess', v ? true : undefined)}
-      />
-      <Toggle
-        label="Power buttons: shut down, restart, sleep and lock"
-        help="Adds a Power widget (Devices page) that can turn the PC off from the phone. Shut down, restart and sleep need a hold on the phone and a separate confirmation; a shutdown or restart waits 30 seconds with a Cancel button. Lock is one tap. Only Windows."
-        value={!!c.power?.enabled}
-        onChange={(v) => set('controls.power', v ? tidy({ ...(c.power ?? {}), enabled: true }) : undefined)}
-      />
-      {c.power?.enabled && (
-        <>
-          {(['shutdown', 'restart', 'sleep', 'lock'] as const).map((a) => {
-            const on = !c.power?.actions?.length || c.power.actions.includes(a);
-            const label = { shutdown: 'Offer Shut down', restart: 'Offer Restart', sleep: 'Offer Sleep', lock: 'Offer Lock' }[a];
-            return (
-              <Toggle key={a} label={label} value={on} onChange={(v) => {
-                const all = ['shutdown', 'restart', 'sleep', 'lock'] as const;
-                const current = c.power?.actions?.length ? [...c.power.actions] : [...all];
-                const next = all.filter((x) => (x === a ? v : current.includes(x)));
-                set('controls.power', tidy({ ...c.power, actions: next.length === all.length ? undefined : next }));
-              }} />
-            );
-          })}
-          {c.power?.actions?.length === 0 && <div className="warnline">Switch on at least one button, or turn Power buttons off.</div>}
-        </>
-      )}
-      <Toggle
-        label="Start, stop and restart containers"
-        help="A power button appears next to each container on the System page (turn on Containers under Widgets first). Each action needs a hold on the phone and a separate confirmation."
-        value={!!c.docker?.enabled}
-        onChange={(v) => set('controls.docker', v ? tidy({ ...(c.docker ?? {}), enabled: true }) : undefined)}
-      />
-      {c.docker?.enabled && (
-        <Field label="Only these containers (one name per line)" help="Leave empty to allow any container that is shown in the list. Narrowing this list is the safest setting." path="controls.docker.allow">
-          <Lines value={c.docker?.allow} onChange={(v) => set('controls.docker', tidy({ ...c.docker, allow: v }))} placeholder={'web\ndb'} />
-        </Field>
-      )}
-      {c.docker?.enabled && !(c.docker?.allow?.length) && <div className="warnline">Any listed container can be stopped from the phone. Listing names above narrows this.</div>}
+    <Card wide id="controls" title="What else the phone can do" help="Each one is off until you turn it on. A phone you no longer trust can be removed under Connect a phone.">
+      <Group title="Music and sound">
+        <Toggle label="Media keys" help="Play, pause, next, previous, volume up and down, and mute." value={!!c.media} onChange={(v) => set('controls.media', v ? true : undefined)} />
+        <Toggle label="Volume and microphone" help="Sliders for the PC and each app, a microphone mute and a loudness meter. Also adds Panic mute and Push to talk. Nothing is recorded or sent to the phone." value={!!c.audio} onChange={(v) => set('controls.audio', v ? true : undefined)} />
+        <Toggle label="Now playing" help="The song or video playing on this PC, with its cover, and buttons to pause, skip and seek." value={!!c.nowPlaying} onChange={(v) => set('controls.nowPlaying', v ? true : undefined)} />
+        <Toggle label="Switch speakers and microphones" help="Choose which speakers, headphones or microphone the PC uses." value={!!c.audioDevices} onChange={(v) => set('controls.audioDevices', v ? true : undefined)} />
+      </Group>
+      <Group title="Power and privacy">
+        <Toggle label="Power buttons" help="Shut down, restart, sleep and lock. Everything but Lock needs a hold, and a shutdown waits 30 seconds with a Cancel button." value={!!c.power?.enabled} onChange={(v) => set('controls.power', v ? tidy({ ...(c.power ?? {}), enabled: true }) : undefined)} />
+        {c.power?.enabled && (
+          <div className="sub-choices">
+            {(['shutdown', 'restart', 'sleep', 'lock'] as const).map((a) => {
+              const on = !c.power?.actions?.length || c.power.actions.includes(a);
+              return (
+                <label key={a} className="chip-check">
+                  <input type="checkbox" checked={on} onChange={(e) => {
+                    const all = ['shutdown', 'restart', 'sleep', 'lock'] as const;
+                    const current = c.power?.actions?.length ? [...c.power.actions] : [...all];
+                    const next = all.filter((x) => (x === a ? e.target.checked : current.includes(x)));
+                    set('controls.power', tidy({ ...c.power, actions: next.length === all.length ? undefined : next }));
+                  }} />
+                  {{ shutdown: 'Shut down', restart: 'Restart', sleep: 'Sleep', lock: 'Lock' }[a]}
+                </label>
+              );
+            })}
+            {c.power?.actions?.length === 0 && <div className="warnline">Choose at least one, or turn Power buttons off.</div>}
+          </div>
+        )}
+        <Toggle label="Camera on and off" help="The Windows camera privacy switch: blocks every app from using a camera. Turning it back on needs a hold." value={!!c.cameraAccess} onChange={(v) => set('controls.cameraAccess', v ? true : undefined)} />
+        <Toggle label="Close programs" help="A close button next to programs in the Top lists. Each needs a hold and a second confirmation. Windows, security software and PhoneBox itself can never be closed." value={!!c.kill?.enabled} onChange={(v) => set('controls.kill', v ? tidy({ ...(c.kill ?? {}), enabled: true }) : undefined)} />
+        {c.kill?.enabled && (
+          <Field label="Only these programs (one per line, optional)" help="Leave empty to allow any program in the Top lists. Listing a few is safer." path="controls.kill.allow">
+            <Lines value={c.kill?.allow} onChange={(v) => set('controls.kill', tidy({ ...c.kill, allow: v }))} placeholder={'chrome\nCode'} />
+          </Field>
+        )}
+      </Group>
     </Card>
   );
 }
 
-function Cameras({ d, set }: SectionProps) {
-  const cam: Cfg = d.cameras ?? {};
-  const items: Cfg[] = cam.items ?? [];
-  const [show, setShow] = useState<Record<number, boolean>>({});
-  const put = (next: Cfg[]) => set('cameras.items', next.length ? next : undefined);
-  const upd = (i: number, patch: Cfg) => put(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+// ----------------------------------------------------------------------------------------------- Widgets
+function PlaceSearch({ name, lat, lon, onPick }: { name?: string; lat?: number; lon?: number; onPick: (p: { name: string; latitude: number; longitude: number }) => void }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<{ name: string; region: string; country: string; latitude: number; longitude: number }[] | null>(null);
+  const [state, setState] = useState<'' | 'busy' | 'fail'>('');
+  const search = async () => {
+    if (q.trim().length < 2) return;
+    setState('busy');
+    const r = await api<{ places: typeof res }>('GET', `/api/settings/places?q=${encodeURIComponent(q.trim())}`).catch(() => null);
+    if (r?.status === 200) { setRes(r.data.places ?? []); setState(''); } else setState('fail');
+  };
   return (
-    <>
-      <Card wide title="Live cameras" help="Show live video from cameras on your own network on the phone’s Devices page. The PC pulls the video (it needs ffmpeg) and the phone only ever gets pictures: the camera’s address and password stay on this PC." path="cameras.items">
-        <div className="note">Only addresses on your own network are accepted (192.168.x.x, 10.x.x.x, 172.16 to 31, or a .local name). A camera is only started while someone is watching, and at most two run at once. This uses your Wi-Fi and the PC’s processor while it is open.</div>
-        {items.map((c, i) => (
-          <Item key={i} path={`cameras.items[${i}]`} title={`Camera ${i + 1}${c.name ? ` · ${c.name}` : ''}`} onRemove={() => put(items.filter((_, j) => j !== i))}>
-            <div className="row2">
-              <Field label="Name on the phone" path={`cameras.items[${i}].name`}><Text value={c.name} onChange={(v) => upd(i, { name: v ?? '' })} placeholder="Front door" /></Field>
-              <Field label="Id" help="lowercase letters, digits and dashes" path={`cameras.items[${i}].id`}><Text value={c.id} onChange={(v) => upd(i, { id: v ?? '' })} placeholder="front-door" /></Field>
-            </div>
-            <Field label="Stream address (rtsp://)" help="Usually rtsp://user:password@192.168.1.20:554/stream1. The password is stored in config.json on this PC and is hidden from the change summary." path={`cameras.items[${i}].url`}>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Text type={show[i] ? 'text' : 'password'} value={c.url} onChange={(v) => upd(i, { url: v ?? '' })} placeholder="rtsp://192.168.1.20:554/stream1" />
-                <button type="button" className="btn" onClick={() => setShow({ ...show, [i]: !show[i] })} aria-pressed={!!show[i]}>{show[i] ? 'Hide' : 'Show'}</button>
-              </div>
-            </Field>
-          </Item>
-        ))}
-        {items.length < 4 && <button className="btn" onClick={() => put([...items, { id: `camera-${items.length + 1}`, name: '', url: '' }])}>Add a camera</button>}
-      </Card>
-      <Card title="ffmpeg" help="The program that reads the camera video. Leave empty to use ffmpeg from the PATH." path="cameras.path">
-        <Field label="Path to ffmpeg" path="cameras.path"><Text value={cam.path ?? undefined} onChange={(v) => set('cameras.path', v)} placeholder="ffmpeg" /></Field>
-      </Card>
-    </>
+    <div className="place">
+      <div className="place-now">
+        <span className="lab">Your town</span>
+        <b>{lat !== undefined && lon !== undefined ? (name || `${lat}, ${lon}`) : 'Not chosen yet'}</b>
+      </div>
+      <form className="inline" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a town or city" aria-label="Find a town or city" />
+        <button className="btn" type="submit" disabled={q.trim().length < 2 || state === 'busy'}>{state === 'busy' ? 'Looking…' : 'Find'}</button>
+      </form>
+      {state === 'fail' && <div className="ferr block">The place search did not answer. Check the PC’s internet connection, or enter the coordinates below.</div>}
+      {res && (
+        <ul className="pick-list compact">
+          {res.map((p) => (
+            <li key={`${p.latitude},${p.longitude}`}>
+              <button onClick={() => { onPick({ name: p.name, latitude: p.latitude, longitude: p.longitude }); setRes(null); setQ(''); }}>
+                <b>{p.name}</b><small>{[p.region, p.country].filter((x, i, a) => x && a.indexOf(x) === i).join(', ')}</small>
+              </button>
+            </li>
+          ))}
+          {!res.length && <li className="none">Nothing found for “{q}”.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Stats({ d, set }: SectionProps) {
+  const errs = useContext(ErrCtx);
+  const s: Cfg = d.stats ?? {};
+  const flag = (k: string, label: string, help: string, def = true) => <Toggle label={label} help={help} value={s[k] ?? def} onChange={(v) => set(`stats.${k}`, v === def ? undefined : v)} />;
+  return (
+    <Card id="pc" title="From this PC" help="Read straight from this PC. Nothing leaves your home network.">
+      {flag('disks', 'Drive space', 'How full each drive is.')}
+      {flag('network', 'Network speed', 'Download and upload right now.')}
+      {flag('processes', 'Busiest programs', 'Names of the programs using the most memory and processor. Turn off if you would rather not show what is running.')}
+      {flag('gpu', 'Graphics card', 'NVIDIA cards only.')}
+      {flag('battery', 'Battery', 'On a laptop.')}
+      {flag('wifi', 'Wi-Fi signal', 'This PC’s own Wi-Fi link.')}
+      {s.wifi !== false && flag('wifiName', 'Show the Wi-Fi network name', 'Next to the signal.')}
+      <Toggle label="Bluetooth batteries" help="Headphones, mouse and keyboard battery levels." value={!!s.deviceBatteries} onChange={(v) => set('stats.deviceBatteries', v ? true : undefined)} />
+      <More label="Choose drives" open={hasErrUnder(errs, 'stats.diskPaths')}>
+        <Field label="Drives to show (one per line)" help="Leave empty to show every drive." path="stats.diskPaths"><Lines value={s.diskPaths} onChange={(v) => set('stats.diskPaths', v)} placeholder={'C:\\\nD:\\'} /></Field>
+      </More>
+    </Card>
   );
 }
 
@@ -382,333 +537,828 @@ const PRAYER_METHODS: [number, string][] = [
   [8, 'Gulf Region'], [9, 'Kuwait'], [10, 'Qatar'], [11, 'Singapore'], [12, 'France (UOIF)'], [13, 'Turkey (Diyanet)'], [14, 'Russia'], [15, 'Moonsighting Committee'], [16, 'Dubai'],
 ];
 
-function Feeds({ d, set }: SectionProps) {
+function Feeds({ d, set, only }: SectionProps & { only?: string }) {
+  const errs = useContext(ErrCtx);
+  const show = (id: string) => !only || only === id;
   const f: Cfg = d.feeds ?? {};
   const [showUrl, setShowUrl] = useState(false);
   const on = (k: string, init: Cfg) => (v: boolean) => set(`feeds.${k}`, v ? init : undefined);
   const w = f.weather, p = f.prayer, cur = f.currency, cr = f.crypto, news = f.news, cal = f.calendar;
   return (
     <>
-      <div className="note">These are fetched by the <b>agent</b>, never by the phone. Each service also sees this PC’s IP address, like any website. Everything is off until you turn it on.</div>
-      <Card title="Weather and air quality" help="Open-Meteo. Only the coordinates below are sent." path="feeds.weather">
-        <Toggle label="Show weather" value={!!w} onChange={on('weather', { units: 'metric' })} />
+      {!only && <div className="note wide-note">These come from the internet. The PC fetches them, never the phone, and each is off until you turn it on. The services see this PC’s internet address, like any website.</div>}
+      {show('weather') && <Card id="weather" title="Weather" help="From Open-Meteo. Only your town’s position is sent." path="feeds.weather">
+        <Toggle label="Show the weather" value={!!w} onChange={on('weather', { units: 'metric' })} />
         {w && (
           <>
-            <div className="row3">
-              <Field label="Latitude" path="feeds.weather.latitude"><Num value={w.latitude} onChange={(v) => set('feeds.weather.latitude', v)} min={-90} max={90} step={0.01} /></Field>
-              <Field label="Longitude" path="feeds.weather.longitude"><Num value={w.longitude} onChange={(v) => set('feeds.weather.longitude', v)} min={-180} max={180} step={0.01} /></Field>
-              <Field label="Place name" path="feeds.weather.name"><Text value={w.name} onChange={(v) => set('feeds.weather.name', v)} placeholder="Dubai" /></Field>
-            </div>
-            <div className="row2">
-              <Field label="Units" path="feeds.weather.units"><Select value={w.units ?? 'metric'} onChange={(v) => set('feeds.weather.units', v)}><option value="metric">°C, km/h</option><option value="imperial">°F, mph</option></Select></Field>
-              <Toggle label="Also show air quality" value={!!w.airQuality} onChange={(v) => set('feeds.weather.airQuality', v ? true : undefined)} />
-            </div>
+            <PlaceSearch name={w.name} lat={w.latitude} lon={w.longitude} onPick={(pl) => set('feeds.weather', tidy({ ...w, name: pl.name, latitude: pl.latitude, longitude: pl.longitude }))} />
+            <Field label="Units" path="feeds.weather.units"><Select value={w.units ?? 'metric'} onChange={(v) => set('feeds.weather.units', v)}><option value="metric">°C and km/h</option><option value="imperial">°F and mph</option></Select></Field>
+            <Toggle label="Air quality too" help="How clean the air is, from the same service." value={!!w.airQuality} onChange={(v) => set('feeds.weather.airQuality', v ? true : undefined)} />
+            <More label="Enter the position yourself" open={hasErrUnder(errs, 'feeds.weather.latitude') || hasErrUnder(errs, 'feeds.weather.longitude')}>
+              <div className="row3">
+                <Field label="Latitude" path="feeds.weather.latitude"><Num value={w.latitude} onChange={(v) => set('feeds.weather.latitude', v)} min={-90} max={90} step={0.01} /></Field>
+                <Field label="Longitude" path="feeds.weather.longitude"><Num value={w.longitude} onChange={(v) => set('feeds.weather.longitude', v)} min={-180} max={180} step={0.01} /></Field>
+                <Field label="Name to show" path="feeds.weather.name"><Text value={w.name} onChange={(v) => set('feeds.weather.name', v)} /></Field>
+              </div>
+            </More>
           </>
         )}
-      </Card>
-      <Card title="Prayer times" help="Aladhan. Uses the weather location unless you give another." path="feeds.prayer">
+      </Card>}
+      {show('prayer') && <Card id="prayer" title="Prayer times" help="From Aladhan, for the town chosen under Weather." path="feeds.prayer">
         <Toggle label="Show prayer times" value={!!p} onChange={on('prayer', { method: 16 })} />
         {p && (
-          <div className="row3">
+          <>
             <Field label="Calculation method" path="feeds.prayer.method">
               <Select value={String(p.method ?? 16)} onChange={(v) => set('feeds.prayer.method', Number(v))}>
                 {!PRAYER_METHODS.some(([n]) => n === (p.method ?? 16)) && <option value={String(p.method)}>Method {p.method}</option>}
                 {PRAYER_METHODS.map(([n, name]) => <option key={n} value={String(n)}>{name}</option>)}
               </Select>
             </Field>
-            <Field label="Own latitude (optional)" path="feeds.prayer.latitude"><Num value={p.latitude} onChange={(v) => set('feeds.prayer.latitude', v)} step={0.01} /></Field>
-            <Field label="Own longitude (optional)" path="feeds.prayer.longitude"><Num value={p.longitude} onChange={(v) => set('feeds.prayer.longitude', v)} step={0.01} /></Field>
-          </div>
+            {!w?.latitude && p.latitude === undefined && <div className="warnline">Choose your town under Weather first, or enter a position below.</div>}
+            <More label="Use a different place" open={hasErrUnder(errs, 'feeds.prayer.latitude') || hasErrUnder(errs, 'feeds.prayer.longitude')}>
+              <div className="row2">
+                <Field label="Latitude" path="feeds.prayer.latitude"><Num value={p.latitude} onChange={(v) => set('feeds.prayer.latitude', v)} step={0.01} /></Field>
+                <Field label="Longitude" path="feeds.prayer.longitude"><Num value={p.longitude} onChange={(v) => set('feeds.prayer.longitude', v)} step={0.01} /></Field>
+              </div>
+            </More>
+          </>
         )}
-      </Card>
-      <Card title="Currency" help="European Central Bank rates via Frankfurter. The UAE dirham is not in that list; USD works as a stand-in." path="feeds.currency">
+      </Card>}
+      {show('currency') && <Card id="currency" title="Exchange rates" help="Daily rates from ExchangeRate-API for about 160 currencies. Only your currency’s code is sent." path="feeds.currency">
         <Toggle label="Show exchange rates" value={!!cur} onChange={on('currency', { base: 'USD', symbols: ['EUR'] })} />
         {cur && (
           <div className="row2">
-            <Field label="Base currency (3 letters)" path="feeds.currency.base"><Text value={cur.base} onChange={(v) => set('feeds.currency.base', v?.toUpperCase())} placeholder="USD" /></Field>
-            <Field label="Show these (comma-separated)" path="feeds.currency.symbols"><Text value={(cur.symbols ?? []).join(', ')} onChange={(v) => set('feeds.currency.symbols', v ? v.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean) : undefined)} placeholder="EUR, GBP, INR" /></Field>
+            <Field label="Your currency" help="Three letters, like AED or USD." path="feeds.currency.base"><Text value={cur.base} onChange={(v) => set('feeds.currency.base', v?.toUpperCase())} placeholder="USD" /></Field>
+            <Field label="Show prices in" help="Separate them with commas." path="feeds.currency.symbols"><Text value={(cur.symbols ?? []).join(', ')} onChange={(v) => set('feeds.currency.symbols', v ? v.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean) : undefined)} placeholder="EUR, GBP, INR" /></Field>
           </div>
         )}
-      </Card>
-      <Card title="Crypto prices" help="CoinGecko, display only. Only the coin ids are sent." path="feeds.crypto">
-        <Toggle label="Show crypto prices" value={!!cr} onChange={on('crypto', { ids: ['bitcoin'] })} />
-        {cr && (
-          <div className="row2">
-            <Field label="Coin ids (comma-separated)" help="as on coingecko.com, e.g. bitcoin, ethereum" path="feeds.crypto.ids"><Text value={(cr.ids ?? []).join(', ')} onChange={(v) => set('feeds.crypto.ids', v ? v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean) : undefined)} /></Field>
-            <Field label="Price in" path="feeds.crypto.vs"><Text value={cr.vs} onChange={(v) => set('feeds.crypto.vs', v?.toLowerCase())} placeholder="usd" /></Field>
-          </div>
-        )}
-      </Card>
-      <Card title="Hacker News" help="Front-page titles and points only." path="feeds.news">
-        <Toggle label="Show headlines" value={!!news} onChange={on('news', { count: 5 })} />
-        {news && <Field label="How many (1 to 8)" path="feeds.news.count"><Num value={news.count} onChange={(v) => set('feeds.news.count', v)} min={1} max={8} /></Field>}
-      </Card>
-      <Card title="Calendar" help="Your calendar’s secret .ics link. Only titles and times are read; locations, notes and attendees never are." path="feeds.calendar">
+      </Card>}
+      {show('calendar') && <Card id="calendar" title="Calendar" help="Your next events from a private calendar link. Only titles and times are read." path="feeds.calendar">
         <Toggle label="Show upcoming events" value={!!cal} onChange={on('calendar', { url: '' })} />
         {cal && (
           <>
-            <Field label="Secret .ics link (https)" help="Google: Settings > your calendar > Integrate calendar > Secret address in iCal format. Anyone with this link can read your calendar, so keep it private." path="feeds.calendar.url">
-              <div style={{ display: 'flex', gap: 8 }}>
+            <Field label="Private calendar link" help="Google Calendar: Settings, your calendar, “Secret address in iCal format”. Anyone with this link can read your calendar, so keep it private." path="feeds.calendar.url">
+              <div className="inline">
                 <Text type={showUrl ? 'text' : 'password'} value={cal.url} onChange={(v) => set('feeds.calendar.url', v)} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" />
                 <button type="button" className="btn" onClick={() => setShowUrl(!showUrl)} aria-pressed={showUrl}>{showUrl ? 'Hide' : 'Show'}</button>
               </div>
             </Field>
             <div className="row2">
-              <Field label="Look ahead (days)" path="feeds.calendar.days"><Num value={cal.days} onChange={(v) => set('feeds.calendar.days', v)} min={1} max={30} /></Field>
-              <Field label="Show at most (events)" path="feeds.calendar.maxEvents"><Num value={cal.maxEvents} onChange={(v) => set('feeds.calendar.maxEvents', v)} min={1} max={8} /></Field>
+              <Field label="Days ahead" path="feeds.calendar.days"><Num value={cal.days} onChange={(v) => set('feeds.calendar.days', v)} min={1} max={30} /></Field>
+              <Field label="Events to show" path="feeds.calendar.maxEvents"><Num value={cal.maxEvents} onChange={(v) => set('feeds.calendar.maxEvents', v)} min={1} max={8} /></Field>
             </div>
           </>
         )}
-      </Card>
-    </>
-  );
-}
-
-type PhoneAddresses = { usb: { url: string }; wifi: { on: boolean; enrolled: number; addresses: { name: string; url: string }[]; restartNeeded: boolean } };
-
-function AddressRow({ label, url }: { label: string; url: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch { /* the address stays on screen to select by hand */ }
-  };
-  return (
-    <div className="addr">
-      <span className="addr-label">{label}</span>
-      <span className="mono addr-url">{url}</span>
-      <button className="btn" onClick={() => void copy()} aria-label={`Copy ${url}`}>{copied ? 'Copied' : 'Copy'}</button>
-    </div>
-  );
-}
-
-function PhoneAddressesCard() {
-  const [a, setA] = useState<PhoneAddresses | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let on = true;
-    api<PhoneAddresses>('GET', '/api/settings/addresses')
-      .then((r) => { if (!on) return; if (r.status === 200) setA(r.data); else setFailed(true); })
-      .catch(() => { if (on) setFailed(true); });
-    return () => { on = false; };
-  }, []);
-  return (
-    <Card wide title="Open on your phone" help="Type one of these into Chrome on the phone.">
-      {failed && <div className="note">Could not read the addresses. Reload this page.</div>}
-      {!a && !failed && <div className="help">Loading…</div>}
-      {a && (
-        <>
-          <h3 className="addr-head">USB cable</h3>
-          <AddressRow label="Wired" url={a.usb.url} />
-          <p className="help">Works on a phone plugged into this PC with USB debugging on.</p>
-          <h3 className="addr-head">Wi-Fi</h3>
-          {a.wifi.addresses.map((x) => <AddressRow key={x.url} label={x.name} url={x.url} />)}
-          {a.wifi.on && !a.wifi.addresses.length && <p className="help">This PC has no local network address right now.</p>}
-          {!a.wifi.on && <p className="help">Wi-Fi mode is off. Turn on “Accept phones over Wi-Fi” below, save, and restart the agent.</p>}
-          {a.wifi.on && <p className="help">The phone must be on the same network and enrolled with a certificate. {a.wifi.enrolled === 1 ? '1 phone is' : `${a.wifi.enrolled} phones are`} enrolled.</p>}
-          {a.wifi.restartNeeded && <div className="note">This PC has a new network address. Restart the agent to use it.</div>}
-        </>
-      )}
-    </Card>
-  );
-}
-
-function Network({ d, set }: SectionProps) {
-  const w: Cfg = d.wifi ?? {};
-  const a: Cfg = d.adb ?? {};
-  return (
-    <>
-      <PhoneAddressesCard />
-      <Card title="Wi-Fi mode" help="Lets enrolled phones connect over Wi-Fi or Tailscale instead of the USB cable. Each phone needs its own certificate.">
-        <div className="note">Set up once with <span className="mono">npm.cmd run wifi -- init</span>, then enrol each phone with <span className="mono">npm.cmd run wifi -- add "name" --push</span>. Enrolled phones are listed below and under “Phones & keys”.</div>
-        <Toggle label="Accept phones over Wi-Fi" help="Opens a second, certificate-only port on this PC’s network." value={!!w.enabled} onChange={(v) => set('wifi.enabled', v ? true : undefined)} />
-        {w.enabled && (
+      </Card>}
+      {show('crypto') && <Card id="crypto" title="Crypto prices" help="From CoinGecko, to look at only. Only the coin names are sent." path="feeds.crypto">
+        <Toggle label="Show crypto prices" value={!!cr} onChange={on('crypto', { ids: ['bitcoin'] })} />
+        {cr && (
           <div className="row2">
-            <Field label="Port" help="default 8766; must differ from the main port" path="wifi.port"><Num value={w.port} onChange={(v) => set('wifi.port', v)} min={1024} max={65535} /></Field>
-            <Field label="Listen on (address)" help="0.0.0.0 means every network this PC is on. Enter one address, like 192.168.1.20, to allow only that network." path="wifi.bind"><Text value={w.bind} onChange={(v) => set('wifi.bind', v)} placeholder="0.0.0.0" /></Field>
+            <Field label="Coins" help="As named on coingecko.com, separated by commas: bitcoin, ethereum." path="feeds.crypto.ids"><Text value={(cr.ids ?? []).join(', ')} onChange={(v) => set('feeds.crypto.ids', v ? v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean) : undefined)} /></Field>
+            <Field label="Price in" path="feeds.crypto.vs"><Text value={cr.vs} onChange={(v) => set('feeds.crypto.vs', v?.toLowerCase())} placeholder="usd" /></Field>
           </div>
         )}
-      </Card>
-      <Card title="USB phone tunnel" help="The agent sets up the USB connection and opens the panel on a phone when you plug it in.">
-        <Toggle label="Set up the tunnel automatically" value={a.enabled ?? true} onChange={(v) => set('adb.enabled', v ? undefined : false)} />
-        <Toggle label="Open the panel on the phone when it is plugged in" value={a.openOnConnect ?? true} onChange={(v) => set('adb.openOnConnect', v ? undefined : false)} />
-        <div className="row2">
-          <Field label="Only this phone (its adb serial number)" help="adb is Android’s USB tool. Run `adb devices` to see your phone’s serial; leave empty to use any phone you have authorized." path="adb.serial"><Text value={a.serial ?? undefined} onChange={(v) => set('adb.serial', v)} /></Field>
-          <Field label="Browser on the phone" path="adb.browser"><Text value={a.browser} onChange={(v) => set('adb.browser', v)} placeholder="com.android.chrome" /></Field>
-        </div>
-        <Field label="Path to adb.exe" help="only if adb is not found automatically" path="adb.path"><Text value={a.path ?? undefined} onChange={(v) => set('adb.path', v)} /></Field>
-      </Card>
+      </Card>}
+      {show('news') && <Card id="news" title="Tech headlines" help="Titles from the Hacker News front page." path="feeds.news">
+        <Toggle label="Show headlines" value={!!news} onChange={on('news', { count: 5 })} />
+        {news && <Field label="How many (1 to 8)" path="feeds.news.count"><Num value={news.count} onChange={(v) => set('feeds.news.count', v)} min={1} max={8} /></Field>}
+      </Card>}
     </>
   );
 }
 
-function Phones({ notify, ask }: { notify: (m: string) => void; ask: (a: Ask) => void }) {
+// ----------------------------------------------------------------------------------------------- Connect a phone
+type PhoneAddresses = { usb: { url: string }; wifi: { on: boolean; enrolled: number; addresses: { name: string; url: string }[]; restartNeeded: boolean } };
+interface Enrolment { device: { id: string; name: string; notAfter: string }; password: string; files: { name: string; base64: string; type: string }[]; pushed?: string; pushError?: string }
+
+function download(f: { name: string; base64: string; type: string }) {
+  const bytes = Uint8Array.from(atob(f.base64), (ch) => ch.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: f.type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = f.name; a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) => void; ask: (a: Ask) => void }) {
+  const st = useStatus();
+  const [addr, setAddr] = useState<PhoneAddresses | null>(null);
   const [creds, setCreds] = useState<Cfg[]>([]);
-  const [wifi, setWifi] = useState<{ devices: Cfg[]; available: boolean }>({ devices: [], available: false });
-  const [name, setName] = useState('');
-  const [made, setMade] = useState<{ kind: string; secret: string } | null>(null);
+  const [wifiPhones, setWifiPhones] = useState<{ devices: Cfg[]; available: boolean }>({ devices: [], available: false });
+  const [pairName, setPairName] = useState('');
+  const [made, setMade] = useState<string | null>(null);
+  const [enrolName, setEnrolName] = useState('');
+  const [push, setPush] = useState(true);
+  const [enrolled, setEnrolled] = useState<Enrolment | null>(null);
+  const [busy, setBusy] = useState('');
   const load = useCallback(async () => {
-    setCreds(((await api('GET', '/api/credentials')).data as Cfg).credentials ?? []);
-    setWifi(((await api('GET', '/api/settings/wifi/devices')).data as Cfg) as any);
+    const [a, c, w] = await Promise.all([api<PhoneAddresses>('GET', '/api/settings/addresses'), api<Cfg>('GET', '/api/credentials'), api<Cfg>('GET', '/api/settings/wifi/devices')]);
+    if (a.status === 200) setAddr(a.data);
+    setCreds(c.data.credentials ?? []);
+    setWifiPhones(w.data as any);
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const create = async (kind: 'pair' | 'webhooks') => {
-    const r = await api<Cfg>('POST', `/api/${kind}`, { name: name || (kind === 'pair' ? 'phone' : 'webhook') });
-    if (r.status === 201) { setMade({ kind: kind === 'pair' ? 'device key' : 'webhook key', secret: r.data.secret }); setName(''); await load(); }
-    else notify('Could not create it.');
+
+  const pair = async () => {
+    const r = await api<Cfg>('POST', '/api/pair', { name: pairName || 'phone' });
+    if (r.status === 201) { setMade(r.data.secret); setPairName(''); await load(); } else notify('Could not create a pairing key.');
   };
-  const revoke = (id: string, label: string) => ask({
-    title: `Revoke “${label}”?`, body: 'It stops working immediately. This cannot be undone; you would have to create a new key.', label: 'Revoke',
-    run: async () => { await api('DELETE', `/api/credentials/${id}`); await load(); notify(`Revoked ${label}.`); },
+  const setUpWifi = async () => {
+    setBusy('setup');
+    const r = await api<Cfg>('POST', '/api/settings/wifi/setup', {});
+    setBusy('');
+    if (r.status !== 200) return notify('Could not set up Wi-Fi.');
+    await load();
+    if (!d.wifi?.enabled) set('wifi.enabled', true);
+    notify('Wi-Fi is set up. Save your changes to turn it on.');
+  };
+  const enrol = async () => {
+    setBusy('enrol');
+    const r = await api<Enrolment>('POST', '/api/settings/wifi/devices', { name: enrolName || 'phone', push });
+    setBusy('');
+    if (r.status !== 201) return notify(r.status === 409 ? 'Set up Wi-Fi first.' : 'Could not add the phone.');
+    setEnrolled(r.data); setEnrolName(''); await load();
+  };
+  const revoke = (id: string, label: string, wifi: boolean) => ask({
+    title: `Remove “${label}”?`, body: 'It stops working at once. To use it again you would connect it again.', label: 'Remove',
+    run: async () => { await api('DELETE', wifi ? `/api/settings/wifi/devices/${id}` : `/api/credentials/${id}`); await load(); notify(`Removed ${label}.`); },
   });
-  const revokeWifi = (id: string, label: string) => ask({
-    title: `Revoke the Wi-Fi phone “${label}”?`, body: 'It is refused immediately. To use it again you would enrol it again.', label: 'Revoke',
-    run: async () => { await api('DELETE', `/api/settings/wifi/devices/${id}`); await load(); notify(`Revoked ${label}.`); },
-  });
+  const phones = creds.filter((c) => c.role === 'device');
+  const usbState = !st?.usb ? { tone: 'off' as const, text: 'The USB connection is turned off under Advanced.' }
+    : !st.usb.found ? { tone: 'warn' as const, text: 'The USB tool (adb, part of Android platform-tools) is not on this PC yet.' }
+    : st.usb.phones.length ? { tone: 'good' as const, text: 'A phone is plugged in and connected.' }
+    : { tone: 'off' as const, text: 'Waiting for a phone to be plugged in.' };
+  const wifiOn = !!d.wifi?.enabled;
   return (
     <>
-      <Card wide title="Keys" help="A device key pairs a phone over USB (it is pasted once into the phone's panel). A webhook key lets an outside service push values. Secrets are shown once and only a hash is kept.">
-        {made && (
-          <div className="note" role="status">
-            New {made.kind} (shown once, copy it now):
-            <div className="secret" style={{ margin: '8px 0' }}>{made.secret}</div>
-            <button className="btn" onClick={() => setMade(null)}>I have copied it</button>
+      <Card wide id="usb" title="With a USB cable" help="The simplest way: the phone stays charged and nothing goes over your network.">
+        <div className="status-line"><Dot tone={usbState.tone} /><span>{usbState.text}</span></div>
+        <ol className="howto">
+          <li>On the phone, open <b>Settings › About phone</b> and tap <b>Build number</b> seven times to unlock Developer options.</li>
+          <li>In <b>Settings › Developer options</b>, turn on <b>USB debugging</b>.</li>
+          <li>Plug the phone into this PC and tap <b>Allow</b> when the phone asks. PhoneBox opens on the phone by itself.</li>
+        </ol>
+        {addr && <Copyable label="Address" text={addr.usb.url} />}
+        <More label="Pair a phone by hand">
+          <p className="help">Only needed if the phone asks for a pairing key. The key is shown once; type or paste it into the phone.</p>
+          {made && <div className="note" role="status">New pairing key: <span className="secret">{made}</span><div className="row-btns"><button className="btn" onClick={() => setMade(null)}>Done</button></div></div>}
+          <div className="inline">
+            <input type="text" value={pairName} onChange={(e) => setPairName(e.target.value)} placeholder="Name, like Kitchen phone" aria-label="Name for the phone" />
+            <button className="btn" onClick={() => void pair()}>Make a pairing key</button>
           </div>
+        </More>
+      </Card>
+
+      <Card wide id="wifi" title="Over Wi-Fi" help="No cable needed. Each phone gets its own certificate, so no other device on your network can get in." path="wifi">
+        {!wifiPhones.available ? (
+          <>
+            <p className="help">Wi-Fi is not set up on this PC yet. Setting it up creates a private certificate for PhoneBox. Nothing is opened to the network until you also save.</p>
+            <div className="row-btns"><button className="btn primary" disabled={busy === 'setup'} onClick={() => void setUpWifi()}>{busy === 'setup' ? 'Setting up…' : 'Set up Wi-Fi'}</button></div>
+          </>
+        ) : (
+          <>
+            <Toggle label="Let phones connect over Wi-Fi" help="Opens a second, certificate-only door on this PC’s home network." value={wifiOn} onChange={(v) => set('wifi.enabled', v ? true : undefined)} />
+            {wifiOn && addr?.wifi.addresses.map((x) => <Copyable key={x.url} label={x.name} text={x.url} />)}
+            {wifiOn && !addr?.wifi.on && <div className="warnline">Save and apply your changes to start listening on Wi-Fi.</div>}
+            {addr?.wifi.restartNeeded && <div className="warnline">This PC has a new network address. Save and apply, or restart PhoneBox, to use it.</div>}
+            <h3 className="gh">Add a phone</h3>
+            {!enrolled ? (
+              <>
+                <div className="inline">
+                  <input type="text" value={enrolName} onChange={(e) => setEnrolName(e.target.value)} placeholder="Name, like Kitchen phone" aria-label="Name for the new phone" />
+                  <button className="btn primary" disabled={busy === 'enrol'} onClick={() => void enrol()}>{busy === 'enrol' ? 'Adding…' : 'Add phone'}</button>
+                </div>
+                <Toggle label="Copy the certificate to the phone over USB" help="If the phone is plugged in now, its two files go straight into its Download folder." value={push} onChange={setPush} />
+              </>
+            ) : (
+              <div className="enrol">
+                <p><b>“{enrolled.device.name}” is added.</b> {enrolled.pushed ? 'Its two files are in the phone’s Download folder.' : enrolled.pushError ? `The files could not be copied to the phone (${enrolled.pushError}). Download them and move them to the phone.` : 'Download its two files and move them to the phone.'}</p>
+                <div className="row-btns">{enrolled.files.map((f) => <button key={f.name} className="btn" onClick={() => download(f)}>Download {f.name.endsWith('.crt') ? 'PhoneBox certificate' : 'phone certificate'}</button>)}</div>
+                <p className="help">Certificate password, shown once:</p>
+                <Copyable text={enrolled.password} />
+                <ol className="howto">
+                  <li>On the phone, open <b>Settings</b> and search for <b>certificate</b>, then choose <b>Install a certificate</b>.</li>
+                  <li>Choose <b>CA certificate</b> and pick <span className="mono">phonebox-ca.crt</span>. Android warns you; that is expected.</li>
+                  <li>Choose <b>VPN and app user certificate</b>, pick the <span className="mono">.p12</span> file and enter the password above.</li>
+                  <li>Open the Wi-Fi address above in Chrome and choose the certificate when asked.</li>
+                </ol>
+                <div className="row-btns"><button className="btn" onClick={() => setEnrolled(null)}>Done</button></div>
+              </div>
+            )}
+          </>
         )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap' }}>
-          <div style={{ flex: 1, minWidth: 180 }}><Field label="Name for the new key"><Text value={name} onChange={(v) => setName(v ?? '')} placeholder="my phone" /></Field></div>
-          <div style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
-            <button className="btn primary" onClick={() => void create('pair')}>New device key</button>
-            <button className="btn" onClick={() => void create('webhooks')}>New webhook key</button>
-          </div>
-        </div>
+      </Card>
+
+      <Card wide id="phones" title="Your phones" help="Every phone that can connect. Remove one you have lost or given away and it stops working at once.">
         <div className="tscroll">
           <table>
-            <thead><tr><th>Name</th><th>Kind</th><th>Created</th><th><span className="sr">Actions</span></th></tr></thead>
+            <thead><tr><th>Name</th><th>Connects by</th><th>Added</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>
-              {creds.map((c) => (
-                <tr key={c.id}><td>{c.name}</td><td>{c.role === 'device' ? 'phone (USB)' : 'webhook'}</td><td>{localDay(c.createdAt)}</td><td style={{ textAlign: 'right' }}><button className="btn danger" onClick={() => revoke(c.id, c.name)}>Revoke</button></td></tr>
-              ))}
-              {!creds.length && <tr><td colSpan={4} style={{ color: 'var(--muted)' }}>No keys yet.</td></tr>}
+              {phones.map((c) => <tr key={c.id}><td>{c.name}</td><td>USB cable</td><td>{localDay(c.createdAt)}</td><td className="act"><button className="btn quiet" onClick={() => revoke(c.id, c.name, false)}>Remove</button></td></tr>)}
+              {wifiPhones.devices.map((c) => <tr key={c.id}><td>{c.name}</td><td>Wi-Fi, until {localDay(c.notAfter)}</td><td>{localDay(c.createdAt)}</td><td className="act"><button className="btn quiet" onClick={() => revoke(c.id, c.name, true)}>Remove</button></td></tr>)}
+              {!phones.length && !wifiPhones.devices.length && <tr><td colSpan={4} className="muted">No phones yet.</td></tr>}
             </tbody>
           </table>
         </div>
       </Card>
-      <Card wide title="Wi-Fi phones" help="Phones enrolled with a certificate (see Network). Revoking takes effect at once.">
-        {!wifi.available ? <div className="help">Wi-Fi mode has not been set up on this PC yet.</div> : (
-          <div className="tscroll">
-            <table>
-              <thead><tr><th>Name</th><th>Enrolled</th><th>Expires</th><th><span className="sr">Actions</span></th></tr></thead>
-              <tbody>
-                {wifi.devices.map((c) => (
-                  <tr key={c.id}><td>{c.name}</td><td>{localDay(c.createdAt)}</td><td>{localDay(c.notAfter)}</td><td style={{ textAlign: 'right' }}><button className="btn danger" onClick={() => revokeWifi(c.id, c.name)}>Revoke</button></td></tr>
-                ))}
-                {!wifi.devices.length && <tr><td colSpan={4} style={{ color: 'var(--muted)' }}>No phones enrolled.</td></tr>}
-              </tbody>
-            </table>
+    </>
+  );
+}
+
+// ----------------------------------------------------------------------------------------------- Advanced
+function Rules({ d, set }: SectionProps) {
+  const list: Cfg[] = d.rules ?? [];
+  const ids: Cfg[] = (d.shortcuts ?? []).filter((s: Cfg) => s.id);
+  const put = (next: Cfg[]) => set('rules', next.length ? next : undefined);
+  const upd = (i: number, patch: Cfg) => put(list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <Card wide id="rules" title="Automation rules" help="When another service sends this PC a value (with a webhook key, below), press a shortcut. Only shortcuts with “Let an automation rule press it” turned on can run.">
+      {list.map((r, i) => (
+        <Item key={i} path={`rules[${i}]`} title={`Rule ${i + 1}`} onRemove={() => put(list.filter((_, j) => j !== i))}>
+          <div className="row3">
+            <Field label="When the value named" path={`rules[${i}].when.key`}><Text value={r.when?.key} onChange={(v) => upd(i, { when: { ...r.when, key: v ?? '' } })} placeholder="build" /></Field>
+            <Field label="becomes" path={`rules[${i}].when.equals`}><Text value={r.when?.equals} onChange={(v) => upd(i, { when: { ...r.when, equals: v ?? '' } })} placeholder="done" /></Field>
+            <Field label="press" path={`rules[${i}].run`}>
+              <Select value={r.run ?? ''} onChange={(v) => upd(i, { run: v })}>
+                <option value="">Choose a shortcut…</option>
+                {ids.map((s) => <option key={s.id} value={s.id}>{s.label || s.id}</option>)}
+              </Select>
+            </Field>
           </div>
-        )}
+          <Field label="Then wait (seconds) before it can run again" path={`rules[${i}].cooldownMs`}><Num value={r.cooldownMs === undefined ? undefined : r.cooldownMs / 1000} onChange={(v) => upd(i, { cooldownMs: v === undefined ? undefined : Math.round(v * 1000) })} min={0} max={86400} /></Field>
+        </Item>
+      ))}
+      {!list.length && <p className="empty">No rules.</p>}
+      <div className="row-btns"><button className="btn" onClick={() => put([...list, { when: { key: '', equals: '' }, run: '' }])}>Add a rule</button></div>
+    </Card>
+  );
+}
+
+function Cameras({ d, set }: SectionProps) {
+  const errs = useContext(ErrCtx);
+  const cam: Cfg = d.cameras ?? {};
+  const items: Cfg[] = cam.items ?? [];
+  const [show, setShow] = useState<Record<number, boolean>>({});
+  const put = (next: Cfg[]) => set('cameras.items', next.length ? next : undefined);
+  const upd = (i: number, patch: Cfg) => put(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <Card wide id="cameras" title="Security cameras" help="Live pictures from cameras on your home network, on the phone’s Devices page. The PC reads the video (it needs the free program ffmpeg) and the camera’s password never leaves this PC." path="cameras.items">
+      {items.map((c, i) => (
+        <Item key={i} path={`cameras.items[${i}]`} title={c.name || `Camera ${i + 1}`} onRemove={() => put(items.filter((_, j) => j !== i))}>
+          <div className="row2">
+            <Field label="Name on the phone" path={`cameras.items[${i}].name`}><Text value={c.name} onChange={(v) => upd(i, { name: v ?? '', ...(c.id?.startsWith('camera-') && v ? { id: makeId(v, items.filter((_, j) => j !== i).map((x) => x.id)) } : {}) })} placeholder="Front door" /></Field>
+            <Field label="Camera address" help="From the camera’s app or manual. Usually starts with rtsp://" path={`cameras.items[${i}].url`}>
+              <div className="inline">
+                <Text type={show[i] ? 'text' : 'password'} value={c.url} onChange={(v) => upd(i, { url: v ?? '' })} placeholder="rtsp://user:password@192.168.1.20:554/stream1" />
+                <button type="button" className="btn" onClick={() => setShow({ ...show, [i]: !show[i] })} aria-pressed={!!show[i]}>{show[i] ? 'Hide' : 'Show'}</button>
+              </div>
+            </Field>
+          </div>
+          <More open={hasErrUnder(errs, `cameras.items[${i}].id`)}><Field label="Id" path={`cameras.items[${i}].id`}><Text value={c.id} onChange={(v) => upd(i, { id: v ?? '' })} /></Field></More>
+        </Item>
+      ))}
+      {items.length < 4 && <div className="row-btns"><button className="btn" onClick={() => put([...items, { id: `camera-${items.length + 1}`, name: '', url: '' }])}>Add a camera</button></div>}
+      <More label="Where ffmpeg is" open={hasErrUnder(errs, 'cameras.path')}>
+        <Field label="Path to ffmpeg" help="Leave empty if ffmpeg is installed normally." path="cameras.path"><Text value={cam.path ?? undefined} onChange={(v) => set('cameras.path', v)} placeholder="ffmpeg" /></Field>
+      </More>
+    </Card>
+  );
+}
+
+function Advanced({ d, set, notify, only }: SectionProps & { notify: (m: string) => void; only?: string[] }) {
+  const errs = useContext(ErrCtx);
+  const show = (id: string) => !only || only.includes(id);
+  const s: Cfg = d.stats ?? {};
+  const c: Cfg = d.controls ?? {};
+  const a: Cfg = d.adb ?? {};
+  const w: Cfg = d.wifi ?? {};
+  const ping: Cfg[] = s.ping ?? [];
+  const putPing = (next: Cfg[]) => set('stats.ping', next.length ? next : undefined);
+  const [hooks, setHooks] = useState<Cfg[]>([]);
+  const [made, setMade] = useState<string | null>(null);
+  const loadHooks = useCallback(async () => setHooks((((await api<Cfg>('GET', '/api/credentials')).data.credentials ?? []) as Cfg[]).filter((x) => x.role === 'webhook')), []);
+  useEffect(() => { void loadHooks(); }, [loadHooks]);
+  return (
+    <>
+      {show('ping') && <Card id="ping" title="Ping" help="Show how quickly up to six addresses answer, such as your router. Only addresses listed here are contacted." path="stats.ping">
+        {ping.map((p, i) => (
+          <Item key={i} path={`stats.ping[${i}]`} title={p.name || `Address ${i + 1}`} onRemove={() => putPing(ping.filter((_, j) => j !== i))}>
+            <div className="row2">
+              <Field label="Name" path={`stats.ping[${i}].name`}><Text value={p.name} onChange={(v) => putPing(ping.map((x, j) => (j === i ? { ...x, name: v ?? '' } : x)))} placeholder="Router" /></Field>
+              <Field label="Address" path={`stats.ping[${i}].host`}><Text value={p.host} onChange={(v) => putPing(ping.map((x, j) => (j === i ? { ...x, host: v ?? '' } : x)))} placeholder="192.168.1.1" /></Field>
+            </div>
+          </Item>
+        ))}
+        {ping.length < 6 && <div className="row-btns"><button className="btn" onClick={() => putPing([...ping, { name: '', host: '' }])}>Add an address</button></div>}
+      </Card>}
+      {show('docker') && <Card id="docker" title="Docker containers" help="List containers on the System page, and optionally start and stop them (each needs a hold and a second confirmation).">
+        <Toggle label="Show containers" value={!!s.docker?.enabled} onChange={(v) => set('stats.docker', v ? tidy({ ...(s.docker ?? {}), enabled: true }) : undefined)} />
+        {s.docker?.enabled && <Toggle label="Start, stop and restart from the phone" value={!!c.docker?.enabled} onChange={(v) => set('controls.docker', v ? tidy({ ...(c.docker ?? {}), enabled: true }) : undefined)} />}
+        {c.docker?.enabled && <Field label="Only these containers (one per line, optional)" path="controls.docker.allow"><Lines value={c.docker?.allow} onChange={(v) => set('controls.docker', tidy({ ...c.docker, allow: v }))} placeholder={'web\ndb'} /></Field>}
+        {s.docker?.enabled && <More open={hasErrUnder(errs, 'stats.docker.command')}><Field label="Docker command" help="Leave empty to use docker as installed." path="stats.docker.command"><Text value={s.docker?.command} onChange={(v) => set('stats.docker', tidy({ ...s.docker, command: v }))} placeholder="docker" /></Field></More>}
+      </Card>}
+      {show('cameras') && <Cameras d={d} set={set} />}
+      {show('rules') && <Rules d={d} set={set} />}
+      {show('webhooks') && <Card id="webhooks" title="Webhook keys" help="Let another service, like a build server, send values to the phone (and to your rules). Each key is shown once.">
+        {made && <div className="note" role="status">New key: <span className="secret">{made}</span><div className="row-btns"><button className="btn" onClick={() => setMade(null)}>I have copied it</button></div></div>}
+        <ul className="plain">{hooks.map((h) => <li key={h.id}><span>{h.name} <small className="muted">added {localDay(h.createdAt)}</small></span><button className="btn quiet" onClick={async () => { await api('DELETE', `/api/credentials/${h.id}`); await loadHooks(); notify(`Removed ${h.name}.`); }}>Remove</button></li>)}{!hooks.length && <li className="muted">No webhook keys.</li>}</ul>
+        <div className="row-btns"><button className="btn" onClick={async () => { const r = await api<Cfg>('POST', '/api/webhooks', { name: 'webhook' }); if (r.status === 201) { setMade(r.data.secret); await loadHooks(); } }}>Make a webhook key</button></div>
+      </Card>}
+      {show('usb-adv') && <Card id="usb-adv" title="USB connection" help="How PhoneBox sets up a phone that is plugged in.">
+        <Toggle label="Connect plugged-in phones automatically" value={a.enabled ?? true} onChange={(v) => set('adb.enabled', v ? undefined : false)} />
+        <Toggle label="Open PhoneBox on the phone when it is plugged in" value={a.openOnConnect ?? true} onChange={(v) => set('adb.openOnConnect', v ? undefined : false)} />
+        <Field label="Only this phone (serial number)" help="Leave empty to use any phone you have allowed. adb devices shows the serial." path="adb.serial"><Text value={a.serial ?? undefined} onChange={(v) => set('adb.serial', v)} /></Field>
+        <Field label="Browser on the phone" path="adb.browser"><Text value={a.browser} onChange={(v) => set('adb.browser', v)} placeholder="com.android.chrome" /></Field>
+        <Field label="Where adb is" help="Only if it is not found by itself." path="adb.path"><Text value={a.path ?? undefined} onChange={(v) => set('adb.path', v)} /></Field>
+      </Card>}
+      {show('wifi-adv') && <Card id="wifi-adv" title="Wi-Fi port" help="Only change these if something else on this PC uses the same port.">
+        <div className="row2">
+          <Field label="Port" help="8766 unless you change it." path="wifi.port"><Num value={w.port} onChange={(v) => set('wifi.port', v)} min={1024} max={65535} /></Field>
+          <Field label="Network address" help="Leave empty for every network this PC is on, or enter one address to allow only that network." path="wifi.bind"><Text value={w.bind} onChange={(v) => set('wifi.bind', v)} placeholder="every network" /></Field>
+        </div>
+      </Card>}
+    </>
+  );
+}
+
+// ----------------------------------------------------------------------------------------------- History
+const ACTION: Record<string, (detail: string) => string> = {
+  run: (x) => `Pressed the shortcut “${x}”`,
+  'run.denied': (x) => `Refused a shortcut: ${x}`,
+  'config.changed': () => 'Changed settings',
+  'settings.session': () => 'Opened Settings',
+  'settings.code': () => 'Asked to open Settings',
+  'settings.exchange.fail': () => 'Refused an expired Settings link',
+  'auth.fail': (x) => `Refused a request without a valid key (${x})`,
+  'credential.revoked': () => 'Removed a phone or key',
+  'layout.save': () => 'Changed the phone layout',
+  media: (x) => `Media key: ${x}`,
+  'media.now': (x) => `Now playing: ${x}`,
+  audio: (x) => `Sound: ${x}`,
+  'audio.device': (x) => `Switched sound device: ${x}`,
+  'audio.panic': (x) => `Panic mute: ${x}`,
+  'audio.ptt': (x) => `Push to talk: ${x}`,
+  power: (x) => `Power: ${x}`,
+  'power.denied': (x) => `Refused a power action: ${x}`,
+  'power.failed': (x) => `A power action failed: ${x}`,
+  'process.kill': (x) => `Closed a program: ${x}`,
+  'process.kill.denied': (x) => `Refused to close a program: ${x}`,
+  'process.kill.failed': (x) => `Could not close a program: ${x}`,
+  'camera.access': (x) => `Camera switch: ${x}`,
+  'camera.view': (x) => `Watched the camera ${x}`,
+  docker: (x) => `Container: ${x}`,
+  push: (x) => `Value pushed: ${x}`,
+  notify: (x) => `Notification: ${x}`,
+  'wifi.setup': () => 'Set up Wi-Fi',
+  'wifi.enrolled': (x) => `Added a Wi-Fi phone: ${x}`,
+  'wifi.revoked': () => 'Removed a Wi-Fi phone',
+  'wifi.denied': (x) => `Refused a Wi-Fi phone: ${x}`,
+};
+
+function History({ d, meta, onRestore }: { d: Cfg; meta: Meta; onRestore: (name: string) => void }) {
+  const [rows, setRows] = useState<Cfg[] | null>(null);
+  const [ok, setOk] = useState<boolean | null>(null);
+  const [who, setWho] = useState<Record<string, string>>({});
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    void api<Cfg>('GET', '/api/audit').then((r) => { setRows(r.data.entries ?? []); setOk(r.data.integrity?.ok ?? null); });
+    void Promise.all([api<Cfg>('GET', '/api/credentials'), api<Cfg>('GET', '/api/settings/wifi/devices')]).then(([c, w]) => {
+      const m: Record<string, string> = {};
+      for (const x of (c.data.credentials ?? []) as Cfg[]) m[x.id] = x.name;
+      for (const x of (w.data.devices ?? []) as Cfg[]) m[`wifi-${x.id}`] = x.name;
+      setWho(m);
+    });
+  }, []);
+  const actor = (a: string) => ({ admin: 'This PC', settings: 'Settings', anonymous: 'Unknown' } as Record<string, string>)[a] ?? who[a] ?? (a.startsWith('wifi-') ? 'A Wi-Fi phone' : 'A removed key');
+  const label = (id: string) => ((d.shortcuts ?? []) as Cfg[]).find((x) => x.id === id)?.label ?? id;
+  const noisy = (e: Cfg) => /^(auth\.fail|settings\.(code|session)|media\.now)$/.test(e.action);
+  const list = (rows ?? []).slice().reverse().filter((e) => all || !noisy(e));
+  return (
+    <>
+      <Card wide id="activity" title="What happened" help="Everything the phone or this page changed on this PC, newest first.">
+        {ok === false && <div className="ferr block">The history file has been edited outside PhoneBox. Entries may be missing or changed.</div>}
+        <Toggle label="Include sign-ins and refused requests" value={all} onChange={setAll} />
+        <div className="tscroll">
+          <table>
+            <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+            <tbody>
+              {list.slice(0, 100).map((e, i) => (
+                <tr key={i}>
+                  <td className="nowrap">{local(e.ts)}</td>
+                  <td className="nowrap">{actor(e.actor)}</td>
+                  <td>{(ACTION[e.action] ?? ((x: string) => `${e.action.replace(/[._]/g, ' ')}${x ? `: ${x}` : ''}`))(e.action === 'run' ? label(e.detail ?? '') : e.detail ?? '')}{e.action === 'config.changed' && e.detail && <small className="detail">{String(e.detail).split(' | ').slice(0, 4).join(' · ')}</small>}</td>
+                </tr>
+              ))}
+              {rows && !list.length && <tr><td colSpan={3} className="muted">Nothing yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card wide id="backups" title="Earlier versions" help="Each save keeps the version before it (the last ten). Restoring shows you exactly what will change first.">
+        <ul className="plain">
+          {meta.backups.map((b) => <li key={b.name}><span>{local(b.at)}</span><button className="btn" onClick={() => onRestore(b.name)}>Restore…</button></li>)}
+          {!meta.backups.length && <li className="muted">None yet. One is kept the first time you save a change.</li>}
+        </ul>
+        <p className="help small">The settings file is <span className="mono">{meta.path}</span></p>
       </Card>
     </>
   );
 }
 
-function Backups({ meta, onRestore }: { meta: Meta; onRestore: (name: string) => void }) {
+
+// ----------------------------------------------------------------------------------------------- the live preview of the phone
+/** What the phone is allowed to do, in the shape the phone reads it, from the settings being edited. */
+function controlsFrom(d: Cfg) {
+  const c: Cfg = d.controls ?? {};
+  const all = ['shutdown', 'restart', 'sleep', 'lock'];
+  return { media: !!c.media, kill: !!c.kill?.enabled, audio: !!c.audio, nowPlaying: !!c.nowPlaying, audioDevices: !!c.audioDevices, cameraAccess: !!c.cameraAccess, docker: !!c.docker?.enabled, power: c.power?.enabled ? (c.power.actions?.length ? c.power.actions : all) : undefined };
+}
+
+/** The real phone panel, in a frame, at the phone's own size: it shows the unsaved settings and nothing in it can be pressed. */
+function PhonePreview({ d, page, wide, theme, layout, maxW }: { d: Cfg; page: PageId; wide: boolean; theme: string; layout?: Cfg; maxW?: number }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  const [width, setWidth] = useState(800);
+  const W = wide ? 814 : 384, H = wide ? 384 : 814;
+  useEffect(() => {
+    const on = (e: MessageEvent) => { if (e.origin === location.origin && e.data?.type === 'pb-preview-ready') setReady(true); };
+    window.addEventListener('message', on);
+    return () => window.removeEventListener('message', on);
+  }, []);
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const msg = { type: 'pb-preview', layout: layout ?? d.layout ?? null, page, display: d.display, controls: controlsFrom(d), theme };
+  const key = JSON.stringify(msg);
+  useEffect(() => { if (ready) frame.current?.contentWindow?.postMessage(msg, location.origin); }, [ready, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scale = Math.min(1, width / W, wide ? 1 : 520 / H, maxW ? maxW / W : 1);
   return (
-    <Card wide title="Backups" help="Every save keeps the previous version (the last 10). Restoring shows you what will change first.">
-      <div className="tscroll">
-        <table>
-          <thead><tr><th>Saved</th><th>File</th><th><span className="sr">Actions</span></th></tr></thead>
-          <tbody>
-            {meta.backups.map((b) => <tr key={b.name}><td style={{ whiteSpace: 'nowrap' }}>{local(b.at)}</td><td className="mono" style={{ wordBreak: 'break-all' }}>{b.name}</td><td style={{ textAlign: 'right' }}><button className="btn" onClick={() => onRestore(b.name)}>Restore…</button></td></tr>)}
-            {!meta.backups.length && <tr><td colSpan={3} style={{ color: 'var(--muted)' }}>No backups yet; one is made the first time you save a change.</td></tr>}
-          </tbody>
-        </table>
+    <div className="pv" ref={box}>
+      <div className="pv-screen" style={{ width: W * scale, height: H * scale }}>
+        <iframe ref={frame} src="/?preview=1" title="Live preview of the phone" tabIndex={-1} width={W} height={H} style={{ transform: `scale(${scale})` }} />
       </div>
-      <p className="help" style={{ marginTop: 12 }}>The settings file is <span className="mono" style={{ wordBreak: 'break-all' }}>{meta.path}</span>.</p>
-    </Card>
+    </div>
   );
 }
 
-function Activity() {
-  const [rows, setRows] = useState<Cfg[] | null>(null);
-  const [ok, setOk] = useState<boolean | null>(null);
-  useEffect(() => { void api<Cfg>('GET', '/api/audit').then((r) => { setRows(r.data.entries ?? []); setOk(r.data.integrity?.ok ?? null); }); }, []);
+
+/** Which tiles on the previewed page are showing sample data, with a way to set each up. */
+function SampleNote({ d, page, open }: { d: Cfg; page: PageId; open: (id: string) => void }) {
+  const cameras: { id: string; name: string }[] = (d.cameras?.items ?? []).filter((c: Cfg) => c.id).map((c: Cfg) => ({ id: c.id, name: c.name || c.id }));
+  const res = resolveFull(d.layout, cameras);
+  const items = (res.pages[page] ?? []).filter((x) => !x.hidden).map((x) => metaFor(x.w, cameras)).filter((m): m is WidgetMeta => !!m && !!m.needs && !m.needs.test(d));
+  if (!items.length) return <p className="help small pv-note">Live from this PC. Unsaved changes show here first; nothing in the preview can be pressed.</p>;
   return (
-    <Card wide title="Activity" help="Everything that changed something: shortcuts run, programs ended, settings saved, phones paired or revoked. The log is hash-chained, so edits to it are detectable.">
-      {ok !== null && <div className={ok ? 'help' : 'warnline'} style={ok ? undefined : { color: 'var(--bad-fg)' }}>{ok ? 'Log integrity: OK' : 'Log integrity: the log has been tampered with'}</div>}
-      <div className="tscroll">
-        <table>
-          <thead><tr><th>Time</th><th>Who</th><th>What</th></tr></thead>
-          <tbody>
-            {(rows ?? []).slice().reverse().map((e, i) => <tr key={i}><td style={{ whiteSpace: 'nowrap' }}>{local(e.ts, true)}</td><td>{e.actor}</td><td style={{ wordBreak: 'break-word' }}>{e.action}{e.detail ? ` — ${e.detail}` : ''}</td></tr>)}
-            {rows && !rows.length && <tr><td colSpan={3} style={{ color: 'var(--muted)' }}>Nothing recorded yet.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <p className="help small pv-note">Sample data until set up: {items.map((m, i) => <span key={m.id}>{i > 0 && ', '}<button className="linkish" onClick={() => open(m.id)}>{m.title}</button></span>)}. Everything else is live.</p>
+  );
+}
+/**
+ * One widget drawn by the real panel at a given size, cut out of the phone screen: the frame is the phone's own size,
+ * and only the tile's rectangle is shown, so what you see is exactly what the phone draws.
+ */
+function TilePreview({ d, theme, item, onRect }: { d: Cfg; theme: string; item: Item; onRect?: (r: { w: number; h: number }) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  const [rect, setRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const others = useMemo(() => WIDGETS.filter((m) => m.id !== item.w).map((m) => ({ w: m.id, hidden: true })), [item.w]);
+  const msg = { type: 'pb-preview', layout: { v: 2, order: ['solo'], pages: { solo: [item, ...others] } }, page: 'solo', display: d.display, controls: controlsFrom(d), theme };
+  const key = JSON.stringify(msg);
+  useEffect(() => {
+    const on = (e: MessageEvent) => { if (e.origin === location.origin && e.data?.type === 'pb-preview-ready' && e.source === frame.current?.contentWindow) setReady(true); };
+    window.addEventListener('message', on);
+    return () => window.removeEventListener('message', on);
+  }, []);
+  useEffect(() => { if (ready) frame.current?.contentWindow?.postMessage(msg, location.origin); }, [ready, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // find the tile inside the frame and follow it (sizes settle a moment after a change). A frame that loaded from the
+  // cache can say it is ready before this page listens, so the widget is sent again until the frame shows only it.
+  const msgRef = useRef(msg);
+  msgRef.current = msg;
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const doc = frame.current?.contentDocument;
+      const tiles = doc?.querySelectorAll<HTMLElement>('.pg:not([data-off]) .lay .tile');
+      if (doc && (!doc.documentElement.dataset.preview || (tiles?.length ?? 0) !== 1)) frame.current?.contentWindow?.postMessage(msgRef.current, location.origin);
+      const el = tiles?.length === 1 ? tiles[0] : null;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      setRect((cur) => (cur && Math.abs(cur.x - r.left) < 1 && Math.abs(cur.y - r.top) < 1 && Math.abs(cur.w - r.width) < 1 && Math.abs(cur.h - r.height) < 1 ? cur : { x: r.left, y: r.top, w: r.width, h: r.height }));
+    }, 400);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => { if (rect) onRect?.({ w: rect.w, h: rect.h }); }, [rect]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="tile-pv" style={rect ? { width: rect.w, height: rect.h } : { width: 120, height: 90 }}>
+      <iframe ref={frame} src="/?preview=1&solo=1" title="Widget preview" allowTransparency tabIndex={-1} width={814} height={384} style={rect ? { transform: `translate(${-rect.x}px, ${-rect.y}px)` } : { opacity: 0 }} />
+    </div>
   );
 }
 
+/** The selected widget at the sizes it can take on the phone, packed like a bento box on the phone's own grid. */
+function WidgetSizes({ d, theme, item, meta }: { d: Cfg; theme: string; item: Item; meta: WidgetMeta }) {
+  const current = spanOf(item, meta);
+  const sizes: Span[] = [current, { cols: 4, rows: 2 }, { cols: 2, rows: 2 }, { cols: 2, rows: 1 }, { cols: 1, rows: 1 }]
+    .filter((sp, i, all) => all.findIndex((x) => x.cols === sp.cols && x.rows === sp.rows) === i)
+    .sort((a, b) => b.cols * b.rows - a.cols * a.rows);
+  // packed by each copy's real size (the panel decides a tile's height), so nothing can overlap:
+  // the taller sizes side by side, the one-row sizes stacked in a column next to them
+  const fig = (sp: Span) => {
+    const mine = sp.cols === current.cols && sp.rows === current.rows;
+    return (
+      <figure key={`${sp.cols}x${sp.rows}`} className="w-size" data-current={mine || undefined}>
+        <TilePreview d={d} theme={theme} item={{ ...withSpan(item, meta, sp), hidden: undefined } as Item} />
+        <figcaption>{spanLabel(sp)}</figcaption>
+      </figure>
+    );
+  };
+  const tall = sizes.filter((sp) => sp.rows > 1);
+  const short = sizes.filter((sp) => sp.rows === 1);
+  return (
+    <div className="w-sizes">
+      {tall.map(fig)}
+      {short.length > 0 && <div className="w-stack">{short.map(fig)}</div>}
+    </div>
+  );
+}
 
+// ----------------------------------------------------------------------------------------------- per-widget settings
+const GROUPS: [string, string[]][] = [
+  ['Time', ['clock', 'world', 'events', 'progress', 'sun', 'moon', 'month', 'countdown']],
+  ['This PC', ['cpu', 'memory', 'cores', 'trends', 'gauge', 'stat', 'gpu', 'drive', 'disks', 'network', 'wifi', 'uptime', 'battery', 'top-cpu', 'top-memory', 'ping', 'containers', 'phone-battery', 'device-batteries']],
+  ['Internet', ['weather', 'forecast', 'air', 'prayer', 'currency', 'crypto', 'news']],
+  ['Sound and media', ['media', 'sound', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk']],
+  ['Buttons and controls', ['shortcuts', 'power', 'camera-access']],
+  ['Tools', ['pomodoro', 'timer', 'stopwatch', 'breathing', 'notes', 'checklist', 'counter', 'messages', 'pushed', 'stack']],
+];
+/** Settings that several widgets share, so the page can say so. */
+const SHARED: Record<string, string[]> = {
+  weather: ['weather', 'forecast', 'sun', 'air'], prayer: ['prayer'], clock: ['clock', 'world'],
+  sound: ['sound', 'panic-mute', 'push-to-talk'], 'top-cpu': ['top-cpu', 'top-memory'], disks: ['disks', 'drive'],
+};
+const sharedWith = (id: string): string[] => {
+  for (const list of Object.values(SHARED)) if (list.includes(id)) return list.filter((x) => x !== id);
+  return [];
+};
+
+/** An on/off setting by its path. `def` is what an absent value means (the PC's own data is on unless turned off). */
+function Sw({ d, set, path, label, help, def = false }: SectionProps & { path: string; label: string; help?: string; def?: boolean }) {
+  const v = path.split('.').reduce((o: any, k) => o?.[k], d);
+  return <Toggle label={label} help={help} value={v === undefined ? def : !!v} onChange={(x) => set(path, x === def ? undefined : x)} />;
+}
+function PowerBlock({ d, set }: SectionProps) {
+  const c: Cfg = d.controls ?? {};
+  return (
+    <>
+      <Toggle label="Power buttons" help="Shut down, restart, sleep and lock. Everything but Lock needs a hold, and a shutdown waits 30 seconds with a Cancel button." value={!!c.power?.enabled} onChange={(v) => set('controls.power', v ? tidy({ ...(c.power ?? {}), enabled: true }) : undefined)} />
+      {c.power?.enabled && (
+        <div className="sub-choices">
+          {(['shutdown', 'restart', 'sleep', 'lock'] as const).map((a) => {
+            const on = !c.power?.actions?.length || c.power.actions.includes(a);
+            return (
+              <label key={a} className="chip-check">
+                <input type="checkbox" checked={on} onChange={(e) => {
+                  const all = ['shutdown', 'restart', 'sleep', 'lock'] as const;
+                  const current = c.power?.actions?.length ? [...c.power.actions] : [...all];
+                  const next = all.filter((x) => (x === a ? e.target.checked : current.includes(x)));
+                  set('controls.power', tidy({ ...c.power, actions: next.length === all.length ? undefined : next }));
+                }} />
+                {{ shutdown: 'Shut down', restart: 'Restart', sleep: 'Sleep', lock: 'Lock' }[a]}
+              </label>
+            );
+          })}
+          {c.power?.actions?.length === 0 && <div className="warnline">Choose at least one, or turn Power buttons off.</div>}
+        </div>
+      )}
+    </>
+  );
+}
+function KillBlock({ d, set }: SectionProps) {
+  const c: Cfg = d.controls ?? {};
+  return (
+    <>
+      <Sw d={d} set={set} path="stats.processes" def label="Show the busiest programs" help="Names of the programs using the most memory and processor." />
+      <Toggle label="Let the phone close programs" help="A close button next to each program. Each needs a hold and a second confirmation. Windows, security software and PhoneBox itself can never be closed." value={!!c.kill?.enabled} onChange={(v) => set('controls.kill', v ? tidy({ ...(c.kill ?? {}), enabled: true }) : undefined)} />
+      {c.kill?.enabled && (
+        <Field label="Only these programs (one per line, optional)" help="Leave empty to allow any program in the list. Listing a few is safer." path="controls.kill.allow">
+          <Lines value={c.kill?.allow} onChange={(v) => set('controls.kill', tidy({ ...c.kill, allow: v }))} placeholder={'chrome\nCode'} />
+        </Field>
+      )}
+    </>
+  );
+}
+function DisplayBlock({ d, set, world }: SectionProps & { world?: boolean }) {
+  const dsp: Cfg = d.display ?? {};
+  return (
+    <>
+      <Toggle label="24-hour time" help="For every clock on the phone." value={dsp.clock24 ?? true} onChange={(v) => set('display.clock24', v)} />
+      {!world && (
+        <Field label="Clock face" help="A tile can still pick its own face below." path="display.clockFace">
+          <Select value={dsp.clockFace ?? 'digital'} onChange={(v) => set('display.clockFace', v)}><option value="digital">Digital</option><option value="analog">Analog</option><option value="words">Words</option></Select>
+        </Field>
+      )}
+      <Field label="World clock cities" help="One time zone per line, like Europe/London or Asia/Tokyo. Up to six." path="display.worldClocks">
+        <Lines value={dsp.worldClocks} onChange={(v) => set('display.worldClocks', v ?? [])} placeholder={'Europe/London\nAsia/Tokyo'} />
+      </Field>
+    </>
+  );
+}
+
+/** A widget's own look options, from where it is placed. */
+function TileOptions({ d, set, meta, cameras }: SectionProps & { meta: WidgetMeta; cameras: { id: string; name: string }[] }) {
+  if (!meta.options?.length) return null;
+  const res = resolveFull(d.layout, cameras);
+  const at = res.order.map((p) => ({ p, i: (res.pages[p] ?? []).findIndex((x) => x.w === meta.id) })).find((x) => x.i >= 0);
+  if (!at) return null;
+  const item = res.pages[at.p]![at.i]!;
+  const setOpt = (k: string, v: OptionValue | undefined) => {
+    const pages = structuredClone(res.pages);
+    const it = pages[at.p]![at.i]!;
+    const opts = { ...(it.opts ?? {}) };
+    if (v === undefined || v === '') delete opts[k]; else opts[k] = v;
+    if (Object.keys(opts).length) it.opts = opts; else delete it.opts;
+    set('layout', { v: 2, pages, order: res.order, ...(Object.keys(res.names).length ? { names: res.names } : {}) });
+  };
+  return (
+    <Group title="How this tile looks">
+      {meta.options.map((o) => {
+        const cur = item.opts?.[o.key];
+        return (
+          <label className="f" key={o.key}><span className="lab">{o.label}</span>
+            {o.kind === 'choice'
+              ? <select value={String(cur ?? '')} onChange={(e) => setOpt(o.key, e.target.value)}>{(o.choices ?? []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              : o.kind === 'text' || o.kind === 'date'
+              ? <input type={o.kind} maxLength={o.kind === 'text' ? (o.max ?? 40) : undefined} value={typeof cur === 'string' ? cur : ''} onChange={(e) => setOpt(o.key, e.target.value)} />
+              : <input type="number" min={o.min} max={o.max} value={typeof cur === 'number' ? cur : ''} onChange={(e) => setOpt(o.key, e.target.value === '' ? undefined : Math.min(o.max ?? 99, Math.max(o.min ?? 1, Number(e.target.value))))} />}
+            {o.help && <span className="hint">{o.help}</span>}
+          </label>
+        );
+      })}
+    </Group>
+  );
+}
+
+/** The settings that belong to one widget: its data, and what it lets the phone do. */
+function widgetBlocks(id: string, p: SectionProps & { notify: (m: string) => void; pickFor: number | 'new' | null; setPickFor: (v: number | 'new' | null) => void }): ReactNode {
+  const { d, set } = p;
+  const sw = (path: string, label: string, help?: string, def = false) => <Sw d={d} set={set} path={path} label={label} help={help} def={def} />;
+  if (id.startsWith('cam-')) return <Cameras d={d} set={set} />;
+  switch (id) {
+    case 'clock': return <DisplayBlock d={d} set={set} />;
+    case 'world': return <DisplayBlock d={d} set={set} world />;
+    case 'events': return <Feeds d={d} set={set} only="calendar" />;
+    case 'weather': case 'forecast': case 'sun': case 'air': return <Feeds d={d} set={set} only="weather" />;
+    case 'prayer': return <Feeds d={d} set={set} only="prayer" />;
+    case 'currency': return <Feeds d={d} set={set} only="currency" />;
+    case 'crypto': return <Feeds d={d} set={set} only="crypto" />;
+    case 'news': return <Feeds d={d} set={set} only="news" />;
+    case 'gpu': return sw('stats.gpu', 'Read the graphics card', 'NVIDIA cards only.', true);
+    case 'battery': return sw('stats.battery', 'Read the battery', 'On a laptop.', true);
+    case 'network': return sw('stats.network', 'Read the network speed', 'Download and upload right now.', true);
+    case 'wifi': return <>{sw('stats.wifi', 'Read the Wi-Fi signal', 'This PC’s own Wi-Fi link.', true)}{d.stats?.wifi !== false && sw('stats.wifiName', 'Show the network name', 'Next to the signal.', true)}</>;
+    case 'drive': case 'disks': return (
+      <>
+        {sw('stats.disks', 'Read drive space', 'How full each drive is.', true)}
+        <Field label="Drives to show (one per line)" help="Leave empty to show every drive." path="stats.diskPaths"><Lines value={d.stats?.diskPaths} onChange={(v) => set('stats.diskPaths', v)} placeholder={'C:\\\nD:\\'} /></Field>
+      </>
+    );
+    case 'top-cpu': case 'top-memory': return <KillBlock d={d} set={set} />;
+    case 'device-batteries': return sw('stats.deviceBatteries', 'Read Bluetooth batteries', 'Headphones, mouse and keyboard battery levels.');
+    case 'ping': return <Advanced d={d} set={set} notify={p.notify} only={['ping']} />;
+    case 'containers': return <Advanced d={d} set={set} notify={p.notify} only={['docker']} />;
+    case 'shortcuts': return <Shortcuts d={d} set={set} pickFor={p.pickFor} setPickFor={p.setPickFor} />;
+    case 'media': return sw('controls.media', 'Let the phone use media keys', 'Play, pause, next, previous, volume up and down, and mute.');
+    case 'sound': case 'panic-mute': case 'push-to-talk': return sw('controls.audio', 'Let the phone change volume and the microphone', 'Sliders for the PC and each app, a microphone mute, a loudness meter, Panic mute and Push to talk. Nothing is recorded or sent to the phone.');
+    case 'now-playing': return sw('controls.nowPlaying', 'Show what is playing', 'The song or video on this PC, with its cover, and buttons to pause, skip and seek.');
+    case 'audio-devices': return sw('controls.audioDevices', 'Let the phone switch speakers and microphones');
+    case 'power': return <PowerBlock d={d} set={set} />;
+    case 'camera-access': return sw('controls.cameraAccess', 'Let the phone turn the camera on and off', 'The Windows camera privacy switch. Turning it back on needs a hold.');
+    default: return null;
+  }
+}
+
+function WidgetsPage(p: SectionProps & { theme: string; sel: string; setSel: (id: string) => void; notify: (m: string) => void; pickFor: number | 'new' | null; setPickFor: (v: number | 'new' | null) => void; showInLayout: (id: string) => void }) {
+  const { d, set, sel, setSel } = p;
+  const cameras: { id: string; name: string }[] = (d.cameras?.items ?? []).filter((c: Cfg) => c.id).map((c: Cfg) => ({ id: c.id, name: c.name || c.id }));
+  const res = resolveFull(d.layout, cameras);
+  const [q, setQ] = useState('');
+  const all: WidgetMeta[] = WIDGETS.concat(cameras.map((c) => metaFor(`cam-${c.id}`, cameras)!));
+  const findAt = (id: string) => { for (const pg of res.order) { const i = (res.pages[pg] ?? []).findIndex((x) => x.w === id); if (i >= 0) return { pg, i, hidden: !!res.pages[pg]![i]!.hidden }; } return null; };
+  const where = (id: string) => { const at = findAt(id); return !at || at.hidden ? 'Not on the phone' : `On ${pageTitle(res, at.pg)}`; };
+  const meta = metaFor(sel, cameras) ?? all[0]!;
+  const at = findAt(meta.id);
+  const setShown = (show: boolean) => {
+    if (!at) return;
+    const pages = structuredClone(res.pages);
+    const it = pages[at.pg]![at.i]!;
+    if (show) delete it.hidden; else it.hidden = true;
+    set('layout', { v: 2, pages, order: res.order, ...(Object.keys(res.names).length ? { names: res.names } : {}) });
+  };
+  const groups: [string, WidgetMeta[]][] = [
+    ...GROUPS.map(([g, ids]) => [g, ids.map((id) => all.find((m) => m.id === id)).filter((m): m is WidgetMeta => !!m)] as [string, WidgetMeta[]]),
+    ['Cameras', all.filter((m) => m.id.startsWith('cam-'))],
+    ['Other', all.filter((m) => !m.id.startsWith('cam-') && !GROUPS.some(([, ids]) => ids.includes(m.id)))],
+  ];
+  const match = (m: WidgetMeta) => !q.trim() || `${m.title} ${m.blurb}`.toLowerCase().includes(q.trim().toLowerCase());
+  const blocks = widgetBlocks(meta.id, p);
+  const needs = meta.needs && !meta.needs.test(d);
+  const others = sharedWith(meta.id).map((x) => metaFor(x, cameras)?.title).filter(Boolean);
+  return (
+    <>
+      <section className="card wide picker-bar" data-card="pick" tabIndex={-1}>
+        <label className="f grow"><span className="lab">Widget</span>
+          <select value={meta.id} onChange={(e) => setSel(e.target.value)} aria-label="Choose a widget">
+            {groups.map(([g, list]) => list.filter(match).length > 0 && (
+              <optgroup key={g} label={g}>{list.filter(match).map((m) => <option key={m.id} value={m.id}>{m.title} · {where(m.id)}</option>)}</optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="f"><span className="lab">Find</span><input type="search" value={q} onChange={(e) => { setQ(e.target.value); const first = all.find((m) => `${m.title} ${m.blurb}`.toLowerCase().includes(e.target.value.trim().toLowerCase())); if (first && e.target.value.trim()) setSel(first.id); }} placeholder="Type a name" /></label>
+      </section>
+      <section className="card wide" data-card={meta.id} tabIndex={-1}>
+        <div className="w-head">
+          <div><h2>{meta.title}</h2><p className="help">{meta.blurb}.</p></div>
+          <div className="row-btns tight">
+            <span className="muted">{where(meta.id)}</span>
+            {at && <button className="btn quiet" onClick={() => p.showInLayout(meta.id)}>Show in Layout</button>}
+            {at && (at.hidden ? <button className="btn" onClick={() => setShown(true)}>Add to {pageTitle(res, at.pg)}</button> : <button className="btn quiet" onClick={() => setShown(false)}>Remove from the page</button>)}
+          </div>
+        </div>
+        <div className="w-preview">
+          <WidgetSizes d={d} theme={p.theme} meta={meta} item={(() => { const it: Cfg = at ? { ...res.pages[at.pg]![at.i]! } : { w: meta.id }; delete it.hidden; return it as Item; })()} />
+        </div>
+        {needs && <div className="warnline">Not set up yet, so the phone leaves it out and the preview shows sample data. {meta.needs!.text.replace(/ under .*$| on the .*$/, '')} below.</div>}
+        {others.length > 0 && <p className="help shared-note">These settings are shared with {others.join(', ')}.</p>}
+        <div className="w-body">{blocks}</div>
+        <TileOptions d={d} set={set} meta={meta} cameras={cameras} />
+        {!blocks && !meta.options?.length && <p className="empty">The {meta.title} widget has nothing to set.</p>}
+      </section>
+    </>
+  );
+}
+
+// ----------------------------------------------------------------------------------------------- Settings: one page
+function SettingsPage(p: SectionProps & { notify: (m: string) => void; ask: (a: Ask) => void; meta: Meta; onRestore: (n: string) => void; theme: string; setTheme: (t: string) => void }) {
+  const toc: [string, string][] = [['usb', 'Phone connection'], ['style', 'Style'], ['rules', 'Automation'], ['system', 'System'], ['activity', 'History']];
+  const jump = (id: string) => document.querySelector<HTMLElement>(`main section[data-card="${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  return (
+    <>
+      <nav className="toc wide-note" aria-label="On this page">{toc.map(([id, label]) => <button key={id} className="btn quiet" onClick={() => jump(id)}>{label}</button>)}</nav>
+      <Connect d={p.d} set={p.set} notify={p.notify} ask={p.ask} />
+      <Card wide id="style" title="Style" help="How this page and the phone look on this device. Each device keeps its own choice.">
+        <StylePicker value={p.theme} onChange={p.setTheme} />
+      </Card>
+      <Advanced d={p.d} set={p.set} notify={p.notify} only={['rules', 'webhooks']} />
+      <section className="card wide" data-card="system" tabIndex={-1}>
+        <h2>System</h2>
+        <p className="help">Most people never need these.</p>
+        <Sw d={p.d} set={p.set} path="stats.processes" def label="Show the busiest programs on the phone" help="Turn off if you would rather not show what is running." />
+      </section>
+      <Advanced d={p.d} set={p.set} notify={p.notify} only={['usb-adv', 'wifi-adv', 'cameras']} />
+      <History d={p.d} meta={p.meta} onRestore={p.onRestore} />
+    </>
+  );
+}
 // ----------------------------------------------------------------------------------------------- search
 interface Hit { tab: string; card: string; label: string; words: string }
 /** Every setting a person might look for: where it lives (section and card), what it is called, and the words they may type. */
 const INDEX: Hit[] = [
-  { tab: 'layout', card: 'Phone layout', label: 'Arrange widgets on the phone', words: 'layout homescreen home screen drag move reorder order tiles place' },
-  { tab: 'layout', card: 'Phone layout', label: 'Widget size (small, wide, large)', words: 'resize bigger smaller tile' },
-  { tab: 'layout', card: 'Phone layout', label: 'Hide or show a widget', words: 'remove add visible' },
+  { tab: 'home', card: 'status', label: 'Is my phone connected?', words: 'status connected online working' },
+  { tab: 'layout', card: 'Phone layout', label: 'Arrange widgets on the phone', words: 'layout homescreen home screen drag move reorder order tiles place preview' },
   { tab: 'layout', card: 'Phone layout', label: 'Add, rename, reorder or delete pages', words: 'page tab screen swipe' },
-  { tab: 'layout', card: 'Phone layout', label: 'Clock face and per-widget options', words: 'analog digital words rows customize' },
-  { tab: 'shortcuts', card: 'Shortcuts', label: 'Shortcut id', words: 'identifier name slug' },
-  { tab: 'shortcuts', card: 'Shortcuts', label: 'Label on the phone', words: 'button text name' },
-  { tab: 'shortcuts', card: 'Shortcuts', label: 'Confirmation (one tap or hold)', words: 'hold to confirm safe danger risky' },
-  { tab: 'shortcuts', card: 'Shortcuts', label: 'Program to run', words: 'command exe file path launch open app' },
-  { tab: 'shortcuts', card: 'Shortcuts', label: 'Arguments', words: 'parameters flags command line' },
-  { tab: 'shortcuts', card: 'Shortcuts', label: 'A webhook rule may run this', words: 'webhook allow automation' },
-  { tab: 'rules', card: 'Rules', label: 'Rule: when a value becomes', words: 'webhook trigger automation key equals' },
-  { tab: 'rules', card: 'Rules', label: 'Rule: run shortcut', words: 'webhook trigger automation action' },
-  { tab: 'rules', card: 'Rules', label: 'Rule: wait before firing again', words: 'cooldown delay milliseconds repeat' },
-  { tab: 'stats', card: 'Widgets from this PC', label: 'Disk usage', words: 'drives storage space free' },
-  { tab: 'stats', card: 'Widgets from this PC', label: 'Network speed', words: 'download upload bandwidth' },
-  { tab: 'stats', card: 'Widgets from this PC', label: 'Top programs', words: 'processes memory cpu apps running privacy' },
-  { tab: 'stats', card: 'Widgets from this PC', label: 'GPU', words: 'graphics nvidia video card' },
-  { tab: 'stats', card: 'Widgets from this PC', label: 'Battery', words: 'laptop charge power' },
-  { tab: 'stats', card: 'Widgets from this PC', label: 'Wi-Fi signal and network name', words: 'wifi ssid wireless' },
-  { tab: 'stats', card: 'Widgets from this PC', label: 'Drives to show', words: 'disk paths c: d: folders' },
-  { tab: 'stats', card: 'Latency', label: 'Latency hosts (ping)', words: 'ping router internet host ip address name' },
-  { tab: 'stats', card: 'Containers', label: 'Docker containers', words: 'docker command' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Media and volume buttons', words: 'play pause next previous mute volume music' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'End programs from the Top lists', words: 'kill close quit force stop process' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Sound: volume, microphone mute, level meter', words: 'audio speaker mic microphone mute slider loudness spectrum app volume' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Now playing: track, cover, seek and player', words: 'music song spotify album art cover seek player media session' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Switch sound devices', words: 'audio output input speakers headphones microphone default device' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Camera on/off (Windows privacy switch)', words: 'webcam camera block allow privacy' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Power buttons: shut down, restart, sleep and lock', words: 'power off turn off shutdown reboot restart sleep lock' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Start, stop and restart containers', words: 'docker container power allow list' },
-  { tab: 'stats', card: 'Device batteries', label: 'Bluetooth device batteries', words: 'headphones mouse keyboard earbuds bluetooth charge' },
-  { tab: 'cameras', card: 'Live cameras', label: 'Live cameras (rtsp)', words: 'camera video stream rtsp ip cctv security webcam address password' },
-  { tab: 'cameras', card: 'ffmpeg', label: 'Path to ffmpeg', words: 'video program camera' },
-  { tab: 'controls', card: 'Actions on this PC', label: 'Only these programs may be ended', words: 'allow list kill process names' },
-  { tab: 'feeds', card: 'Weather and air quality', label: 'Weather', words: 'temperature forecast location latitude longitude place units celsius fahrenheit' },
-  { tab: 'feeds', card: 'Weather and air quality', label: 'Air quality', words: 'aqi pollution pm2.5' },
-  { tab: 'feeds', card: 'Prayer times', label: 'Prayer times and calculation method', words: 'salah salat adhan azan fajr dhuhr asr maghrib isha mosque muslim method' },
-  { tab: 'feeds', card: 'Currency', label: 'Currency exchange rates', words: 'money base symbols usd eur dollar' },
-  { tab: 'feeds', card: 'Crypto prices', label: 'Crypto prices', words: 'bitcoin ethereum coins coingecko' },
-  { tab: 'feeds', card: 'Hacker News', label: 'Hacker News headlines', words: 'news front page' },
-  { tab: 'feeds', card: 'Calendar', label: 'Calendar events (.ics link)', words: 'google calendar ical secret link agenda days' },
-  { tab: 'network', card: 'Open on your phone', label: 'Phone addresses (USB and Wi-Fi)', words: 'ip address url link open mobile phone wired cable lan copy' },
-  { tab: 'network', card: 'Wi-Fi mode', label: 'Accept phones over Wi-Fi', words: 'wifi lan tailscale wireless certificate enrol' },
-  { tab: 'network', card: 'Wi-Fi mode', label: 'Wi-Fi port and listen address', words: 'bind 0.0.0.0 8766 network interface' },
-  { tab: 'network', card: 'USB phone tunnel', label: 'USB tunnel (adb)', words: 'cable android adb serial browser chrome path open on connect' },
-  { tab: 'phones', card: 'Keys', label: 'Device keys (pair a phone)', words: 'pairing usb new key secret' },
-  { tab: 'phones', card: 'Keys', label: 'Webhook keys', words: 'outside service push token' },
-  { tab: 'phones', card: 'Keys', label: 'Revoke a key', words: 'delete remove lost phone disable' },
-  { tab: 'phones', card: 'Wi-Fi phones', label: 'Enrolled Wi-Fi phones', words: 'certificate revoke expires' },
-  { tab: 'backups', card: 'Backups', label: 'Backups and restore', words: 'previous version undo history config file' },
-  { tab: 'activity', card: 'Activity', label: 'Activity log', words: 'audit history who what changed integrity' },
+  { tab: 'widgets', card: 'shortcuts', label: 'Shortcuts: buttons that open an app', words: 'button app program launch open exe start menu hold' },
+  { tab: 'widgets', card: 'clock', label: 'Clock face and 24-hour time', words: 'analog digital words time 24 hour' },
+  { tab: 'widgets', card: 'world', label: 'World clock cities', words: 'time zone city london tokyo' },
+  { tab: 'widgets', card: 'weather', label: 'Weather and your town', words: 'temperature forecast location city town place units celsius fahrenheit air quality sun' },
+  { tab: 'widgets', card: 'prayer', label: 'Prayer times', words: 'salah salat adhan azan fajr dhuhr asr maghrib isha mosque muslim method' },
+  { tab: 'widgets', card: 'currency', label: 'Exchange rates', words: 'money currency dollar dirham aed usd eur' },
+  { tab: 'widgets', card: 'events', label: 'Calendar events', words: 'google calendar ical link agenda next up' },
+  { tab: 'widgets', card: 'crypto', label: 'Crypto prices', words: 'bitcoin ethereum coins' },
+  { tab: 'widgets', card: 'news', label: 'Tech headlines', words: 'news hacker front page' },
+  { tab: 'widgets', card: 'media', label: 'Media keys', words: 'play pause next previous mute volume music' },
+  { tab: 'widgets', card: 'sound', label: 'Volume and microphone', words: 'audio speaker mic microphone mute slider loudness panic push to talk' },
+  { tab: 'widgets', card: 'now-playing', label: 'Now playing', words: 'music song spotify album art cover seek player' },
+  { tab: 'widgets', card: 'audio-devices', label: 'Switch speakers and microphones', words: 'audio output input headphones default device' },
+  { tab: 'widgets', card: 'power', label: 'Power buttons', words: 'power off turn off shutdown reboot restart sleep lock' },
+  { tab: 'widgets', card: 'camera-access', label: 'Camera on and off', words: 'webcam camera block allow privacy' },
+  { tab: 'widgets', card: 'top-cpu', label: 'Busiest programs and closing them', words: 'kill close quit force stop process end top' },
+  { tab: 'widgets', card: 'disks', label: 'Drive space', words: 'disk storage free drives' },
+  { tab: 'widgets', card: 'gpu', label: 'Graphics card', words: 'gpu nvidia video' },
+  { tab: 'widgets', card: 'ping', label: 'Ping (latency)', words: 'latency router internet host' },
+  { tab: 'widgets', card: 'containers', label: 'Docker containers', words: 'docker container' },
+  { tab: 'widgets', card: 'device-batteries', label: 'Bluetooth batteries', words: 'headphones mouse keyboard bluetooth' },
+  { tab: 'settings', card: 'usb', label: 'Connect with a USB cable', words: 'cable usb debugging adb plug android connect phone' },
+  { tab: 'settings', card: 'wifi', label: 'Connect over Wi-Fi', words: 'wifi wireless certificate network lan' },
+  { tab: 'settings', card: 'phones', label: 'Your phones (remove a lost phone)', words: 'devices remove revoke lost phone keys pair' },
+  { tab: 'settings', card: 'style', label: 'Style', words: 'theme look colours graphite glazed ink dot matrix midnight' },
+  { tab: 'settings', card: 'rules', label: 'Automation rules', words: 'webhook trigger automation' },
+  { tab: 'settings', card: 'webhooks', label: 'Webhook keys', words: 'webhook token outside service push' },
+  { tab: 'settings', card: 'cameras', label: 'Security cameras', words: 'camera video stream rtsp cctv ffmpeg' },
+  { tab: 'settings', card: 'usb-adv', label: 'USB connection options', words: 'adb serial browser path open on connect' },
+  { tab: 'settings', card: 'wifi-adv', label: 'Wi-Fi port', words: 'port bind 8766 network address' },
+  { tab: 'settings', card: 'activity', label: 'What happened (activity)', words: 'audit history log who changed' },
+  { tab: 'settings', card: 'backups', label: 'Earlier versions (restore)', words: 'backup undo restore previous' },
 ];
 
 function find(q: string): Hit[] {
@@ -736,7 +1386,7 @@ function SearchBox({ onPick }: { onPick: (h: Hit) => void }) {
   const uid = useId();
   const hits = find(q);
   useEffect(() => { setI(0); }, [q]);
-  // "/" jumps to the search from anywhere that is not a field
+  // "/" or Ctrl+K jumps to the search from anywhere that is not a field
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -757,7 +1407,7 @@ function SearchBox({ onPick }: { onPick: (h: Hit) => void }) {
         aria-expanded={open && q.trim().length > 0}
         aria-controls={`${uid}l`}
         aria-activedescendant={open && hits[i] ? `${uid}o${i}` : undefined}
-        placeholder="Search settings  ( / )"
+        placeholder="Search settings"
         autoComplete="off"
         value={q}
         onChange={(e) => { setQ(e.target.value); setOpen(true); }}
@@ -769,11 +1419,12 @@ function SearchBox({ onPick }: { onPick: (h: Hit) => void }) {
           else if (e.key === 'Escape') { if (q) setQ(''); else box.current?.blur(); setOpen(false); }
         }}
       />
+      <kbd className="kbd" aria-hidden="true">/</kbd>
       {open && q.trim() && (
         <ul id={`${uid}l`} role="listbox" className="results">
           {hits.map((h, n) => (
             <li key={h.label} id={`${uid}o${n}`} role="option" aria-selected={n === i} tabIndex={-1} className={n === i ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(h)}>
-              <b>{h.label}</b><small>{h.card}</small>
+              <b>{h.label}</b><small>{TABS.find((t) => t.id === h.tab)?.label}</small>
             </li>
           ))}
           {!hits.length && <li className="none" role="option" aria-selected="false" aria-disabled="true">Nothing matches “{q}”. Try a plainer word, like “wifi” or “weather”.</li>}
@@ -784,20 +1435,6 @@ function SearchBox({ onPick }: { onPick: (h: Hit) => void }) {
 }
 
 // ----------------------------------------------------------------------------------------------- the app
-const TABS: { id: string; label: string; prefix?: string; group?: string }[] = [
-  { id: 'layout', label: 'Layout', prefix: 'layout', group: 'On the phone' },
-  { id: 'stats', label: 'PC widgets', prefix: 'stats', group: 'Widget data' },
-  { id: 'feeds', label: 'Online widgets', prefix: 'feeds' },
-  { id: 'cameras', label: 'Cameras', prefix: 'cameras' },
-  { id: 'controls', label: 'PC actions', prefix: 'controls' },
-  { id: 'shortcuts', label: 'Shortcuts', prefix: 'shortcuts', group: 'Automation' },
-  { id: 'rules', label: 'Rules', prefix: 'rules' },
-  { id: 'network', label: 'Network', group: 'This PC' },
-  { id: 'phones', label: 'Phones & keys' },
-  { id: 'backups', label: 'Backups', group: 'Records' },
-  { id: 'activity', label: 'Activity' },
-];
-
 export function SettingsApp() {
   const [auth, setAuth] = useState<'checking' | 'signedout' | 'ready'>('checking');
   const [saved, setSaved] = useState<Cfg>({});
@@ -805,17 +1442,28 @@ export function SettingsApp() {
   const [meta, setMeta] = useState<Meta>({ supervised: false, path: '', backups: [], existed: false });
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [check, setCheck] = useState<Check>({ errors: [], warnings: [], changes: [], dangerous: false });
-  const [tab, setTab] = useState('layout');
+  const [tab, setTabRaw] = useState(() => (TABS.some((t) => t.id === location.hash.slice(1)) ? location.hash.slice(1) : 'home'));
   const [pending, setPending] = useState<Pending | null>(null);
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [asking, setAsking] = useState<Ask | null>(null);
   const [styleOpen, setStyleOpen] = useState(false);
+  const [pickFor, setPickFor] = useState<number | 'new' | null>(null);
+  const [widget, setWidget] = useState('clock');
+  const [view, setView] = useState<{ page: PageId; wide: boolean }>({ page: 'home', wide: true });
+  const [layoutSel, setLayoutSel] = useState<string | null>(null);
   const [theme, setTheme] = useTheme();
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
   const booted = useRef(false);
   const noticeTimer = useRef<number>(0);
+
+  const setTab = useCallback((t: string) => {
+    const id = OLD_TAB[t] ?? t;
+    setTabRaw(id);
+    if (location.hash.slice(1) !== id && !/code=/.test(location.hash)) history.replaceState(null, '', `#${id}`);
+    window.scrollTo({ top: 0 });
+  }, []);
 
   const notify = useCallback((msg: string, undo?: () => void) => {
     setNotice({ msg, undo });
@@ -851,6 +1499,19 @@ export function SettingsApp() {
     })();
   }, [load]);
 
+  useEffect(() => {
+    const out = () => setAuth('signedout');
+    window.addEventListener('pb-signedout', out);
+    return () => window.removeEventListener('pb-signedout', out);
+  }, []);
+
+  // leaving with unsaved changes asks first
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [dirty]);
+
   // live validation of the draft
   useEffect(() => {
     if (auth !== 'ready' || !dirty) { setCheck({ errors: [], warnings: [], changes: [], dangerous: false }); return; }
@@ -862,8 +1523,8 @@ export function SettingsApp() {
   }, [draft, auth, dirty]);
 
   const set = (path: string, value: unknown) => {
-    // removing a whole shortcut, rule or host is the one edit that can lose real work: offer to bring it back
-    const list = path === 'shortcuts' || path === 'rules' || path === 'stats.ping';
+    // removing a whole shortcut, rule or address is the one edit that can lose real work: offer to bring it back
+    const list = path === 'shortcuts' || path === 'rules' || path === 'stats.ping' || path === 'cameras.items';
     const before = list ? (path.split('.').reduce((o: any, k) => o?.[k], draft) as unknown[] | undefined) : undefined;
     if (list && Array.isArray(before) && before.length > (Array.isArray(value) ? value.length : 0)) {
       const kept = draft;
@@ -879,12 +1540,14 @@ export function SettingsApp() {
   /** Switch to the section, then put the cursor on the field (or the nearest card) the problem is about. */
   const goTo = (path: string) => {
     setProblemsOpen(false);
+    const w = widgetFor(path);
+    if (w && !/^layout\b/.test(path)) setWidget(w);
     setTab(tabFor(path));
     window.setTimeout(() => {
       let p = path;
       let el: HTMLElement | null = null;
       while (p && !el) {
-        el = document.querySelector<HTMLElement>(`[data-path="${CSS.escape(p)}"]`);
+        el = document.querySelector<HTMLElement>(`[data-path="${CSS.escape(p)}"]`) ?? document.querySelector<HTMLElement>(`[data-item="${CSS.escape(p)}"]`);
         const shorter = p.replace(/(\.[^.[\]]+|\[\d+\])$/, '');
         if (shorter === p) break;
         p = shorter;
@@ -895,10 +1558,13 @@ export function SettingsApp() {
     }, 160);
   };
   /** Open the section, then bring the card into view and flash it so the eye lands on it. */
-  const goToHit = (h: Hit) => {
-    setTab(h.tab);
+  const goToCard = (t: string, card?: string) => {
+    const tabId = OLD_TAB[t] ?? t;
+    if (tabId === 'widgets' && card && metaFor(card)) { setWidget(card); setTab('widgets'); return; }
+    setTab(t);
+    if (!card) return;
     window.setTimeout(() => {
-      const el = [...document.querySelectorAll<HTMLElement>('main section[data-card]')].find((c) => c.dataset.card === h.card);
+      const el = [...document.querySelectorAll<HTMLElement>('main section[data-card]')].find((c) => c.dataset.card === card);
       if (!el) return;
       el.scrollIntoView({ block: 'start', behavior: 'smooth' });
       el.focus({ preventScroll: true });
@@ -906,7 +1572,7 @@ export function SettingsApp() {
       window.setTimeout(() => el.classList.remove('flash'), 1600);
     }, 140);
   };
-  const tabErrors = (prefix?: string) => (prefix ? check.errors.filter((e) => e.startsWith(prefix)).length : 0);
+  const tabErrors = (id: string) => problems.filter((p) => tabFor(p.path) === id).length;
 
   const openReview = useCallback(async () => {
     if (!dirty) return;
@@ -935,28 +1601,28 @@ export function SettingsApp() {
   const discard = () => {
     const kept = draft;
     setDraft(saved);
-    notify('Changes discarded.', () => { setDraft(kept); setNotice(null); });
+    notify('Changes undone.', () => { setDraft(kept); setNotice(null); });
   };
 
   const openRestore = async (name: string) => {
     const r = await api<Cfg>('POST', '/api/settings/restore', { name, dryRun: true });
-    if (r.status === 400) return notify('That backup has problems and cannot be restored.');
-    if (r.status !== 200) return notify('Could not read that backup.');
-    if (r.data.unchanged) return notify('That backup is identical to the current settings.');
+    if (r.status === 400) return notify('That version has problems and cannot be restored.');
+    if (r.status !== 200) return notify('Could not read that version.');
+    if (r.data.unchanged) return notify('That version is the same as the current settings.');
     setAck(false);
     setPending({ kind: 'restore', name, changes: r.data.changes, dangerous: r.data.dangerous });
   };
 
   const waitForAgent = async () => {
-    setBusy('Restarting the agent…');
+    setBusy('Applying…');
     for (let i = 0; i < 40; i++) {
       await new Promise((r) => setTimeout(r, 750));
       try {
-        if (await load()) { setBusy(''); return notify('Applied. The agent restarted with the new settings.'); }
+        if (await load()) { setBusy(''); return notify('Saved and applied.'); }
       } catch { /* still restarting */ }
     }
     setBusy('');
-    notify('The agent did not come back in 30 seconds. Check scripts\\autostart.cmd status.');
+    notify('PhoneBox did not come back within 30 seconds. Use “Restart PhoneBox” in the Start menu.');
   };
 
   const apply = async (restart: boolean) => {
@@ -969,7 +1635,7 @@ export function SettingsApp() {
       setPending(null);
       if (r.data.restarting) return void waitForAgent();
       await load();
-      return notify(restart && !meta.supervised ? 'Saved. Restart the agent to apply it (scripts\\autostart.cmd stop, then start).' : 'Saved. The agent applies it the next time it restarts.');
+      return notify(restart && !meta.supervised ? 'Saved. Restart PhoneBox to apply it.' : 'Saved. It applies the next time PhoneBox restarts.');
     }
     if (r.status === 409) return notify('Tick the box to confirm the highlighted changes.');
     if (r.status === 400) { setPending(null); return notify(`Not saved: ${(r.data.errors ?? ['invalid']).join('; ')}`); }
@@ -980,39 +1646,34 @@ export function SettingsApp() {
   if (auth === 'signedout') {
     return (
       <div className="center card">
-        <h1 style={{ fontSize: 20, marginBottom: 8 }}>Sign in from this PC</h1>
-        <p className="help">This page can change what your PC runs, so it only opens through a one-time code. Run this on the PC:</p>
-        <p><span className="secret">scripts\settings.cmd</span></p>
-        <p className="help">It opens this page already signed in. (The code works once, for 60 seconds.)</p>
+        <h1>Open Settings from this PC</h1>
+        <p className="help">For your safety, Settings only opens from this PC. Use <b>PhoneBox Settings</b> in the Start menu, or run <span className="mono">scripts\settings.cmd</span>.</p>
       </div>
     );
   }
 
   const body = { d: draft, set };
-  const status = busy || notice?.msg || (problems.length ? `${problems.length} problem${problems.length > 1 ? 's' : ''} to fix before saving` : dirty ? 'You have unsaved changes' : 'All saved');
+  const status = busy || notice?.msg || (problems.length ? `${problems.length} thing${problems.length > 1 ? 's' : ''} to fix before saving` : dirty ? 'You have changes that are not saved yet' : 'Everything is saved');
+  const current = THEMES.find((t) => t.id === theme) ?? THEMES[0]!;
 
   return (
     <ErrCtx.Provider value={byPath}>
       <div className="app">
         <header className="top">
-          <div>
-            <h1>PhoneBox Safe settings</h1>
-            <div className="agentline" role="status"><i aria-hidden="true" />Connected to the agent on this PC</div>
-            <p>
-              Changes are checked, shown to you in plain language, and backed up before they are saved.{' '}
-              {meta.supervised ? 'The agent can restart itself to apply them.' : 'The agent was not started by the login script, so you will restart it yourself after saving.'}
-            </p>
+          <div className="brand">
+            <h1>PhoneBox</h1>
+            <span className="agentline" role="status"><Dot tone="good" />Running on this PC</span>
           </div>
           <div className="tools">
-          <SearchBox onPick={goToHit} />
-          <button className="btn" onClick={() => setStyleOpen(true)}><span className="swatches" aria-hidden="true">{(THEMES.find((t) => t.id === theme) ?? THEMES[0]!).swatches.map((c) => <i key={c} style={{ background: c }} />)}</span>Style</button>
-          <button className="btn quiet" onClick={() => setAsking({ title: 'Sign out?', body: dirty ? 'You have unsaved changes. They will be lost.' : 'You will need a new one-time code from scripts\\settings.cmd to come back.', label: 'Sign out', run: async () => { sessionStorage.removeItem(TOKEN_KEY); setAuth('signedout'); } })}>Sign out</button>
+            <SearchBox onPick={(h) => goToCard(h.tab, h.card)} />
+            <button className="btn" onClick={() => goToCard('settings', 'style')} aria-label={`Style: ${current.name}`}><span className="swatches" aria-hidden="true">{current.swatches.map((c) => <i key={c} style={{ background: c }} />)}</span>Style</button>
+            <button className="btn quiet" onClick={() => setAsking({ title: 'Sign out?', body: dirty ? 'Your unsaved changes will be lost.' : 'To come back, open PhoneBox Settings from the Start menu again.', label: 'Sign out', run: async () => { sessionStorage.removeItem(TOKEN_KEY); setAuth('signedout'); } })}>Sign out</button>
           </div>
         </header>
         {loadErrors.length > 0 && (
-          <section className="card">
-            <h2>The settings file has problems</h2>
-            <p className="help">The valid parts are in use; the rest were ignored. Saving here replaces the file (the old one is backed up).</p>
+          <section className="card warn-card">
+            <h2>Some settings could not be read</h2>
+            <p className="help">The rest are in use. Saving here writes a clean file and keeps the old one as an earlier version.</p>
             {loadErrors.map((e, i) => <div className="warnline" key={i}>{e}</div>)}
           </section>
         )}
@@ -1022,41 +1683,40 @@ export function SettingsApp() {
               <span key={t.id} style={{ display: 'contents' }}>
                 {t.group && <div className="group">{t.group}</div>}
                 <button aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
-                  {t.label}{tabErrors(t.prefix) > 0 && <span className="badge" aria-label={`${tabErrors(t.prefix)} problems`}>{tabErrors(t.prefix)}</span>}
+                  {t.label}{tabErrors(t.id) > 0 && <span className="badge" aria-label={`${tabErrors(t.id)} to fix`}>{tabErrors(t.id)}</span>}
                 </button>
               </span>
             ))}
-            <div className="note">The phone’s own settings (night dimming, world clocks, 24-hour clock) are on the phone, under the gear.</div>
+            <p className="nav-note">Night dimming and keeping the screen on are set on each phone, under the gear.</p>
           </nav>
           <main>
-            {tab === 'layout' && <LayoutEditor d={draft} set={set} jump={(t) => { setTab(t); window.scrollTo({ top: 0 }); }} shortcutsEditor={<Shortcuts {...body} />} />}
-            {tab === 'shortcuts' && <Shortcuts {...body} />}
-            {tab === 'rules' && <Rules {...body} />}
-            {tab === 'stats' && <Stats {...body} />}
-            {tab === 'controls' && <Controls {...body} />}
-            {tab === 'feeds' && <Feeds {...body} />}
-            {tab === 'cameras' && <Cameras {...body} />}
-            {tab === 'network' && <Network {...body} />}
-            {tab === 'phones' && <Phones notify={notify} ask={setAsking} />}
-            {tab === 'backups' && <Backups meta={meta} onRestore={(n) => void openRestore(n)} />}
-            {tab === 'activity' && <Activity />}
+            <h1 className="page-title">{TABS.find((t) => t.id === tab)?.label}</h1>
+            {tab === 'home' && <Home d={draft} meta={meta} go={goToCard} addShortcut={() => { setWidget('shortcuts'); setTab('widgets'); setPickFor('new'); }} />}
+            {tab === 'layout' && (
+              <LayoutEditor
+                d={draft} set={set} onSettings={(id) => { setWidget(id); setTab('widgets'); }} onView={(page, wide) => setView({ page, wide })} select={layoutSel}
+                preview={<div className="pv-block"><PhonePreview d={draft} page={view.page} wide={view.wide} theme={theme} /><SampleNote d={draft} page={view.page} open={(id) => { setWidget(id); setTab('widgets'); }} /></div>}
+              />
+            )}
+            {tab === 'widgets' && <WidgetsPage {...body} theme={theme} sel={widget} setSel={setWidget} notify={notify} pickFor={pickFor} setPickFor={setPickFor} showInLayout={(id) => { setLayoutSel(id); setTab('layout'); }} />}
+            {tab === 'settings' && <SettingsPage {...body} notify={notify} ask={setAsking} meta={meta} onRestore={(n) => void openRestore(n)} theme={theme} setTheme={setTheme} />}
           </main>
         </div>
       </div>
 
-      <div className="bar">
+      <div className="bar" data-dirty={dirty || undefined}>
         <div className={problems.length && !busy && !notice ? 'msg bad' : 'msg'} role="status" aria-live="polite">{status}</div>
         <div className="btns">
           {notice?.undo && <button className="btn" onClick={notice.undo}>Undo</button>}
-          {!busy && problems.length > 0 && <button className="btn" onClick={() => setProblemsOpen(true)}>Show problems</button>}
-          <button className="btn quiet" disabled={!dirty} onClick={discard}>Discard changes</button>
-          <button className="btn primary" disabled={!dirty || !!busy} onClick={() => void openReview()}>Review and save…</button>
+          {!busy && problems.length > 0 && <button className="btn" onClick={() => setProblemsOpen(true)}>Show what to fix</button>}
+          {dirty && <button className="btn quiet" onClick={discard}>Undo changes</button>}
+          <button className="btn primary" disabled={!dirty || !!busy} onClick={() => void openReview()}>Review and save</button>
         </div>
       </div>
 
       {problemsOpen && (
         <Dialog title={`${problems.length} thing${problems.length > 1 ? 's' : ''} to fix before saving`} className="modal" onClose={() => setProblemsOpen(false)}>
-          <p className="help">Each one jumps to the field it is about.</p>
+          <p className="help">Each one takes you to the setting it is about.</p>
           <div>
             {problems.map((p, i) => (
               <div className="problem" key={i}>
@@ -1070,38 +1730,38 @@ export function SettingsApp() {
       )}
 
       {pending && (
-        <Dialog title={pending.kind === 'restore' ? 'Restore this backup?' : 'Review your changes'} className="modal" dismissOnBackdrop={false} onClose={() => setPending(null)}>
-          <p className="help">This is exactly what will change.{pending.dangerous && ' Items marked “Dangerous” affect what this PC will run or allow.'}</p>
+        <Dialog title={pending.kind === 'restore' ? 'Restore this version?' : 'Check your changes'} className="modal" dismissOnBackdrop={false} onClose={() => setPending(null)}>
+          <p className="help">This is exactly what will change.{pending.dangerous && ' Changes marked “Check this” let the phone do more on this PC.'}</p>
           {pending.changes.map((c, i) => (
             <div key={i} className={c.danger ? 'chg danger' : 'chg'}>
               <span className="area">{c.area}</span>
               <span>{c.text}</span>
-              {c.danger && <span className="tag bad">Dangerous</span>}
+              {c.danger && <span className="tag bad">Check this</span>}
             </div>
           ))}
           {check.warnings.length > 0 && pending.kind === 'save' && check.warnings.map((w, i) => <div className="warnline" key={i}>Note: {w}</div>)}
           {pending.dangerous && (
-            <label className="check" style={{ marginTop: 14 }}>
+            <label className="check confirm">
               <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-              <span><b>I understand and want the dangerous changes.</b><small>They can make this PC run a program or allow an action from a phone.</small></span>
+              <span className="txt"><b>I want these changes.</b><small>They let the phone open a program or do something on this PC.</small></span>
             </label>
           )}
           <div className="foot">
             <button className="btn quiet" onClick={() => setPending(null)}>Cancel</button>
-            {meta.supervised && <button className="btn" disabled={(pending.dangerous && !ack) || !!busy} onClick={() => void apply(false)}>Save only</button>}
+            {meta.supervised && <button className="btn" disabled={(pending.dangerous && !ack) || !!busy} onClick={() => void apply(false)}>Save for later</button>}
             <button className="btn primary" disabled={(pending.dangerous && !ack) || !!busy} onClick={() => void apply(meta.supervised)}>{meta.supervised ? 'Save and apply' : 'Save'}</button>
           </div>
           <p className="consequence">
             {meta.supervised
-              ? 'Save and apply restarts the agent for about a second; phones reconnect by themselves. Save only applies the changes the next time it restarts.'
-              : 'The agent was not started by the login script, so restart it yourself afterwards to apply the changes.'}
+              ? 'Applying restarts PhoneBox for about a second; the phone reconnects by itself.'
+              : 'PhoneBox was started by hand, so restart it yourself to apply the changes.'}
           </p>
         </Dialog>
       )}
 
       {styleOpen && (
         <Dialog title="Style" className="modal" onClose={() => setStyleOpen(false)}>
-          <p className="help">How this page and the phone panel look on this device. Each device keeps its own choice.</p>
+          <p className="help">How this page and the phone look on this device. Each device keeps its own choice.</p>
           <StylePicker value={theme} onChange={setTheme} />
           <div className="foot"><button className="btn primary" onClick={() => setStyleOpen(false)}>Done</button></div>
         </Dialog>

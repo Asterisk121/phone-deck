@@ -88,3 +88,16 @@
 :root[data-theme="matrix"] .shortcut .sc-icon { filter: grayscale(1) brightness(1.15); opacity: .9; }
 :root[data-theme="matrix"] .tile .shortcuts .shortcut.has-app { flex-direction: column; }
 :root[data-theme="ink"] .lay .tile.tile:is([data-sw="xs"], [data-sw="s"]):not(.pwr) > .shortcuts > .shortcut.shortcut > .sc-main > span { overflow-wrap: normal !important; word-break: normal; font-size: 13px; }
+
+/* The Settings page's live preview: a picture of the phone, nothing in it can be pressed */
+html[data-preview] body { pointer-events: none; user-select: none; }
+html[data-preview] :is(.gear, .fs-gate, .toast) { display: none !important; }
+
+/* a single widget on the Settings page's Widgets view: only the tile, nothing behind it */
+html[data-preview][data-solo], html[data-preview][data-solo] body, html[data-preview][data-solo] :is(.shell, .page, .slide, .pg, .lay) { background: transparent !important; }
+html[data-preview][data-solo] body::before, html[data-preview][data-solo] body::after, html[data-preview][data-solo] :is(.pager, .banner) { display: none !important; }
+
+/* the smallest clock: the time stays on one line in every style, and Ink Wash's seal steps aside */
+.lay .tile.tile.clock[data-sw="xxs"] .time { white-space: nowrap; overflow-wrap: normal; font-size: min(17px, 19cqw); letter-spacing: 0; }
+.lay .tile.tile.clock[data-sw="xxs"] .time > * { white-space: nowrap; }
+:root[data-theme="ink"] .lay .tile.tile.clock[data-sw="xxs"]::after { display: none; }

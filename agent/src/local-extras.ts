@@ -204,6 +204,7 @@ export class LocalExtras {
   private gpuTool: string | null | undefined; // undefined = not looked for yet, null = none found
   private cpuPrev: { totals: Map<string, number>; t: number } | null = null;
   private readonly lastError = new Map<string, string>();
+  private readonly failStreak = new Map<string, number>();
   private timers: NodeJS.Timeout[] = [];
 
   constructor(o: ExtrasOptions = {}) {
@@ -350,8 +351,12 @@ export class LocalExtras {
     try {
       await fn();
       this.lastError.delete(name);
+      this.failStreak.delete(name);
     } catch (e) {
       const msg = String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 160);
+      const streak = (this.failStreak.get(name) ?? 0) + 1;
+      this.failStreak.set(name, streak);
+      if (streak < 2) return; // one slow run that the next one fixes is not worth a log line
       if (!quiet && this.lastError.get(name) !== msg) {
         this.lastError.set(name, msg);
         this.log(`stats: ${name}: ${msg}`);

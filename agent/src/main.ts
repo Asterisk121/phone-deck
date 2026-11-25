@@ -91,17 +91,21 @@ if (wifiCfg.enabled === true) {
 }
 
 // The Settings page can list and revoke enrolled Wi-Fi phones whenever a CA exists.
-const settingsPki = wifi?.pki ?? (existsSync(join(dataDir, 'wifi', 'ca.crt')) ? new WifiPki(join(dataDir, 'wifi')) : undefined);
+// always present, so Wi-Fi mode can be set up from the Settings page; it only creates files when asked
+const settingsPki = wifi?.pki ?? new WifiPki(join(dataDir, 'wifi'));
 // run-agent.cmd sets this and starts the agent again after exit code 75, so the page can offer "Save and restart".
 const supervised = process.env.PHONEBOX_SUPERVISED === '1';
 
+// the USB tunnel, filled in after the agent is listening; read by the Settings home page
+let tunnel: AdbTunnel | undefined;
+let adbFound = false;
 const shortcutIcons = new ShortcutIcons({ dir: join(dataDir, 'icons'), read: powerShellIconReader, log: (m) => console.log(m) });
 const agent = createAgent({
   dataDir,
   wifi,
   controls,
   cameras,
-  settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki },
+  settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '' }) }) },
   stats: () => ({ ...sampler.latest(), ...extras.latest(), ...feeds.latest(), ...devices.latest(), controls: controls.info }),
   panelDir: existsSync(join(panelDir, 'index.html')) ? panelDir : undefined,
   shortcuts: config.shortcuts ?? [],
@@ -135,11 +139,12 @@ if (wifi) {
 const adbCfg = config.adb ?? {};
 if (adbCfg.enabled !== false) {
   const adb = await resolveAdb(adbCandidates(process.env, adbCfg.path));
+  adbFound = !!adb;
   if (!adb) {
     console.log('adb not found, so the phone tunnel is off. Install Android platform-tools, or set its path on the Settings page.');
   } else {
     try {
-      new AdbTunnel({
+      tunnel = new AdbTunnel({
         adb,
         port,
         serial: adbCfg.serial,
@@ -147,7 +152,8 @@ if (adbCfg.enabled !== false) {
         fullscreen: adbCfg.fullscreen,
         browser: adbCfg.browser,
         log: (m) => console.log(m),
-      }).start();
+      });
+      tunnel.start();
       console.log(`adb: watching for phones (${adb})`);
     } catch (e) {
       console.log(`adb tunnel disabled: ${(e as Error).message}`);

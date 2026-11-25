@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GRID_COLS, MAX_COLS, MAX_PAGES, MAX_ROWS, metaFor, newPageId, pageTitle, resolveFull, spanLabel, spanOf, WIDGETS, withSpan, type Cfg, type Item, type OptionValue, type PageId, type Span, type WidgetMeta } from '../catalog';
 
 type Pages = Record<PageId, Item[]>;
@@ -7,7 +7,7 @@ type Pages = Record<PageId, Item[]>;
  * Arrange the phone like a homescreen: pick a page, drag the tiles into order, pick a size, hide what you do not
  * want, and open a tile to change its own options. The preview is a schematic of the grid, not a copy of the data.
  */
-export function LayoutEditor({ d, set, jump, shortcutsEditor }: { d: Cfg; set: (path: string, value: unknown) => void; jump: (tab: string) => void; shortcutsEditor: ReactNode }) {
+export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { d: Cfg; set: (path: string, value: unknown) => void; jump?: (tab: string) => void; shortcutsEditor?: ReactNode; onSettings: (id: string) => void; onView?: (page: PageId, wide: boolean) => void; select?: string | null; preview?: ReactNode }) {
   const cameras: { id: string; name: string }[] = (d.cameras?.items ?? []).filter((c: { id?: string }) => c.id).map((c: { id: string; name?: string }) => ({ id: c.id, name: c.name ?? c.id }));
   const res = resolveFull(d.layout, cameras);
   const pages: Pages = res.pages;
@@ -22,11 +22,19 @@ export function LayoutEditor({ d, set, jump, shortcutsEditor }: { d: Cfg; set: (
   // the preview shows a landscape screen (8 x 4 cells) or a phone held upright (4 wide); the choice is remembered
   const [wide, setWideNow] = useState(() => localStorage.getItem('phonebox.layoutPreview') !== 'upright');
   const setWide = (v: boolean) => { setWideNow(v); try { localStorage.setItem('phonebox.layoutPreview', v ? 'landscape' : 'upright'); } catch { /* private mode */ } };
-  const [q, setQ] = useState('');
+  const q: string = '';
+  const [pick, setPick] = useState('');
   // a tile being sized by its corner: shown at once, saved when the pointer is released
   const [ghost, setGhost] = useState<{ id: string; cols: number; rows: number } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const previewCols = wide ? GRID_COLS : GRID_COLS / 2;
+  // the live preview above follows the page and orientation shown here
+  useEffect(() => { onView?.(page, wide); }, [page, wide]); // eslint-disable-line react-hooks/exhaustive-deps
+  // arriving from the Widgets page with a widget to show: open its page and select it
+  useEffect(() => {
+    if (!select) return;
+    for (const p of order) if ((pages[p] ?? []).some((x) => x.w === select)) { setPage(p); setSel(select); break; }
+  }, [select]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commit = (next: Pages, o: { order?: PageId[]; names?: Record<PageId, string> } = {}) => {
     const nm = o.names ?? res.names;
@@ -148,11 +156,12 @@ export function LayoutEditor({ d, set, jump, shortcutsEditor }: { d: Cfg; set: (
     const m = metaFor(it.w, cameras); if (!m) return null;
     const live = ghost && ghost.id === it.w ? { cols: ghost.cols, rows: ghost.rows } : spanOf(it, m);
     const label = spanLabel(live);
+    const cell = dim ? undefined : { gridColumn: `span ${wide ? live.cols : Math.ceil(live.cols / 2)}`, gridRow: `span ${live.rows}` };
     return (
+      <div className="lt-cell" key={it.w} style={cell} data-dim={dim || undefined}>
       <button
-        key={it.w} type="button" draggable={!ghost} data-sel={sel === it.w} data-over={over === it.w} data-dim={dim || needsSetup(m)} data-sizing={ghost?.id === it.w} data-few={live.cols * live.rows <= 3}
+        type="button" draggable={!ghost} data-sel={sel === it.w} data-over={over === it.w} data-dim={dim || needsSetup(m)} data-sizing={ghost?.id === it.w} data-few={live.cols * live.rows <= 3}
         className="lt" aria-pressed={sel === it.w}
-        style={dim ? undefined : { gridColumn: `span ${wide ? live.cols : Math.ceil(live.cols / 2)}`, gridRow: `span ${live.rows}` }}
         aria-label={`${m.title}, ${label}${it.hidden ? ', hidden' : ''}${needsSetup(m) ? ', not set up yet' : ''}. Drag to move, arrow keys to reorder, shift and arrow keys to resize.`}
         onClick={() => setSel(it.w)}
         onDragStart={(e) => { setDrag(it.w); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.w); }}
@@ -175,126 +184,96 @@ export function LayoutEditor({ d, set, jump, shortcutsEditor }: { d: Cfg; set: (
         <small>{needsSetup(m) ? 'Not set up' : ghost?.id === it.w ? label : m.blurb}</small>
         {!dim && <span className="lt-grip" role="presentation" title="Drag to resize" onPointerDown={(e) => startResize(e, it, m)} onMouseDown={(e) => e.stopPropagation()} />}
       </button>
+      {!dim && (
+        <span className="lt-acts">
+          <button type="button" className="lt-act" aria-label={`${m.title} settings`} title="Widget settings" onClick={() => onSettings(it.w)}>
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          </button>
+          <button type="button" className="lt-act" aria-label={`Remove ${m.title} from this page`} title="Remove from this page" onClick={() => removeTile(it.w)}>
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>
+          </button>
+        </span>
+      )}
+      </div>
     );
   };
 
+  const removeTile = (id: string) => { patch(id, (x) => ({ ...x, hidden: true })); if (sel === id) setSel(null); };
   return (
-    <>
-      <section className="card wide layed" data-card="Phone layout" tabIndex={-1}>
-        <div className="lay-head">
-          <div>
-            <h2>Phone layout</h2>
-            <p className="help">Drag tiles to reorder them, open one to resize or change it. Changes appear on the phone as soon as you save, no restart needed.</p>
-          </div>
-          <div className="lay-tools">
-            <div className="seg" role="radiogroup" aria-label="Preview">
-              <button role="radio" aria-checked={wide} onClick={() => setWide(true)}>Landscape</button>
-              <button role="radio" aria-checked={!wide} onClick={() => setWide(false)}>Upright</button>
-            </div>
-            <button className="btn quiet" disabled={!d.layout} onClick={() => { set('layout', undefined); setSel(null); }}>Reset to default</button>
-          </div>
-        </div>
+    <section className="card wide layed" data-card="Phone layout" tabIndex={-1}>
+      <div className="lay-bar">
         <div className="lay-pages" role="tablist" aria-label="Phone pages">
           {order.map((p) => (
             <button
               key={p} role="tab" aria-selected={page === p} className="lp" data-drop={drag !== null}
-              onClick={() => { setPage(p); setConfirmDelete(false); }}
+              onClick={() => { setPage(p); setConfirmDelete(false); setSel(null); }}
               onDragOver={(e) => { if (drag) e.preventDefault(); }}
               onDrop={(e) => { e.preventDefault(); if (drag) { move(drag, p); setPage(p); } setDrag(null); }}
             >{title(p)}<small>{(pages[p] ?? []).filter((x) => !x.hidden).length}</small></button>
           ))}
-          {order.length < MAX_PAGES && <button className="lp add" onClick={addPage} aria-label="Add a page">+ Add page</button>}
+          {order.length < MAX_PAGES && <button className="lp add" onClick={addPage} aria-label="Add a page">+ Page</button>}
         </div>
-        <div className="lay-pagebar">
-          <label className="lay-rename"><span>Page name</span><input type="text" maxLength={20} value={res.names[page] ?? ''} placeholder={title(page)} onChange={(e) => renamePage(e.target.value)} /></label>
-          <button className="btn quiet" disabled={order.indexOf(page) === 0} onClick={() => shiftPage(-1)}>Move page earlier</button>
-          <button className="btn quiet" disabled={order.indexOf(page) === order.length - 1} onClick={() => shiftPage(1)}>Move page later</button>
-          <button className="btn quiet" disabled={order.length <= 1} onClick={() => (confirmDelete ? deletePage() : (setConfirmDelete(true), window.setTimeout(() => setConfirmDelete(false), 4000)))}>{confirmDelete ? 'Really delete? Widgets are kept, hidden' : 'Delete page'}</button>
+        <div className="seg" role="radiogroup" aria-label="Phone held">
+          <button role="radio" aria-checked={wide} onClick={() => setWide(true)}>Landscape</button>
+          <button role="radio" aria-checked={!wide} onClick={() => setWide(false)}>Upright</button>
         </div>
-        <div className="lay-body">
-          <div className="lay-phone" data-wide={wide}>
-            <div
-              ref={gridRef} className="lay-grid" data-wide={wide} aria-label={`${title(page)}`}
-              onDragOver={(e) => { if (drag) e.preventDefault(); }}
-              onDrop={(e) => { e.preventDefault(); if (drag) move(drag, page, null); setDrag(null); setOver(null); }}
-            >
-              {visible.map((it) => tile(it))}
-              {!visible.length && <div className="lay-empty">Nothing on this page. Drag a widget here, or add one from the list.</div>}
-            </div>
-          </div>
-          <div className="lay-side">
-            {selMeta && selItem ? (
-              <div className="lay-panel">
-                <div className="top"><h3>{selMeta.title}</h3><button className="btn quiet" onClick={() => setSel(null)}>Done</button></div>
-                <p className="help">{selMeta.blurb}</p>
-                {needsSetup(selMeta) && (
-                  <div className="warnline">
-                    This widget has nothing to show yet and stays off the phone. {selMeta.needs!.text}.{' '}
-                    <button className="btn" onClick={() => jump(selMeta.needs!.tab)}>Set it up</button>
-                  </div>
-                )}
-                <div className="f"><span className="lab">Size · {spanLabel(spanOf(selItem, selMeta))}</span>
-                  <span className="hint">Drag the corner of the tile in the preview. From the keyboard, select the tile and hold Shift with the arrow keys.</span>
-                </div>
-                <label className="check"><input type="checkbox" checked={!selItem.hidden} onChange={(e) => patch(selMeta.id, (it) => ({ ...it, hidden: e.target.checked ? undefined : true }))} /><span><b>Show on the phone</b></span></label>
-                <div className="f"><span className="lab">Page</span>
-                  <select value={selAt!.page} aria-label="Page" onChange={(e) => { const to = e.target.value as PageId; move(selMeta.id, to, null, false); setPage(to); }}>
-                    {order.map((p) => <option key={p} value={p}>{title(p)}</option>)}
-                  </select>
-                </div>
-                <div className="lay-move">
-                  <button className="btn" onClick={() => nudge(selMeta.id, -1)}>Move earlier</button>
-                  <button className="btn" onClick={() => nudge(selMeta.id, 1)}>Move later</button>
-                </div>
-                {(selMeta.options ?? []).map((o) => {
-                  const cur = selItem.opts?.[o.key];
-                  const setOpt = (v: OptionValue | undefined) => patch(selMeta.id, (it) => { const opts = { ...(it.opts ?? {}) }; if (v === undefined || v === '') delete opts[o.key]; else opts[o.key] = v; return { ...it, opts: Object.keys(opts).length ? opts : undefined }; });
-                  return (
-                    <label className="f" key={o.key}><span className="lab">{o.label}</span>
-                      {o.kind === 'choice'
-                        ? <select value={String(cur ?? '')} onChange={(e) => setOpt(e.target.value)}>{(o.choices ?? []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                        : o.kind === 'text' || o.kind === 'date'
-                        ? <input type={o.kind} maxLength={o.kind === 'text' ? (o.max ?? 40) : undefined} value={typeof cur === 'string' ? cur : ''} onChange={(e) => setOpt(e.target.value)} />
-                        : <input type="number" min={o.min} max={o.max} value={typeof cur === 'number' ? cur : ''} onChange={(e) => setOpt(e.target.value === '' ? undefined : Math.min(o.max ?? 99, Math.max(o.min ?? 1, Number(e.target.value))))} />}
-                      {o.help && <span className="hint">{o.help}</span>}
-                    </label>
-                  );
-                })}
-                {selMeta.id === 'shortcuts' && <div className="lay-embed">{shortcutsEditor}</div>}
-                {!needsSetup(selMeta) && selMeta.needs && <div className="lay-more"><button className="btn quiet" onClick={() => jump(selMeta.needs!.tab)}>Open this widget’s settings</button></div>}
-              </div>
-            ) : (
-              <div className="lay-panel idle">
-                <h3>Widgets</h3>
-                <p className="help">Pick a tile to customize it, or add one from the list.</p>
-                <input type="search" placeholder="Find a widget" aria-label="Find a widget" value={q} onChange={(e) => setQ(e.target.value)} />
-                <ul className="lay-lib">
-                  {library.map((m) => {
-                    const at = find(m.id);
-                    return (
-                      <li key={m.id}>
-                        <span><b>{m.title}</b><small>{at && at.page !== page ? `On ${title(at.page)}` : at?.page === page ? 'Hidden' : ''}{needsSetup(m) ? ' · not set up' : ''}</small></span>
-                        <button className="btn" onClick={() => { move(m.id, page); setSel(m.id); }}>Add</button>
-                      </li>
-                    );
-                  })}
-                  {!library.length && <li className="none">Everything is already on this page.</li>}
-                </ul>
-              </div>
-            )}
-          </div>
+      </div>
+      <div className="lay-pagebar">
+        <input className="lay-name" type="text" maxLength={20} aria-label="Page name" value={res.names[page] ?? ''} placeholder={`Name this page (${title(page)})`} onChange={(e) => renamePage(e.target.value)} />
+        <button className="btn quiet" disabled={order.indexOf(page) === 0} onClick={() => shiftPage(-1)} aria-label="Move this page earlier">‹ Earlier</button>
+        <button className="btn quiet" disabled={order.indexOf(page) === order.length - 1} onClick={() => shiftPage(1)} aria-label="Move this page later">Later ›</button>
+        <button className="btn quiet" disabled={order.length <= 1} onClick={() => (confirmDelete ? deletePage() : (setConfirmDelete(true), window.setTimeout(() => setConfirmDelete(false), 4000)))}>{confirmDelete ? 'Click again to delete' : 'Delete page'}</button>
+        <span className="lay-spacer" />
+        <div className="lay-add">
+          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Add a widget to this page">
+            <option value="">Add a widget…</option>
+            {library.slice().sort((a, b) => a.title.localeCompare(b.title)).map((m) => {
+              const at = find(m.id);
+              const elsewhere = at && at.page !== page && !(pages[at.page] ?? [])[at.i]?.hidden;
+              return <option key={m.id} value={m.id}>{m.title}{elsewhere ? ` (moves from ${title(at!.page)})` : ''}{needsSetup(m) ? ' · needs setting up' : ''}</option>;
+            })}
+          </select>
+          <button className="btn primary" disabled={!pick} onClick={() => { move(pick, page); setSel(pick); setPick(''); }}>Add</button>
         </div>
-        {hidden.length > 0 && (
-          <div className="lay-hidden"
+      </div>
+      {preview}
+      <div className="lay-body" data-side={!!(selMeta && selItem) || undefined}>
+        <div className="lay-phone" data-wide={wide}>
+          <div
+            ref={gridRef} className="lay-grid" data-wide={wide} aria-label={`${title(page)}`}
             onDragOver={(e) => { if (drag) e.preventDefault(); }}
-            onDrop={(e) => { e.preventDefault(); if (drag) patch(drag, (it) => ({ ...it, hidden: true })); setDrag(null); }}>
-            <span className="lab">Hidden on this page</span>
-            <div>{hidden.map((it) => tile(it, true))}</div>
+            onDrop={(e) => { e.preventDefault(); if (drag) move(drag, page, null); setDrag(null); setOver(null); }}
+          >
+            {visible.map((it) => tile(it))}
+            {!visible.length && <div className="lay-empty">Nothing on this page yet. Pick a widget from “Add a widget”.</div>}
           </div>
-        )}
-        {drag && <div className="lay-trash" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); patch(drag, (it) => ({ ...it, hidden: true })); setDrag(null); }}>Drop here to hide</div>}
-      </section>
-    </>
+        </div>
+        <div className="lay-side">
+          {selMeta && selItem ? (
+            <div className="lay-panel">
+              <div className="top"><h3>{selMeta.title}</h3><button className="btn quiet" onClick={() => setSel(null)}>Done</button></div>
+              {needsSetup(selMeta) && <div className="warnline">Not set up yet, so the phone leaves it out. The preview shows sample data.</div>}
+              <button className="btn primary" onClick={() => onSettings(selMeta.id)}>{needsSetup(selMeta) ? 'Set it up' : 'Widget settings'}</button>
+              <p className="help">Size {spanLabel(spanOf(selItem, selMeta))}. Drag the tile’s corner, or hold Shift with the arrow keys.</p>
+              <label className="f"><span className="lab">Page</span>
+                <select value={selAt!.page} onChange={(e) => { const to = e.target.value as PageId; move(selMeta.id, to, null); setPage(to); }}>
+                  {order.map((p) => <option key={p} value={p}>{title(p)}</option>)}
+                </select>
+              </label>
+              <div className="lay-move">
+                <button className="btn" onClick={() => nudge(selMeta.id, -1)}>Move earlier</button>
+                <button className="btn" onClick={() => nudge(selMeta.id, 1)}>Move later</button>
+              </div>
+              <button className="btn danger" onClick={() => removeTile(selMeta.id)}>Remove from this page</button>
+            </div>
+          ) : (
+            <div className="lay-panel idle"><p className="help">Select a tile to open its settings, move it to another page, or remove it.</p></div>
+          )}
+        </div>
+      </div>
+      {drag && <div className="lay-trash" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); removeTile(drag); setDrag(null); }}>Drop here to remove it from the page</div>}
+      <div className="row-btns end"><button className="btn quiet" disabled={!d.layout} onClick={() => { set('layout', undefined); setSel(null); }}>Reset to the original layout</button></div>
+    </section>
   );
 }
 

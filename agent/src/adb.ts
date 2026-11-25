@@ -64,6 +64,9 @@ export class AdbTunnel {
   private stopped = true;
   private lastError = '';
 
+  /** Phones that are plugged in and tunnelled right now, and the last problem talking to adb (for the Settings page). */
+  connected(): { phones: string[]; problem: string } { return { phones: [...this.seen], problem: this.lastError }; }
+
   constructor(o: AdbOptions) {
     if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) throw new Error('adb: bad port');
     if (o.serial && !SERIAL_RE.test(o.serial)) throw new Error('adb: bad serial');

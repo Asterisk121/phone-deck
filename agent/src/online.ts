@@ -17,7 +17,7 @@ export interface FeedsConfig {
    * method: Aladhan calculation method id (16 = Dubai, 4 = Umm Al-Qura, 2 = ISNA, 3 = MWL, 5 = Egypt ...).
    */
   prayer?: { latitude?: number; longitude?: number; method?: number; name?: string };
-  /** Frankfurter (European Central Bank rates). */
+  /** ExchangeRate-API's open rates (about 160 currencies, including AED; updated daily, no key). */
   currency?: { base: string; symbols: string[] };
   /** CoinGecko prices (display only). */
   crypto?: { ids: string[]; vs?: string };
@@ -143,8 +143,11 @@ export function parsePrayer(json: unknown, name: string, at: number): PrayerData
 
 export function parseCurrency(json: unknown, base: string, symbols: string[], at: number): CurrencyData | null {
   const j = obj(json), r = obj(j.rates);
+  if (j.result !== undefined && j.result !== 'success') return null;
   const rates = symbols.filter((s) => isNum(r[s])).map((s) => ({ symbol: s, rate: r[s] as number }));
-  return rates.length ? { base, date: clip(j.date, 10), rates, at } : null;
+  // ExchangeRate-API gives the update time in seconds; keep just the day, like the other feeds
+  const date = isNum(j.time_last_update_unix) ? new Date((j.time_last_update_unix as number) * 1000).toISOString().slice(0, 10) : clip(j.date, 10);
+  return rates.length ? { base, date, rates, at } : null;
 }
 
 export function parseCrypto(json: unknown, ids: string[], vs: string, at: number): CryptoData | null {
@@ -281,8 +284,8 @@ export class OnlineFeeds {
         this.feeds.push({
           name: 'currency', everyMs: 3 * 60 * MIN,
           run: async () => {
-            const url = `https://api.frankfurter.dev/v1/latest?${new URLSearchParams({ base: cur.base, symbols: symbols.join(',') })}`;
-            const r = parseCurrency(JSON.parse(await safeGet(this.fetchFn, url, hosts('api.frankfurter.dev'), 64 * 1024)), cur.base, symbols, this.now());
+            const url = `https://open.er-api.com/v6/latest/${encodeURIComponent(cur.base)}`;
+            const r = parseCurrency(JSON.parse(await safeGet(this.fetchFn, url, hosts('open.er-api.com'), 64 * 1024)), cur.base, symbols, this.now());
             if (!r) throw new Error('unexpected response');
             this.data.currency = r;
           },

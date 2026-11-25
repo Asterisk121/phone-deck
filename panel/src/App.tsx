@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
+import { PREVIEW, saveDisplay } from './api';
+import { withSamples } from './preview';
+import { applyTheme } from './theme';
 import { certMode, clearKey, saveLayout, dockerAction, powerAction, type PowerAction, clearNotices, dismissNotice, getKey, getShortcuts, getState, killProcess, media, run, setKey, type MediaAction, type Shortcut, type State } from './api';
 import { PageActive } from './active';
 import { Dashboard, type Ctx } from './dashboard';
@@ -237,6 +240,42 @@ export function App() {
   const saveTimer = useRef<number | undefined>(undefined);
   const [wakeUntil, setWakeUntil] = useState(0);
   const [settings, setSettings] = useSettings();
+  // the live preview on the Settings page: the unsaved layout, page and display choices arrive as messages
+  const [pv, setPv] = useState<{ layout?: Layout | null; page?: PageId; display?: State['display']; controls?: State['controls']; theme?: string } | null>(null);
+  useEffect(() => {
+    if (!PREVIEW) return;
+    document.documentElement.dataset.preview = '';
+    if (new URLSearchParams(location.search).has('solo')) document.documentElement.dataset.solo = '';
+    const on = (e: MessageEvent) => {
+      if (e.origin !== location.origin || e.data?.type !== 'pb-preview') return;
+      if (typeof e.data.theme === 'string') applyTheme(e.data.theme);
+      setPv(e.data);
+    };
+    window.addEventListener('message', on);
+    window.parent.postMessage({ type: 'pb-preview-ready' }, location.origin);
+    return () => window.removeEventListener('message', on);
+  }, []);
+  // clock style and world clocks are shared by every phone and kept on the PC; this phone's own copy is the fallback
+  const shared = (PREVIEW ? pv?.display : undefined) ?? state?.display;
+  const view = {
+    ...settings,
+    ...(shared?.clock24 !== undefined ? { clock24: shared.clock24 } : {}),
+    ...(shared?.clockFace ? { clockFace: shared.clockFace } : {}),
+    ...(shared?.worldClocks ? { worldClocks: shared.worldClocks } : {}),
+  };
+  const changeSettings = (patch: Partial<typeof settings>) => {
+    setSettings(patch);
+    const d: Record<string, unknown> = {};
+    for (const k of ['clock24', 'clockFace', 'worldClocks'] as const) if (k in patch) d[k] = patch[k];
+    if (Object.keys(d).length) void saveDisplay(d);
+  };
+  // the first time this phone meets a PC with no shared display choices, its own become the shared ones
+  const sharedSent = useRef(false);
+  useEffect(() => {
+    if (PREVIEW || !state || state.display || sharedSent.current) return;
+    sharedSent.current = true;
+    if (settings.clockFace !== 'digital' || !settings.clock24 || settings.worldClocks.length) void saveDisplay({ clock24: settings.clock24, clockFace: settings.clockFace, worldClocks: settings.worldClocks });
+  }, [state, settings]);
   const wake = useWakeLock();
   const fs = useFullscreen();
   const fsGate = useFullscreenGate();
@@ -282,7 +321,11 @@ export function App() {
         setState(s); setLastOk(Date.now()); setFails(0); setAuthLost(false);
       } catch (e) {
         if (!alive) return;
-        if ((e as Error).message === 'unauthorized') setAuthLost(true);
+        if ((e as Error).message === 'unauthorized') {
+          setAuthLost(true);
+          // the Settings page's preview with an expired sign-in: stop, so it never trips the agent's lockout
+          if (PREVIEW) { alive = false; window.clearInterval(id); }
+        }
         setFails((n) => n + 1);
       }
     };
@@ -364,7 +407,7 @@ export function App() {
   const onDismissNotice = (id: string) => { setState((s) => (s ? { ...s, notifications: s.notifications?.filter((n) => n.id !== id) } : s)); void dismissNotice(id); };
   const onClearNotices = () => { setState((s) => (s ? { ...s, notifications: [] } : s)); void clearNotices(); };
   const stale = fails >= 3;
-  const lastSeen = lastOk ? new Date(lastOk).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !settings.clock24 }) : null;
+  const lastSeen = lastOk ? new Date(lastOk).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !view.clock24 }) : null;
   const banner = authLost
     ? { warn: true, text: 'This phone is no longer paired with the PC.', action: !certMode() ? { label: 'Pair again', run: () => { clearKey(); setPaired(false); setAuthLost(false); } } : null }
     : stale
@@ -372,9 +415,13 @@ export function App() {
       : !state ? { warn: false, text: 'Connecting to your PC…', action: null } : null;
 
   // Arranged phones swipe through the owner's own pages; an untouched one has the five built-in pages (Devices only when the PC has something for it)
-  const owned = (draft ?? state?.layout) ? resolveFull(draft ?? state?.layout, state?.cameras) : null;
+  // in the preview, the layout being edited on the Settings page (null: the built-in arrangement) and sample data where none is set up
+  const liveLayout = PREVIEW && pv ? (pv.layout ?? undefined) : state?.layout;
+  const shown = PREVIEW && state ? withSamples(state, pv?.controls) : state;
+  const owned = (draft ?? liveLayout) ? resolveFull(draft ?? liveLayout, state?.cameras) : null;
   const pages: { id: PageId }[] = owned ? owned.order.map((id) => ({ id })) : PAGES.filter((p) => p.id !== 'devices' || hasDevices(state));
-  const page: PageId = pages.some((p) => p.id === settings.page) ? settings.page : (pages[0]?.id ?? 'home');
+  const want = PREVIEW && pv?.page ? pv.page : settings.page;
+  const page: PageId = pages.some((p) => p.id === want) ? want : (pages[0]?.id ?? 'home');
   const go = (p: PageId) => setSettings({ page: p });
   idleGo.current = () => {
     const typing = document.activeElement?.matches('input, textarea, select');
@@ -450,11 +497,11 @@ export function App() {
     window.setTimeout(() => setDraft(null), 6000);
   };
   const ctx: Ctx = {
-    state, updatedAt: lastOk, clock24: settings.clock24, clocks: settings.worldClocks, face: settings.clockFace, shortcuts, fit,
+    state: shown, updatedAt: lastOk, clock24: view.clock24, clocks: view.worldClocks, face: view.clockFace, shortcuts, fit,
     onRun, onMedia, onPower, powerPending, onEnd: setKillTarget, onContainer: setBoxTarget, onDismissNotice, onClearNotices, onToast: notify, openCamera: () => {},
   };
   // arranging: a local draft is shown at once and saved to the PC a moment after the last change
-  const arranged = !!(draft ?? state?.layout);
+  const arranged = !!(draft ?? liveLayout);
 
   return (
     <div className="shell">
@@ -497,14 +544,14 @@ export function App() {
           // every page stays built so a swipe only reveals it; the hidden ones are skipped by the renderer and cannot be reached
           <PageActive.Provider key={p.id} value={p.id === page}>
             <div className="pg" data-off={p.id === page ? undefined : ''} inert={p.id === page ? undefined : true} aria-hidden={p.id === page ? undefined : true}>
-              <Dashboard page={p.id} active={p.id === page} layout={state?.layout} ctx={ctx} onLongPress={startEdit} />
+              <Dashboard page={p.id} active={p.id === page} layout={liveLayout} ctx={ctx} onLongPress={startEdit} />
             </div>
           </PageActive.Provider>
         ))}
-        {!arranged && page === 'home' && <HomePage state={state} updatedAt={lastOk} face={settings.clockFace} onDismissNotice={onDismissNotice} clock24={settings.clock24} clocks={settings.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
-        {!arranged && page === 'system' && <SystemPage state={state} onEnd={setKillTarget} onContainer={setBoxTarget} />}
-        {!arranged && page === 'info' && <InfoPage state={state} clock24={settings.clock24} clocks={settings.worldClocks} onDismissNotice={onDismissNotice} onClearNotices={onClearNotices} />}
-        {!arranged && page === 'devices' && <DevicesPage state={state} onToast={notify} onPower={onPower} powerPending={powerPending} />}
+        {!arranged && page === 'home' && <HomePage state={shown} updatedAt={lastOk} face={view.clockFace} onDismissNotice={onDismissNotice} clock24={view.clock24} clocks={view.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
+        {!arranged && page === 'system' && <SystemPage state={shown} onEnd={setKillTarget} onContainer={setBoxTarget} />}
+        {!arranged && page === 'info' && <InfoPage state={shown} clock24={view.clock24} clocks={view.worldClocks} onDismissNotice={onDismissNotice} onClearNotices={onClearNotices} />}
+        {!arranged && page === 'devices' && <DevicesPage state={shown} onToast={notify} onPower={onPower} powerPending={powerPending} />}
         {!arranged && page === 'tools' && (fit ? (
           <FitRows layout={[[<Pomodoro key="p" />, <Timer key="t" />], [<Stopwatch key="s" />, <Breathing key="b" />, <Notes key="n" />]]} />
         ) : (
@@ -522,7 +569,7 @@ export function App() {
       <button className="pager" aria-label="Show all pages" aria-haspopup="dialog" onClick={() => setOverview(true)}>{pages.map((p) => <i key={p.id} data-on={p.id === page} />)}</button>
       <button className="gear" aria-label="Settings" aria-haspopup="dialog" onClick={() => setShowSettings(true)}><IconSliders /></button>
 
-      {fsGate.open && <button className="fs-gate" onClick={() => void fsGate.enter()}><span>Touch the screen for full screen</span></button>}
+      {fsGate.open && !PREVIEW && <button className="fs-gate" onClick={() => void fsGate.enter()}><span>Touch the screen for full screen</span></button>}
 
       <div className={toast?.bad ? 'toast bad' : 'toast'} role={toast?.bad ? 'alert' : 'status'} aria-live="polite" hidden={!toast}>
         {toast && (toast.bad ? <IconWarning /> : <IconCheck />)}
@@ -531,7 +578,7 @@ export function App() {
 
       {showSettings && (
         <SettingsSheet
-          s={settings} set={setSettings} wake={wake} fs={fs}
+          s={view} set={changeSettings} wake={wake} fs={fs}
           onArrange={state ? startEdit : undefined}
           onUnpair={!certMode() ? () => { clearKey(); setShowSettings(false); setPaired(false); } : undefined}
           onClose={() => setShowSettings(false)}
@@ -548,7 +595,7 @@ export function App() {
       )}
       {boxTarget && <ContainerSheet name={boxTarget} running={state?.containers?.find((c) => c.name === boxTarget)?.running} onClose={() => setBoxTarget(null)} />}
       {killTarget && <KillSheet name={killTarget} onClose={() => setKillTarget(null)} />}
-      <Night s={settings} wakeUntil={wakeUntil} />
+      {!PREVIEW && <Night s={settings} wakeUntil={wakeUntil} />}
     </div>
   );
 }

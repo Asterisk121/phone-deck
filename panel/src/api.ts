@@ -2,7 +2,9 @@
 const BASE = import.meta.env.DEV ? 'http://127.0.0.1:8765' : '';
 const KEY = 'phonebox.deviceKey';
 
-export const getKey = () => localStorage.getItem(KEY);
+/** The Settings page shows this panel in a frame as a live preview: it reads with the Settings sign-in and never acts. */
+export const PREVIEW = typeof location !== 'undefined' && new URLSearchParams(location.search).has('preview');
+export const getKey = () => (PREVIEW ? sessionStorage.getItem('phonebox.settingsToken') : localStorage.getItem(KEY));
 export const setKey = (k: string) => localStorage.setItem(KEY, k);
 export const clearKey = () => localStorage.removeItem(KEY);
 
@@ -13,6 +15,8 @@ export const clearKey = () => localStorage.removeItem(KEY);
 export const certMode = () => location.protocol === 'https:';
 
 export interface State {
+  /** how clocks look, the same on every phone (set on the PC or from any phone's settings sheet) */
+  display?: { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[] };
   metrics: { cpuPercent: number; memUsedPercent: number; uptimeSec: number; cores?: number[] };
   disks?: { name: string; usedPercent: number; freeGB: number; totalGB: number }[];
   net?: { rxBps: number; txBps: number } | null;
@@ -54,6 +58,7 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
   const cert = certMode();
   const key = getKey();
   if (!cert && !key) throw new Error('not paired');
+  if (PREVIEW && (init.method ?? 'GET') !== 'GET') return { status: 409, data: {} as T }; // the preview only looks
   const res = await fetch(BASE + path, {
     method: init.method ?? 'GET',
     headers: {
@@ -76,6 +81,9 @@ export async function getState(): Promise<State> {
   if (r.status === 401 || r.status === 403) throw new Error('unauthorized');
   if (r.status !== 200 || !r.data?.metrics) throw new Error('unavailable');
   return r.data;
+}
+export async function saveDisplay(display: Record<string, unknown>): Promise<boolean> {
+  try { return (await call('/api/display', { method: 'POST', body: { display } })).status === 200; } catch { return false; }
 }
 export const getShortcuts = async () => (await call<{ shortcuts: Shortcut[]; iconsPending?: boolean }>('/api/shortcuts')).data;
 

@@ -45,7 +45,7 @@ export const STACKABLE: [string, string][] = [['cpu', 'CPU'], ['memory', 'Memory
 
 export const WIDGETS: WidgetMeta[] = [
   // Home
-  { id: 'clock', title: 'Clock', blurb: 'Time, date and the Day Dial', page: 'home', size: 'l', options: [{ key: 'face', label: 'Face', kind: 'choice', choices: [['', 'Phone setting'], ['digital', 'Digital'], ['analog', 'Analog'], ['words', 'Words']] }] },
+  { id: 'clock', title: 'Clock', blurb: 'Time, date and the Day Dial', page: 'home', size: 'l', options: [{ key: 'face', label: 'Face', kind: 'choice', choices: [['', 'Same as every clock'], ['digital', 'Digital'], ['analog', 'Analog'], ['words', 'Words']] }] },
   { id: 'cpu', title: 'CPU', blurb: 'Processor load', page: 'home', size: 's' },
   { id: 'memory', title: 'Memory', blurb: 'Memory in use', page: 'home', size: 's' },
   { id: 'battery', title: 'PC battery', blurb: 'Laptop charge', page: 'home', size: 's', needs: { tab: 'stats', text: 'Turn on Battery under Widgets (laptops only)', test: (c) => c.stats?.battery !== false } },

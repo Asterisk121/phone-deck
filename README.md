@@ -3,7 +3,7 @@
 A hardened re-design of the PhoneBox idea (old Android phone as a desk panel), based on a
 static analysis of PhoneBox v0.9.5. See the risk table for what changed and why.
 
-- `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 158 tests.
+- `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 255 tests.
 - `panel/` — React + Vite phone UI. The agent serves its production build, so one process is enough.
 
 ## Run (production: one process)
@@ -51,10 +51,18 @@ Everything in `config.json` can be edited in a browser instead of by hand:
 scripts\settings.cmd
 ```
 
-It opens `http://127.0.0.1:8765/settings.html` already signed in. There are tabs for **Shortcuts**,
-**Rules**, **Widgets**, **PC actions** (media keys, ending programs), **Online widgets** (weather, prayer
-times, currency, crypto, news, calendar), **Network** (Wi-Fi mode, USB tunnel), **Phones & keys** (create and
-revoke device keys, webhook keys and enrolled Wi-Fi phones), **Backups** and **Activity** (the audit log).
+It opens `http://127.0.0.1:8765/settings.html` already signed in. The sections are written for anyone, not
+just the owner of the code:
+
+- **Home**: whether a phone is connected (and how), what is left to set up, and what the phone can do.
+- **Phone layout**: drag widgets into place, per page.
+- **Widgets**: what the PC shows, and what comes from the internet. Weather has a town search, so nobody types coordinates.
+- **Buttons**: shortcuts, added from a list of the PC's Start-menu apps (Store apps included), and what else the phone may control (media, sound, power, camera switch, closing programs).
+- **Connect a phone**: USB steps and status, Wi-Fi set up and phones added with buttons (the certificates are downloaded, or copied to a plugged-in phone), and every phone that can connect, with Remove.
+- **Advanced**: ping, Docker, security cameras, automation rules, webhook keys, USB and Wi-Fi port options.
+- **History**: what happened, in plain words, and earlier versions to restore.
+
+The `npm.cmd run wifi -- …` commands still work, but Settings now does the same.
 Problems appear next to the field they are about (and as a count on the section), and **Show problems** lists
 them with a jump to each. Nothing is saved until you press **Review and save** (or Ctrl+S), which lists every
 change in plain language. Changes that affect what this PC runs or allows (shortcut commands, rules,
@@ -87,7 +95,7 @@ for 30 seconds and is swallowed, so it cannot press a button underneath).
 
 Power buttons (off by default): under Settings > PC actions, "Power buttons" adds a Power widget (Devices page) with Shut down, Restart, Sleep and Lock, each of which you can switch on or off. Shut down, restart and sleep need a 1.5 s hold on the phone plus a separate single-use confirmation; a shutdown or restart waits 30 seconds and shows a Cancel button, which runs `shutdown /a`. Lock is one tap. Every program and argument is fixed in the agent, requests are rate limited (4 a minute), and each one is written to the audit log. Windows only.
 
-Styles: the panel and the Settings page come in four looks (Surreal and Manga are archived in panel/archive; Glazed Tile, Ink Wash and Dot Matrix are being redone with looks of their own), picked from the Style control (the phone's settings sheet, and the Style button at the top of the Settings page): Graphite Desk Radio (default, with a Day Dial under the clock showing prayer times, events and now), Glazed Tile, and four art styles: Ink Wash, Surreal, Manga and Dot Matrix. Every style draws the widgets in its own way, not just in its own colours: its own bars, charts, clock face and animated effects. Each style has its own colours, background, font, and motion (how tiles arrive, the idle background layer, the stat liquid and the page-swipe feel), all switched off for reduced motion. Fonts (Archivo, Bricolage Grotesque, Zen Old Mincho, Potta One, Reggae One, Gloock, Zen Kaku Gothic New, Dela Gothic One, Onest, Doto; open-licence) are bundled into the panel and served by the agent, so nothing loads from the internet. Each device remembers its own choice.
+Styles: the panel and the Settings page come in five looks, picked from the Style control (the phone's settings sheet, and the Style button at the top of the Settings page): Graphite Desk Radio (default, with a Day Dial under the clock showing prayer times, events and now), Glazed Tile, Ink Wash, Dot Matrix and Midnight Deck (Surreal and Manga are archived in panel/archive). Every style draws the widgets in its own way, not just in its own colours: its own bars, charts, clock face and animated effects. Each style has its own colours, background, font, and motion (how tiles arrive, the idle background layer, the stat liquid and the page-swipe feel), all switched off for reduced motion. Fonts (Archivo, Bricolage Grotesque, Zen Old Mincho, Potta One, Reggae One, Gloock, Zen Kaku Gothic New, Dela Gothic One, Onest, Doto; open-licence) are bundled into the panel and served by the agent, so nothing loads from the internet. Each device remembers its own choice.
 
 Glanceable by design: a banner says when the PC is unreachable (and since when) and the numbers dim so stale
 data is never mistaken for live; CPU, memory and battery have meters, and a chip row flags a full disk, low
@@ -139,7 +147,7 @@ for four intervals is hidden rather than shown stale. Put them under `"feeds"` i
 |---|---|---|
 | weather, air quality | Open-Meteo (no key) | the coordinates you typed |
 | prayer times | Aladhan (no key) | the same coordinates (or its own), and a calculation method |
-| currency | Frankfurter (European Central Bank rates) | the currency codes |
+| currency | ExchangeRate-API open rates (open.er-api.com, daily, about 160 currencies) | the base currency code |
 | crypto (display only) | CoinGecko (no key) | the coin ids |
 | news | Hacker News via Algolia | nothing beyond the request itself |
 | calendar | your own `.ics` link | the link (it is a secret: kept in `config.json`, never logged, public hosts only) |

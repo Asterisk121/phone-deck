@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { extname, join, resolve, sep } from 'node:path';
 import type { TLSSocket } from 'node:tls';
-import { describeChanges, Problems, validateLayout, type AppConfig, type ConfigStore, type LayoutConfig } from './config.ts';
+import { describeChanges, Problems, validateDisplay, validateLayout, type AppConfig, type ConfigStore, type DisplayConfig, type LayoutConfig } from './config.ts';
 import type { PcControls } from './controls.ts';
 import type { SettingsSessions } from './sessions.ts';
 import { lanAddresses, type DeviceRecord, type HostSet, type WifiPki } from './wifi.ts';
@@ -14,6 +14,8 @@ import type { CameraHub } from './cameras.ts';
 import { Notifications } from './notifications.ts';
 import { RuleEngine, type Rule } from './rules.ts';
 import { Shortcuts, type Runner, type ShortcutDef } from './shortcuts.ts';
+import type { FetchFn } from './online.ts';
+import { listAllApps, searchPlaces, wifiEnrol, wifiSetup, type AppEntry } from './settings-helpers.ts';
 
 export interface AgentOptions {
   dataDir: string;
@@ -24,6 +26,9 @@ export interface AgentOptions {
   shortcutIcons?: { get(id: string): string | undefined; readonly isPending: boolean };
   /** Browser origins allowed to call the API cross-origin (e.g. a dev panel). Default: none. */
   allowedOrigins?: string[];
+  /** How many times, and how often, to retry the main port while a previous agent still holds it. */
+  listenRetries?: number;
+  listenRetryMs?: number;
   port?: number;
   /** Failed logins within a minute before a one-minute lockout (default 8). */
   maxAuthFailures?: number;
@@ -51,8 +56,14 @@ export interface AgentOptions {
     supervised: boolean;
     /** exits the agent so the supervisor restarts it with the new config */
     restart: () => void;
-    /** lets the page list and revoke enrolled Wi-Fi phones */
+    /** lets the page set up Wi-Fi mode, enrol phones, and list and revoke them */
     pki?: WifiPki;
+    /** for the place search (tests pass a fake) */
+    fetchFn?: FetchFn;
+    /** lists programs for the shortcut picker (tests pass a fake) */
+    apps?: () => Promise<AppEntry[]> | AppEntry[];
+    /** the USB tunnel: whether adb was found and which phones are plugged in (null = tunnel turned off) */
+    usb?: () => { found: boolean; phones: string[]; problem?: string } | null;
   };
   /**
    * Wi-Fi mode: a second, HTTPS listener that accepts ONLY phones presenting a client certificate
@@ -82,7 +93,7 @@ const MIME: Record<string, string> = {
 
 const PANEL_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; " +
-  "img-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "img-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"; // framed only by its own Settings page (the live preview)
 
 const MAX_BODY = 16 * 1024;
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):(\d{1,5})$/;
@@ -118,13 +129,22 @@ export function createAgent(opts: AgentOptions): Agent {
   const values = new Map<string, string>();
   const notices = opts.notifications ?? new Notifications();
   let layoutSaves: number[] = [];
-  let layoutCache: { at: number; layout: LayoutConfig | undefined } | null = null;
-  /** The arrangement of widgets, read live from config.json so a change shows without a restart. */
-  function currentLayout(): LayoutConfig | undefined {
-    if (!opts.settings) return undefined;
+  let layoutCache: { at: number; layout: LayoutConfig | undefined; display: DisplayConfig | undefined } | null = null;
+  let lastPhone: { at: number; via: 'usb' | 'wifi' } | null = null;
+  /** The arrangement of widgets (and the shared display choices), read live from config.json so a change shows without a restart. */
+  function liveConfig() {
     const now = Date.now();
-    if (!layoutCache || now - layoutCache.at > 2000) layoutCache = { at: now, layout: opts.settings.store.load().config.layout };
-    return layoutCache.layout;
+    if (!layoutCache || now - layoutCache.at > 2000) {
+      const c = opts.settings!.store.load().config;
+      layoutCache = { at: now, layout: c.layout, display: c.display };
+    }
+    return layoutCache;
+  }
+  function currentLayout(): LayoutConfig | undefined {
+    return opts.settings ? liveConfig().layout : undefined;
+  }
+  function currentDisplay(): DisplayConfig | undefined {
+    return opts.settings ? liveConfig().display : undefined;
   }
   const auditThrottle = new Map<string, number>(); // keeps a busy slider from flooding the audit log
   const allowedOrigins = new Set(opts.allowedOrigins ?? []);
@@ -157,7 +177,7 @@ export function createAgent(opts: AgentOptions): Agent {
       'Content-Type': type,
       'Content-Security-Policy': PANEL_CSP,
       'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'DENY',
+      'X-Frame-Options': 'SAMEORIGIN',
       'Referrer-Policy': 'no-referrer',
       'Cache-Control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
     });
@@ -209,7 +229,8 @@ export function createAgent(opts: AgentOptions): Agent {
       need(p, 'admin', 'device');
       const s = opts.stats ? opts.stats() : { metrics: snapshot(), disks: [], net: null, top: [] };
       const layout = currentLayout();
-      return [200, { ...s, values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}) }];
+      const display = currentDisplay();
+      return [200, { ...s, values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
     }
     if (m === 'GET' && path === '/api/shortcuts') {
       need(p, 'admin', 'device');
@@ -321,6 +342,29 @@ export function createAgent(opts: AgentOptions): Agent {
         layoutSaves.push(nowMs);
         audit.record(p.id, 'layout.save', Object.keys(l.pages).map((pg) => `${pg} ${(l.pages[pg] ?? []).filter((i) => !i.hidden).length}`).join(', ').slice(0, 300));
         return [200, { ok: true, layout: l }];
+      }
+    }
+    if (path === '/api/display') {
+      // The clock style and world clocks every phone shows. A phone may change these (and nothing else) from its settings sheet.
+      need(p, 'admin', 'device');
+      if (!opts.settings) throw new HttpError(404, 'not found');
+      if (m === 'GET') return [200, { display: currentDisplay() ?? {} }];
+      if (m === 'POST') {
+        const body = await readJson(req, 4 * 1024);
+        const nowMs = Date.now();
+        layoutSaves = layoutSaves.filter((t) => nowMs - t < 60_000);
+        if (layoutSaves.length >= 30) throw new HttpError(429, 'slow down');
+        const pr = new Problems();
+        const dsp = validateDisplay(body.display, pr);
+        if (!dsp || pr.errors.length) return [400, { errors: pr.errors }];
+        const S = opts.settings;
+        const cfg = S.store.load().config;
+        const merged = { ...(cfg.display ?? {}), ...dsp };
+        S.store.save({ ...cfg, display: merged }, { backup: false });
+        layoutCache = null;
+        layoutSaves.push(nowMs);
+        audit.record(p.id, 'display.save', Object.keys(dsp).join(', '));
+        return [200, { ok: true, display: merged }];
       }
     }
     if (path === '/api/audio/devices') {
@@ -593,7 +637,39 @@ export function createAgent(opts: AgentOptions): Agent {
       }];
     }
     if (m === 'GET' && path === '/api/settings/wifi/devices') {
-      return [200, { devices: (S.pki?.listDevices() ?? []).map(({ id, name, createdAt, notAfter }) => ({ id, name, createdAt, notAfter })), available: !!S.pki }];
+      return [200, { devices: (S.pki?.listDevices() ?? []).map(({ id, name, createdAt, notAfter }) => ({ id, name, createdAt, notAfter })), available: !!S.pki?.hasCa() }];
+    }
+    if (m === 'GET' && path === '/api/settings/status') {
+      return [200, {
+        phone: lastPhone ? { secondsAgo: Math.round((Date.now() - lastPhone.at) / 1000), via: lastPhone.via } : null,
+        usb: S.usb?.() ?? null,
+        wifi: { setUp: !!S.pki?.hasCa(), listening: !!wifiServer?.listening, enrolled: S.pki?.listDevices().length ?? 0 },
+      }];
+    }
+    if (m === 'GET' && path === '/api/settings/apps') {
+      return [200, { apps: await (S.apps ?? listAllApps)() }];
+    }
+    if (m === 'GET' && path === '/api/settings/places') {
+      const q = new URL(req.url ?? '/', 'http://localhost').searchParams.get('q') ?? '';
+      try {
+        return [200, { places: await searchPlaces(S.fetchFn ?? (fetch as FetchFn), q) }];
+      } catch {
+        throw new HttpError(502, 'the place search did not answer');
+      }
+    }
+    if (m === 'POST' && path === '/api/settings/wifi/setup') {
+      if (!S.pki) throw new HttpError(404, 'not available');
+      const r = wifiSetup(S.pki);
+      audit.record(p.id, 'wifi.setup', r.created ? 'created the Wi-Fi certificate authority' : 'checked the Wi-Fi certificates');
+      return [200, r];
+    }
+    if (m === 'POST' && path === '/api/settings/wifi/devices') {
+      if (!S.pki?.hasCa()) throw new HttpError(409, 'set up Wi-Fi first');
+      const body = await readJson(req);
+      const name = typeof body.name === 'string' ? body.name : 'phone';
+      const r = await wifiEnrol(S.pki, name, body.push === true);
+      audit.record(p.id, 'wifi.enrolled', `${r.device.name} (${r.device.id})${r.pushed ? ', files copied over USB' : ''}`);
+      return [201, r];
     }
     if (m === 'DELETE' && path.startsWith('/api/settings/wifi/devices/')) {
       if (!S.pki) throw new HttpError(404, 'Wi-Fi mode is not set up');
@@ -712,6 +788,8 @@ export function createAgent(opts: AgentOptions): Agent {
           throw new HttpError(401, 'authentication required');
         }
       }
+      // for the Settings home page: when a phone last talked to this PC, and how
+      if (principal.role === 'device') lastPhone = { at: Date.now(), via: transport === 'lan' ? 'wifi' : 'usb' };
 
       // Live camera video: a long-lived response, so it is answered here instead of through route().
       const cam = req.method === 'GET' ? /^\/api\/camera\/([a-z0-9-]{1,24})\/stream$/.exec(pathname) : null;
@@ -802,12 +880,25 @@ export function createAgent(opts: AgentOptions): Agent {
       }),
     listen: () =>
       new Promise((resolve, reject) => {
-        server.once('error', reject);
-        // Loopback only. There is deliberately no option to bind another interface.
-        server.listen(opts.port ?? 0, '127.0.0.1', () => {
-          const a = server.address();
-          resolve(typeof a === 'object' && a ? a.port : 0);
-        });
+        // After a restart the previous agent can hold the port for a moment: wait for it (up to ~15 s)
+        // instead of crashing and being restarted 10 s later.
+        let tries = 0;
+        const attempt = () => {
+          const onError = (e: NodeJS.ErrnoException) => {
+            if (e.code === 'EADDRINUSE' && opts.port && ++tries < (opts.listenRetries ?? 30)) {
+              if (tries === 1) console.log(`port ${opts.port} is still in use; waiting for it to be free`);
+              setTimeout(attempt, opts.listenRetryMs ?? 500);
+            } else reject(e);
+          };
+          server.once('error', onError);
+          // Loopback only. There is deliberately no option to bind another interface.
+          server.listen(opts.port ?? 0, '127.0.0.1', () => {
+            server.off('error', onError);
+            const a = server.address();
+            resolve(typeof a === 'object' && a ? a.port : 0);
+          });
+        };
+        attempt();
       }),
     close: () =>
       new Promise((resolve) => {

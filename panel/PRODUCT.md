@@ -37,7 +37,7 @@ The phone only ever sends the id of a shortcut or a fixed action; the commands l
 
 ## Brand Commitments
 
-The name is PhoneBox Safe. The owner wants a look with personality: default style Graphite Desk Radio (warm graphite, one orange live signal, a Day Dial), with Glazed Tile, Ink Wash, Surreal, Manga and Dot Matrix selectable from a Style control in both surfaces. Binding: nothing that reads as a dark blue dashboard, neon or gamer glow, hard to read at a distance, or childish. Drawn SVG icons (no emoji), bento-style tiles. No other brand assets or voice rules were set.
+The name is PhoneBox Safe. The owner wants a look with personality: default style Graphite Desk Radio (warm graphite, one orange live signal, a Day Dial), with Glazed Tile, Ink Wash, Dot Matrix and Midnight Deck selectable from a Style control in both surfaces (Surreal and Manga were retired). The Settings page must be usable by someone who is not technical: plain words, pick from lists instead of typing paths or coordinates, advanced options folded away. Binding: nothing that reads as a dark blue dashboard, neon or gamer glow, hard to read at a distance, or childish. Drawn SVG icons (no emoji), bento-style tiles. No other brand assets or voice rules were set.
 
 ## Evidence on Hand
 

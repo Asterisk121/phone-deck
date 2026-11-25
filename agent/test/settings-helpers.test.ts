@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { ConfigStore } from '../src/config.ts';
+import { createAgent, type Agent } from '../src/server.ts';
+import { SettingsSessions } from '../src/sessions.ts';
+import { listApps } from '../src/settings-helpers.ts';
+import { WifiPki } from '../src/wifi.ts';
+
+describe('listApps', () => {
+  it('lists Start menu and desktop programs once each, without uninstallers or help files', () => {
+    const root = mkdtempSync(join(tmpdir(), 'pb-apps-'));
+    const start = join(root, 'AppData', 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    mkdirSync(join(start, 'Steam'), { recursive: true });
+    writeFileSync(join(start, 'Steam', 'Steam.lnk'), 'x');
+    writeFileSync(join(start, 'Steam', 'Uninstall Steam.lnk'), 'x');
+    writeFileSync(join(start, 'Notes.txt'), 'x');
+    const desk = join(root, 'Me', 'Desktop');
+    mkdirSync(desk, { recursive: true });
+    writeFileSync(join(desk, 'WhatsApp.lnk'), 'x');
+    writeFileSync(join(desk, 'steam.lnk'), 'x');
+    const apps = listApps({ APPDATA: join(root, 'AppData'), USERPROFILE: join(root, 'Me') });
+    assert.deepEqual(apps.map((a) => a.name), ['Steam', 'WhatsApp']);
+    assert.match(apps[0]!.path, /Steam\.lnk$/);
+  });
+});
+
+describe('settings helper routes', () => {
+  let agent: Agent;
+  let port: number;
+  let admin: string;
+  let device: string;
+  let token: string;
+  let pki: WifiPki;
+  const seen: string[] = [];
+  const call = (method: string, path: string, tok: string | null, body?: unknown) =>
+    fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: { ...(tok ? { Authorization: `Bearer ${tok}` } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+  before(async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pb-helpers-'));
+    pki = new WifiPki(join(dir, 'wifi'));
+    const fetchFn = (async (url: string) => {
+      seen.push(url);
+      return new Response(JSON.stringify({ results: [{ name: 'Dubai', admin1: 'Dubai', country: 'United Arab Emirates', latitude: 25.07725, longitude: 55.30927 }, { name: 'bad' }] }), { status: 200 });
+    }) as never;
+    agent = createAgent({
+      dataDir: dir, shortcuts: [], runner: async () => {}, maxAuthFailures: 1000,
+      settings: { store: new ConfigStore(dir, 0), sessions: new SettingsSessions(), supervised: false, restart: () => {}, pki, fetchFn, apps: () => [{ name: 'Chrome', path: 'C:\\x\\Chrome.lnk' }] },
+    });
+    port = await agent.listen();
+    admin = readFileSync(join(dir, 'admin.key'), 'utf8').trim();
+    device = ((await (await call('POST', '/api/pair', admin, { name: 'phone' })).json()) as { secret: string }).secret;
+    const code = ((await (await call('POST', '/api/settings/session', admin, {})).json()) as { code: string }).code;
+    token = ((await (await call('POST', '/api/settings/exchange', null, { code })).json()) as { token: string }).token;
+  });
+  after(async () => { await agent.close(); });
+
+  it('lists programs for the shortcut picker', async () => {
+    const r = await call('GET', '/api/settings/apps', token);
+    assert.equal(r.status, 200);
+    assert.deepEqual(((await r.json()) as { apps: unknown[] }).apps, [{ name: 'Chrome', path: 'C:\\x\\Chrome.lnk' }]);
+  });
+
+  it('finds places by name and sends only the name', async () => {
+    const r = await call('GET', '/api/settings/places?q=Dubai', token);
+    assert.equal(r.status, 200);
+    const { places } = (await r.json()) as { places: { name: string; latitude: number; longitude: number }[] };
+    assert.deepEqual(places, [{ name: 'Dubai', region: 'Dubai', country: 'United Arab Emirates', latitude: 25.08, longitude: 55.31 }]);
+    assert.equal(new URL(seen[0]!).hostname, 'geocoding-api.open-meteo.com');
+    assert.equal(new URL(seen[0]!).searchParams.get('name'), 'Dubai');
+  });
+
+  it('sets up Wi-Fi and enrols a phone by button', async () => {
+    assert.equal(((await (await call('GET', '/api/settings/wifi/devices', token)).json()) as { available: boolean }).available, false);
+    assert.equal((await call('POST', '/api/settings/wifi/devices', token, { name: 'Kitchen phone' })).status, 409);
+    const s = await call('POST', '/api/settings/wifi/setup', token, {});
+    assert.equal(s.status, 200);
+    assert.equal(((await s.json()) as { created: boolean }).created, true);
+    const e = await call('POST', '/api/settings/wifi/devices', token, { name: 'Kitchen phone' });
+    assert.equal(e.status, 201);
+    const body = (await e.json()) as { device: { name: string }; password: string; files: { name: string; base64: string }[] };
+    assert.equal(body.device.name, 'Kitchen phone');
+    assert.ok(body.password.length >= 8);
+    assert.deepEqual(body.files.map((f) => f.name.replace(/-[0-9a-f]{4}\.p12$/, '.p12')), ['phonebox-ca.crt', 'phonebox-kitchen-phone.p12']);
+    assert.ok(Buffer.from(body.files[1]!.base64, 'base64').length > 100);
+    assert.equal(pki.listDevices().length, 1);
+    // a second setup keeps the same CA
+    assert.equal(((await (await call('POST', '/api/settings/wifi/setup', token, {})).json()) as { created: boolean }).created, false);
+  });
+
+  it('is closed to phones and to anyone not signed in', async () => {
+    for (const path of ['/api/settings/apps', '/api/settings/places?q=x']) {
+      assert.notEqual((await call('GET', path, device)).status, 200);
+      assert.notEqual((await call('GET', path, null)).status, 200);
+    }
+    assert.notEqual((await call('POST', '/api/settings/wifi/setup', device, {})).status, 200);
+  });
+});
+
+describe('shared display choices', () => {
+  it('a phone can set the clock style and world clocks, and every phone gets them back', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pb-display-'));
+    const store = new ConfigStore(dir, 0);
+    const agent = createAgent({ dataDir: dir, shortcuts: [], runner: async () => {}, maxAuthFailures: 1000, settings: { store, sessions: new SettingsSessions(), supervised: false, restart: () => {} } });
+    const port = await agent.listen();
+    const admin = readFileSync(join(dir, 'admin.key'), 'utf8').trim();
+    const call = (method: string, path: string, tok: string, body?: unknown) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { Authorization: `Bearer ${tok}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const phone = ((await (await call('POST', '/api/pair', admin, { name: 'phone' })).json()) as { secret: string }).secret;
+    assert.equal((await call('POST', '/api/display', phone, { display: { clockFace: 'analog', worldClocks: ['Europe/London', 'Asia/Tokyo'] } })).status, 200);
+    assert.equal((await call('POST', '/api/display', phone, { display: { clock24: false } })).status, 200);
+    const st = (await (await call('GET', '/api/state', phone)).json()) as { display: unknown };
+    assert.deepEqual(st.display, { clockFace: 'analog', worldClocks: ['Europe/London', 'Asia/Tokyo'], clock24: false });
+    assert.deepEqual(store.load().config.display, { clockFace: 'analog', worldClocks: ['Europe/London', 'Asia/Tokyo'], clock24: false });
+    for (const bad of [{ clockFace: 'sundial' }, { worldClocks: ['Mars/Olympus'] }, { worldClocks: Array(7).fill('UTC') }, { shortcuts: [] }]) {
+      assert.equal((await call('POST', '/api/display', phone, { display: bad })).status, 400, JSON.stringify(bad));
+    }
+    await agent.close();
+  });
+});

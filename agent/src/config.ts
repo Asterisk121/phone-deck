@@ -44,7 +44,11 @@ export interface AppConfig {
   feeds?: FeedsConfig;
   cameras?: CamerasConfig;
   layout?: LayoutConfig;
+  display?: DisplayConfig;
 }
+
+/** How widgets show the time, shared by every phone: set on the Settings page, or from a phone's own settings sheet. */
+export interface DisplayConfig { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[] }
 
 export interface Validation { config: AppConfig; errors: string[]; warnings: string[] }
 
@@ -109,6 +113,26 @@ export function cameraUrlOk(raw: string): boolean {
   }
   if (h.includes(':')) return h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
   return /^[a-z0-9-]+\.(local|lan|home|internal)$/.test(h);
+}
+
+/** Checks the shared display choices. Used by config.json and by the phone's own settings sheet. */
+export function validateDisplay(input: unknown, p: Problems, at = 'display'): DisplayConfig | undefined {
+  if (!isObj(input)) { p.err(at, 'must be an object'); return undefined; }
+  onlyKeys(input, ['clock24', 'clockFace', 'worldClocks'], at, p);
+  const out: DisplayConfig = {};
+  const c24 = bool(input.clock24, `${at}.clock24`, p);
+  if (c24 !== undefined) out.clock24 = c24;
+  if (input.clockFace !== undefined) {
+    if (input.clockFace === 'digital' || input.clockFace === 'analog' || input.clockFace === 'words') out.clockFace = input.clockFace;
+    else p.err(`${at}.clockFace`, 'must be digital, analog or words');
+  }
+  if (input.worldClocks !== undefined) {
+    const list = input.worldClocks;
+    const zoneOk = (z: unknown) => { if (typeof z !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+){0,2}$/.test(z) || z.length > 40) return false; try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
+    if (!Array.isArray(list) || list.length > 6 || !list.every(zoneOk)) p.err(`${at}.worldClocks`, 'must be up to six time zones, like Europe/London');
+    else out.worldClocks = list as string[];
+  }
+  return out;
 }
 
 /** Checks the arrangement of widgets. Used by config.json and by the phone's own "edit layout" endpoint. */
@@ -180,7 +204,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
   const p = new Problems();
   const out: AppConfig = {};
   if (!isObj(input)) { p.err('config', 'must be a JSON object'); return { config: out, errors: p.errors, warnings: p.warnings }; }
-  onlyKeys(input, ['shortcuts', 'rules', 'adb', 'stats', 'wifi', 'controls', 'feeds', 'cameras', 'layout'], '', p);
+  onlyKeys(input, ['shortcuts', 'rules', 'adb', 'stats', 'wifi', 'controls', 'feeds', 'cameras', 'layout', 'display'], '', p);
 
   // shortcuts
   const ids = new Set<string>();
@@ -358,6 +382,12 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
     }
   }
 
+  // display (clock style and world clocks, the same on every phone)
+  if (input.display !== undefined) {
+    const dsp = validateDisplay(input.display, p);
+    if (dsp) out.display = dsp;
+  }
+
   // layout (where each widget sits on the phone)
   if (input.layout !== undefined) {
     const l = validateLayout(input.layout, p);
@@ -522,7 +552,8 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^stats\.deviceBatteries$/, (n) => n === true],
     [/^cameras\.path$/, () => true],
   ];
-  for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds'] as const) {
+  const NICE: Record<string, string> = { 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks' };
+  for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds', 'display'] as const) {
     const b = flat(before[area] ?? {}, area);
     const a = flat(after[area] ?? {}, area);
     for (const key of new Set([...Object.keys(b), ...Object.keys(a)])) {
@@ -531,7 +562,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
       const d = DANGER.some(([re, f]) => re.test(key) && f(a[key], b[key]));
       out.push({
         area: area[0]!.toUpperCase() + area.slice(1),
-        text: mask ? `${key.slice(area.length + 1)}: changed (hidden)` : `${key.slice(area.length + 1)}: ${show(b[key])} to ${show(a[key])}`,
+        text: mask ? `${key.slice(area.length + 1)}: changed (hidden)` : `${NICE[key] ?? key.slice(area.length + 1)}: ${show(b[key])} to ${show(a[key])}`,
         danger: d,
       });
     }
