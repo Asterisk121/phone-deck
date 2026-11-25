@@ -75,11 +75,13 @@ Someone who has never seen a terminal must be able to set it up.
   - **The package:** Node is bundled (no install needed on the target PC). There's a tray app (status lamp; Open Settings; open the panel; restart; start when I sign in; quit), built with the compiler that ships with Windows.
   - **The installer:** Inno Setup, per user, no admin rights. It adds two Start menu entries (Phone Deck, Phone Deck Settings) and an optional start at sign-in. The uninstaller asks whether to delete the settings, keys and history.
   - **Tested on this PC:** a silent install ran the agent on its own Node, the phone connected (full screen, 9 tiles), and a silent uninstall left nothing behind and kept the settings.
+  - **Renamed to Phone Deck** (25 Nov). The data folder, saved keys and the existing startup shortcut keep their old names.
+  - **Getting adb:** when adb is missing, Settings shows "Get the USB tool". It uses winget if the PC has it, otherwise Google's zip goes into the data folder. The USB tunnel then starts without a restart. Covered by tests; not yet run for real, because this PC already has adb.
+  - **Wi-Fi firewall:** once Wi-Fi is on, Settings reads the rule (no admin needed) and offers "Allow on home networks". That adds an inbound rule for the Wi-Fi port only, private networks only, for Phone Deck's Node only, through the Windows administrator prompt. Tried for real on 25 Nov: the owner approved the prompt, and Windows added an inbound rule for TCP 8766, private networks, `C:\Program Files\nodejs\node.exe`. The check matches the program too, so an installed copy with its own `node.exe` asks again rather than wrongly showing "allowed".
+  - **Updates:** Settings, About shows the version and checks the GitHub release page only when asked. It is off until `releases` in `agent/package.json` names the repository (phase 5).
 - **Left:**
-  - fetching adb on first run (winget, or a download with consent);
-  - the Wi-Fi firewall rule, requested only when Wi-Fi is turned on;
-  - an update check in Settings;
-  - testing on a clean PC or Windows account.
+  - testing on a clean PC or Windows account (with you);
+  - removing the firewall rule on uninstall (needs the administrator prompt, so maybe only when the rule exists).
 
 - **Agent build:** compile the TypeScript to one JavaScript file at build time (esbuild, used only during the build). Ship it with the official `node.exe` (MIT licence). No runtime dependencies are added.
 - **Tray app:** a small native tray icon showing connected and phone status. Its menu opens Settings and the panel, shows the pairing QR code, restarts the agent, toggles start at login, and quits. It can be compiled with the .NET compiler that ships with Windows, so no SDK install is needed.

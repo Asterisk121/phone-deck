@@ -710,6 +710,8 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
   const [push, setPush] = useState(true);
   const [enrolled, setEnrolled] = useState<Enrolment | null>(null);
   const [busy, setBusy] = useState('');
+  const [adbDone, setAdbDone] = useState('');
+  const [firewall, setFirewall] = useState<'allowed' | 'missing' | 'unknown' | null>(null);
   const load = useCallback(async () => {
     const [a, c, w] = await Promise.all([api<PhoneAddresses>('GET', '/api/settings/addresses'), api<Cfg>('GET', '/api/credentials'), api<Cfg>('GET', '/api/settings/wifi/devices')]);
     if (a.status === 200) setAddr(a.data);
@@ -730,6 +732,27 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
     await load();
     if (!d.wifi?.enabled) set('wifi.enabled', true);
     notify('Wi-Fi is set up. Save your changes to turn it on.');
+  };
+  const getAdb = async () => {
+    setBusy('adb');
+    const r = await api<Cfg>('POST', '/api/settings/usb/install', {});
+    setBusy('');
+    if (r.status !== 200) return notify(`Could not get the USB tool: ${r.data?.error ?? 'no answer'}.`);
+    setAdbDone(r.data.via === 'winget' ? 'Installed with winget.' : 'Downloaded from Google.');
+    notify('The USB tool is ready. Plug in the phone.');
+  };
+  const wifiSaved = !!addr?.wifi.on;
+  useEffect(() => {
+    if (!wifiSaved) return;
+    void api<Cfg>('GET', '/api/settings/wifi/firewall').then((r) => setFirewall(r.status === 200 ? r.data.state : 'unknown'));
+  }, [wifiSaved]);
+  const allowFirewall = async () => {
+    setBusy('firewall');
+    const r = await api<Cfg>('POST', '/api/settings/wifi/firewall', {});
+    setBusy('');
+    if (r.status !== 200) return notify(`${r.data?.error ?? 'Windows could not add the rule'}.`.replace(/^\w/, (c) => c.toUpperCase()));
+    setFirewall(r.data.state);
+    notify(r.data.state === 'allowed' ? 'Phones on your home Wi-Fi can now reach this PC.' : 'Windows did not confirm the rule.');
   };
   const enrol = async () => {
     setBusy('enrol');
@@ -752,6 +775,13 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
     <>
       <Card wide id="usb" title="With a USB cable" help="The simplest way: the phone stays charged and nothing goes over your network.">
         <div className="status-line"><Dot tone={usbState.tone} /><span>{usbState.text}</span></div>
+        {st?.usb && !st.usb.found && (
+          <div className="getadb">
+            <p className="help">Phone Deck needs Google’s free Android platform-tools to talk to the phone over the cable. It is about 7 MB. Phone Deck uses winget if this PC has it, otherwise it downloads the tools from Google. By continuing you accept <a href="https://developer.android.com/studio/releases/platform-tools" target="_blank" rel="noreferrer">Google’s terms</a>.</p>
+            <div className="row-btns"><button className="btn primary" disabled={busy === 'adb'} onClick={() => void getAdb()}>{busy === 'adb' ? 'Getting the USB tool… (up to a minute)' : 'Get the USB tool'}</button></div>
+          </div>
+        )}
+        {adbDone && st?.usb?.found && <p className="help">{adbDone}</p>}
         <ol className="howto">
           <li>On the phone, open <b>Settings › About phone</b> and tap <b>Build number</b> seven times to unlock Developer options.</li>
           <li>In <b>Settings › Developer options</b>, turn on <b>USB debugging</b>.</li>
@@ -779,6 +809,13 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
             <Toggle label="Let phones connect over Wi-Fi" help="Opens a second, certificate-only door on this PC’s home network." value={wifiOn} onChange={(v) => set('wifi.enabled', v ? true : undefined)} />
             {wifiOn && addr?.wifi.addresses.map((x) => <Copyable key={x.url} label={x.name} text={x.url} />)}
             {wifiOn && !addr?.wifi.on && <div className="warnline">Save and apply your changes to start listening on Wi-Fi.</div>}
+            {wifiOn && addr?.wifi.on && firewall === 'allowed' && <div className="status-line"><Dot tone="good" /><span>Windows Firewall lets phones on your home network in.</span></div>}
+            {wifiOn && addr?.wifi.on && firewall === 'missing' && (
+              <div className="warnline">
+                Windows Firewall may block phones on Wi-Fi. Allowing it opens only the Phone Deck port, only on networks marked private, and Windows asks for administrator approval.
+                <div className="row-btns"><button className="btn" disabled={busy === 'firewall'} onClick={() => void allowFirewall()}>{busy === 'firewall' ? 'Waiting for Windows…' : 'Allow on home networks'}</button></div>
+              </div>
+            )}
             {addr?.wifi.restartNeeded && <div className="warnline">This PC has a new network address. Save and apply, or restart Phone Deck, to use it.</div>}
             <h3 className="gh">Add a phone</h3>
             {!enrolled ? (
@@ -1358,9 +1395,40 @@ function WidgetsPage(p: SectionProps & { theme: string; sel: string; setSel: (id
   );
 }
 
+// ----------------------------------------------------------------------------------------------- About and updates
+interface UpdateInfo { current: string; configured: boolean; latest?: string; newer?: boolean; url?: string }
+function About() {
+  const [info, setInfo] = useState<{ version: string; updates: boolean } | null>(null);
+  const [res, setRes] = useState<UpdateInfo | null>(null);
+  const [state, setState] = useState<'' | 'busy' | 'error'>('');
+  useEffect(() => { void api<{ version: string; updates: boolean }>('GET', '/api/settings/about').then((r) => { if (r.status === 200) setInfo(r.data); }); }, []);
+  const check = async () => {
+    setState('busy');
+    const r = await api<UpdateInfo>('POST', '/api/settings/updates', {});
+    if (r.status !== 200) return setState('error');
+    setState(''); setRes(r.data);
+  };
+  const safeUrl = res?.url && /^https:\/\/github\.com\//.test(res.url) ? res.url : undefined;
+  return (
+    <section className="card wide" data-card="about" tabIndex={-1}>
+      <h2>About</h2>
+      <p className="help">Phone Deck {info?.version ?? ''}. It never updates by itself: checking only asks the release page, and you choose whether to install.</p>
+      {info && !info.updates ? <p className="help">Update checks start once Phone Deck has a public release page.</p> : (
+        <>
+          <div className="row-btns"><button className="btn" disabled={state === 'busy' || !info} onClick={() => void check()}>{state === 'busy' ? 'Checking…' : 'Check for updates'}</button></div>
+          {state === 'error' && <div className="warnline">The release page did not answer. Try again later.</div>}
+          {res && state !== 'error' && (res.newer
+            ? <div className="status-line"><Dot tone="warn" /><span>Phone Deck {res.latest} is out. {safeUrl && <a href={safeUrl} target="_blank" rel="noreferrer">Open the release page</a>}</span></div>
+            : <div className="status-line"><Dot tone="good" /><span>{res.latest ? `You have the newest version (${res.latest}).` : 'No releases are published yet.'}</span></div>)}
+        </>
+      )}
+    </section>
+  );
+}
+
 // ----------------------------------------------------------------------------------------------- Settings: one page
 function SettingsPage(p: SectionProps & { notify: (m: string) => void; ask: (a: Ask) => void; meta: Meta; onRestore: (n: string) => void; theme: string; setTheme: (t: string) => void }) {
-  const toc: [string, string][] = [['usb', 'Phone connection'], ['style', 'Style'], ['rules', 'Automation'], ['system', 'System'], ['activity', 'History']];
+  const toc: [string, string][] = [['usb', 'Phone connection'], ['style', 'Style'], ['rules', 'Automation'], ['system', 'System'], ['activity', 'History'], ['about', 'About']];
   const jump = (id: string) => document.querySelector<HTMLElement>(`main section[data-card="${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   return (
     <>
@@ -1377,6 +1445,7 @@ function SettingsPage(p: SectionProps & { notify: (m: string) => void; ask: (a: 
       </section>
       <Advanced d={p.d} set={p.set} notify={p.notify} only={['usb-adv', 'wifi-adv', 'cameras']} />
       <History d={p.d} meta={p.meta} onRestore={p.onRestore} />
+      <About />
     </>
   );
 }
@@ -1408,7 +1477,7 @@ const INDEX: Hit[] = [
   { tab: 'widgets', card: 'ping', label: 'Ping (latency)', words: 'latency router internet host' },
   { tab: 'widgets', card: 'containers', label: 'Docker containers', words: 'docker container' },
   { tab: 'widgets', card: 'device-batteries', label: 'Bluetooth batteries', words: 'headphones mouse keyboard bluetooth' },
-  { tab: 'settings', card: 'usb', label: 'Connect with a USB cable', words: 'cable usb debugging adb plug android connect phone' },
+  { tab: 'settings', card: 'usb', label: 'Connect with a USB cable', words: 'cable usb debugging adb platform-tools install plug android connect phone' },
   { tab: 'settings', card: 'wifi', label: 'Connect over Wi-Fi', words: 'wifi wireless certificate network lan' },
   { tab: 'settings', card: 'phones', label: 'Your phones (remove a lost phone)', words: 'devices remove revoke lost phone keys pair' },
   { tab: 'settings', card: 'style', label: 'Style', words: 'theme look colours graphite glazed ink dot matrix midnight' },
@@ -1419,6 +1488,7 @@ const INDEX: Hit[] = [
   { tab: 'settings', card: 'wifi-adv', label: 'Wi-Fi port', words: 'port bind 8766 network address' },
   { tab: 'settings', card: 'activity', label: 'What happened (activity)', words: 'audit history log who changed' },
   { tab: 'settings', card: 'backups', label: 'Earlier versions (restore)', words: 'backup undo restore previous' },
+  { tab: 'settings', card: 'about', label: 'Version and updates', words: 'about version update upgrade new release check' },
 ];
 
 function find(q: string): Hit[] {

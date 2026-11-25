@@ -182,12 +182,14 @@ export class AdbTunnel {
 }
 
 /** Where adb might live, most specific first. */
-export function adbCandidates(env: NodeJS.ProcessEnv, configured?: string | null): string[] {
+export function adbCandidates(env: NodeJS.ProcessEnv, configured?: string | null, dataDir?: string): string[] {
   const out: string[] = [];
   if (configured) out.push(configured);
   if (env.PHONEBOX_ADB) out.push(env.PHONEBOX_ADB);
   out.push('adb'); // resolved through PATH
   const exe = process.platform === 'win32' ? 'adb.exe' : 'adb';
+  // the copy the Settings page downloaded from Google, when winget was not available
+  if (dataDir && existsSync(join(dataDir, 'platform-tools', exe))) out.push(join(dataDir, 'platform-tools', exe));
   if (env.LOCALAPPDATA) {
     const pkgs = join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages');
     try {

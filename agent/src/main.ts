@@ -12,6 +12,8 @@ import { SystemSampler } from './sampler.ts';
 import { powerShellIconReader, ShortcutIcons } from './icons.ts';
 import { shortcutLauncher } from './launch.ts';
 import { createAgent } from './server.ts';
+import { allowFirewall, firewallState, installAdb } from './setup-tools.ts';
+import { checkForUpdate, readVersion } from './updates.ts';
 import { SettingsSessions } from './sessions.ts';
 import { detectHosts, WifiPki } from './wifi.ts';
 
@@ -99,13 +101,17 @@ const supervised = process.env.PHONEBOX_SUPERVISED === '1';
 // the USB tunnel, filled in after the agent is listening; read by the Settings home page
 let tunnel: AdbTunnel | undefined;
 let adbFound = false;
+const build = readVersion(join(import.meta.dirname, '..'));
 const shortcutIcons = new ShortcutIcons({ dir: join(dataDir, 'icons'), read: powerShellIconReader, log: (m) => console.log(m) });
 const agent = createAgent({
   dataDir,
   wifi,
   controls,
   cameras,
-  settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '' }) }) },
+  settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '' }) }),
+    installAdb: async () => { const r = await installAdb(dataDir); await startUsb(); if (!adbFound) throw new Error('adb was installed but could not be started'); return r; },
+    firewall: { state: () => firewallState(wifiCfg.port ?? 8766, process.execPath), allow: () => allowFirewall(wifiCfg.port ?? 8766, process.execPath) },
+    updates: { version: build.version, configured: !!build.repo, check: () => checkForUpdate(build.version, build.repo) } },
   stats: () => ({ ...sampler.latest(), ...extras.latest(), ...feeds.latest(), ...devices.latest(), controls: controls.info }),
   panelDir: existsSync(join(panelDir, 'index.html')) ? panelDir : undefined,
   shortcuts: config.shortcuts ?? [],
@@ -118,7 +124,7 @@ const agent = createAgent({
 
 const port = await agent.listen();
 void shortcutIcons.load(config.shortcuts ?? []);
-console.log(`Phone Deck agent on http://127.0.0.1:${port}`);
+console.log(`Phone Deck ${build.version} agent on http://127.0.0.1:${port}`);
 console.log(`admin key file: ${join(dataDir, 'admin.key')}`);
 console.log(existsSync(join(panelDir, 'index.html'))
   ? `panel: open http://127.0.0.1:${port}/   settings: run scripts\\settings.cmd`
@@ -136,28 +142,31 @@ if (wifi) {
 }
 
 // Phone tunnel: plug the phone in and it just works (adb reverse for this one port, nothing else).
-const adbCfg = config.adb ?? {};
-if (adbCfg.enabled !== false) {
-  const adb = await resolveAdb(adbCandidates(process.env, adbCfg.path));
+// Started again by the Settings page after it fetches adb, so no restart is needed.
+async function startUsb(): Promise<void> {
+  const adbCfg = config.adb ?? {};
+  if (adbCfg.enabled === false || tunnel) return;
+  const adb = await resolveAdb(adbCandidates(process.env, adbCfg.path, dataDir));
   adbFound = !!adb;
   if (!adb) {
-    console.log('adb not found, so the phone tunnel is off. Install Android platform-tools, or set its path on the Settings page.');
-  } else {
-    try {
-      tunnel = new AdbTunnel({
-        adb,
-        port,
-        serial: adbCfg.serial,
-        openOnConnect: adbCfg.openOnConnect,
-        fullscreen: adbCfg.fullscreen,
-        browser: adbCfg.browser,
-        log: (m) => console.log(m),
-        pairCode: (serial) => agent.pairCode(`Phone ${serial.slice(0, 12)}`),
-      });
-      tunnel.start();
-      console.log(`adb: watching for phones (${adb})`);
-    } catch (e) {
-      console.log(`adb tunnel disabled: ${(e as Error).message}`);
-    }
+    console.log('adb not found, so the phone tunnel is off. Get it from the Settings page (Phone connection).');
+    return;
+  }
+  try {
+    tunnel = new AdbTunnel({
+      adb,
+      port,
+      serial: adbCfg.serial,
+      openOnConnect: adbCfg.openOnConnect,
+      fullscreen: adbCfg.fullscreen,
+      browser: adbCfg.browser,
+      log: (m) => console.log(m),
+      pairCode: (serial) => agent.pairCode(`Phone ${serial.slice(0, 12)}`),
+    });
+    tunnel.start();
+    console.log(`adb: watching for phones (${adb})`);
+  } catch (e) {
+    console.log(`adb tunnel disabled: ${(e as Error).message}`);
   }
 }
+await startUsb();

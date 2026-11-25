@@ -42,6 +42,8 @@ describe('settings helper routes', () => {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
 
+  let installs = 0;
+  let allowed = false;
   before(async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pb-helpers-'));
     pki = new WifiPki(join(dir, 'wifi'));
@@ -51,7 +53,9 @@ describe('settings helper routes', () => {
     }) as never;
     agent = createAgent({
       dataDir: dir, shortcuts: [], runner: async () => {}, maxAuthFailures: 1000,
-      settings: { store: new ConfigStore(dir, 0), sessions: new SettingsSessions(), supervised: false, restart: () => {}, pki, fetchFn, apps: () => [{ name: 'Chrome', path: 'C:\\x\\Chrome.lnk' }] },
+      settings: { store: new ConfigStore(dir, 0), sessions: new SettingsSessions(), supervised: false, restart: () => {}, pki, fetchFn, apps: () => [{ name: 'Chrome', path: 'C:\\x\\Chrome.lnk' }],
+        installAdb: async () => { installs++; return { via: 'winget' as const }; },
+        firewall: { state: async () => (allowed ? 'allowed' : 'missing'), allow: async () => { allowed = true; } } },
     });
     port = await agent.listen();
     admin = readFileSync(join(dir, 'admin.key'), 'utf8').trim();
@@ -94,12 +98,27 @@ describe('settings helper routes', () => {
     assert.equal(((await (await call('POST', '/api/settings/wifi/setup', token, {})).json()) as { created: boolean }).created, false);
   });
 
+  it('gets adb and allows the Wi-Fi port by button', async () => {
+    const r = await call('POST', '/api/settings/usb/install', token, {});
+    assert.equal(r.status, 200);
+    assert.equal(((await r.json()) as { via: string }).via, 'winget');
+    assert.equal(installs, 1);
+    assert.equal(((await (await call('GET', '/api/settings/wifi/firewall', token)).json()) as { state: string }).state, 'missing');
+    const f = await call('POST', '/api/settings/wifi/firewall', token, {});
+    assert.equal(((await f.json()) as { state: string }).state, 'allowed');
+  });
+
   it('is closed to phones and to anyone not signed in', async () => {
-    for (const path of ['/api/settings/apps', '/api/settings/places?q=x']) {
+    for (const path of ['/api/settings/apps', '/api/settings/places?q=x', '/api/settings/wifi/firewall']) {
       assert.notEqual((await call('GET', path, device)).status, 200);
       assert.notEqual((await call('GET', path, null)).status, 200);
     }
     assert.notEqual((await call('POST', '/api/settings/wifi/setup', device, {})).status, 200);
+    for (const path of ['/api/settings/usb/install', '/api/settings/wifi/firewall']) {
+      assert.notEqual((await call('POST', path, device, {})).status, 200);
+      assert.notEqual((await call('POST', path, null, {})).status, 200);
+    }
+    assert.equal(installs, 1);
   });
 });
 

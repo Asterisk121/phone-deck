@@ -443,3 +443,8 @@ h1, h2, h3, .card > h2, .lay-panel h3, .w-head h2 { font-weight: 600; }
 .setup-body { max-width: 640px; }
 .setup-body h2 { font-size: 20px; margin-bottom: 6px; }
 .plain-link { text-decoration: none; }
+
+/* first-run helpers: get adb, allow the Wi-Fi port */
+.getadb { margin: 12px 0 4px; }
+.getadb a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.warnline .row-btns { margin-top: 8px; }

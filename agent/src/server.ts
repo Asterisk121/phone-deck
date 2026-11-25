@@ -16,6 +16,7 @@ import { Notifications } from './notifications.ts';
 import { RuleEngine, type Rule } from './rules.ts';
 import { Shortcuts, type Runner, type ShortcutDef } from './shortcuts.ts';
 import type { FetchFn } from './online.ts';
+import type { UpdateInfo } from './updates.ts';
 import { listAllApps, searchPlaces, wifiEnrol, wifiSetup, type AppEntry } from './settings-helpers.ts';
 
 export interface AgentOptions {
@@ -65,6 +66,12 @@ export interface AgentOptions {
     apps?: () => Promise<AppEntry[]> | AppEntry[];
     /** the USB tunnel: whether adb was found and which phones are plugged in (null = tunnel turned off) */
     usb?: () => { found: boolean; phones: string[]; problem?: string } | null;
+    /** fetches adb (winget, or Google's zip) and starts the USB tunnel; absent = no button */
+    installAdb?: () => Promise<{ via: 'winget' | 'download' }>;
+    /** the Windows Firewall rule for the Wi-Fi port: read it, or add it (Windows asks for admin rights) */
+    firewall?: { state: () => Promise<'allowed' | 'missing' | 'unknown'>; allow: () => Promise<void> };
+    /** this build's version, and a check of the release page that runs only when asked */
+    updates?: { version: string; configured: boolean; check: () => Promise<UpdateInfo> };
   };
   /**
    * Wi-Fi mode: a second, HTTPS listener that accepts ONLY phones presenting a client certificate
@@ -663,6 +670,44 @@ export function createAgent(opts: AgentOptions): Agent {
         throw new HttpError(502, 'the place search did not answer');
       }
     }
+    if (m === 'GET' && path === '/api/settings/about') {
+      return [200, { version: S.updates?.version ?? '', updates: !!S.updates?.configured }];
+    }
+    if (m === 'POST' && path === '/api/settings/updates') {
+      if (!S.updates) throw new HttpError(404, 'not available');
+      try {
+        return [200, await S.updates.check()];
+      } catch {
+        throw new HttpError(502, 'the release page did not answer');
+      }
+    }
+    if (m === 'POST' && path === '/api/settings/usb/install') {
+      if (!S.installAdb) throw new HttpError(404, 'not available');
+      if (adbInstalling) throw new HttpError(409, 'already getting the USB tool');
+      adbInstalling = true;
+      try {
+        const r = await S.installAdb();
+        audit.record(p.id, 'usb.adb-installed', r.via === 'winget' ? 'Android platform-tools from winget' : 'Android platform-tools downloaded from Google');
+        return [200, r];
+      } catch (e) {
+        audit.record(p.id, 'usb.adb-failed', (e as Error).message.slice(0, 200));
+        throw new HttpError(502, (e as Error).message);
+      } finally { adbInstalling = false; }
+    }
+    if (m === 'GET' && path === '/api/settings/wifi/firewall') {
+      return [200, { state: S.firewall ? await S.firewall.state() : 'unknown' }];
+    }
+    if (m === 'POST' && path === '/api/settings/wifi/firewall') {
+      if (!S.firewall) throw new HttpError(404, 'not available');
+      try {
+        await S.firewall.allow();
+      } catch (e) {
+        throw new HttpError(502, (e as Error).message);
+      }
+      const state = await S.firewall.state();
+      audit.record(p.id, 'wifi.firewall', state === 'allowed' ? 'allowed the Wi-Fi port on private networks' : 'tried to allow the Wi-Fi port');
+      return [200, { state }];
+    }
     if (m === 'POST' && path === '/api/settings/wifi/setup') {
       if (!S.pki) throw new HttpError(404, 'not available');
       const r = wifiSetup(S.pki);
@@ -689,6 +734,7 @@ export function createAgent(opts: AgentOptions): Agent {
 
   type Transport = 'loopback' | 'lan';
   let wifiServer: HttpsServer | undefined;
+  let adbInstalling = false;
   let certTimer: NodeJS.Timeout | undefined;
   const deniedAt = new Map<string, number>(); // throttles audit entries for refused certificates
 
