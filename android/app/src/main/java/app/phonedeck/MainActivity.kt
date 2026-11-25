@@ -13,7 +13,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.net.http.SslError
 import android.webkit.ClientCertRequest
+import android.webkit.SslErrorHandler
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -59,7 +61,12 @@ class MainActivity : ComponentActivity() {
             return@registerForActivityResult
         }
         prefs.url = pairing.url
+        prefs.caPin = pairing.ca
         prefs.certAlias = null
+        if (pairing.ca != null && !Pinning.caInstalled(pairing.ca)) {
+            showAway("Install the Phone Deck certificate first: Settings › Security › Encryption & credentials › Install a certificate › CA certificate, then pick phonebox-ca.crt.")
+            return@registerForActivityResult
+        }
         retryMs = 2_000L
         // the panel swaps a one-time code for its own key (only over the USB tunnel; Wi-Fi phones use their certificate)
         // a query makes this a real page load even when the panel is already open (a #-only change would not reload it)
@@ -162,6 +169,12 @@ class MainActivity : ComponentActivity() {
             retryMs = min(retryMs * 2, 30_000L)
         }
 
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            // only this PC's own certificate, signed by the pinned Phone Deck CA, gets through; anything else is refused
+            if (sameOrigin(Uri.parse(error.url)) && Pinning.accepts(error, prefs.caPin, error.url)) handler.proceed()
+            else { Log.w(TAG, "refused a certificate for ${error.url} (error ${error.primaryError})"); handler.cancel() }
+        }
+
         override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
             // the PC asks for this phone's certificate over Wi-Fi; the owner picks it once, Android remembers the grant
             val saved = prefs.certAlias
@@ -223,7 +236,7 @@ class MainActivity : ComponentActivity() {
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(button("Try again") { retryMs = 2_000L; open(prefs.url) })
             row.addView(button("Scan pairing code") { startScan() })
-            row.addView(button("Use USB") { prefs.url = Prefs.USB_URL; prefs.certAlias = null; retryMs = 2_000L; open(prefs.url) })
+            row.addView(button("Use USB") { prefs.url = Prefs.USB_URL; prefs.certAlias = null; prefs.caPin = null; retryMs = 2_000L; open(prefs.url) })
             addView(row)
         }
     }

@@ -651,6 +651,8 @@ export function createAgent(opts: AgentOptions): Agent {
         wifi: {
           on: wifiPort !== null,
           enrolled: S.pki?.listDevices().length ?? 0,
+          // SHA-256 of this PC's Phone Deck CA (lowercase hex): the Android app trusts only this CA on Wi-Fi
+          ca: S.pki?.hasCa() ? S.pki.caFingerprint().replace(/:/g, '').toLowerCase() : null,
           addresses: wifiPort === null ? [] : live.filter((x) => served.includes(x.ip)).map((x) => ({ name: x.name, url: `https://${x.ip}:${wifiPort}/` })),
           // the PC got a new address since the agent started: its certificate does not cover it until a restart
           restartNeeded: wifiPort !== null && live.some((x) => !served.includes(x.ip)),

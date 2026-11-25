@@ -125,10 +125,13 @@ Someone who has never seen a terminal must be able to set it up.
   - **OK, with a reason:**
     - `MainActivity` is exported, because it's the launcher. Its `pair` extra is only ever used against this phone's own USB tunnel, so another app can at most make the panel try a code that the PC refuses.
     - `BootReceiver` is exported, because the system boot broadcast needs it; it checks the action.
-  - **To fix before 1.0:**
-    - Wi-Fi trusts all user-installed CAs, not just this PC's Phone Deck CA. Pin the CA by putting its SHA-256 fingerprint in the Wi-Fi QR code, and refuse any other chain.
+  - **Fixed, 25 Nov: Wi-Fi trusts only this PC's CA.**
+    - The app trusts system CAs only. The Wi-Fi QR code now carries `ca=<SHA-256>` of the PC's Phone Deck CA (from `/api/settings/addresses`).
+    - `Pinning.kt` accepts the PC's certificate only when all of these hold: it was signed by that one CA; the CA is installed on the phone; both certificates are in date; and the certificate names the address being opened.
+    - Any other user CA is refused, and a Wi-Fi code without `ca=` is rejected.
+    - The build passes and USB still works; this has not yet been tried on a real Wi-Fi connection.
 - **Left:**
-  - Wi-Fi in the app with the installed certificate, plus the CA pin above;
+  - trying Wi-Fi in the app on the phone. The owner installs `phonebox-ca.crt` as a CA certificate and the phone's `.p12` as a user certificate, then scans the Wi-Fi QR code;
   - start on boot on Android 10 and later (background starts are limited, so maybe an opt-in "use as home screen");
   - making the owner's signing key and the first signed release (the owner runs the script);
   - the 24 h soak.

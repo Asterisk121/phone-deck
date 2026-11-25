@@ -16,6 +16,11 @@ class Prefs(context: Context) {
         get() = p.getString("certAlias", null)
         set(v) = p.edit().putString("certAlias", v).apply()
 
+    /** SHA-256 (hex) of the PC's Phone Deck CA, from the Wi-Fi pairing QR code */
+    var caPin: String?
+        get() = p.getString("caPin", null)
+        set(v) = p.edit().putString("caPin", v).apply()
+
     var startOnBoot: Boolean
         get() = p.getBoolean("boot", true)
         set(v) = p.edit().putBoolean("boot", v).apply()
@@ -40,8 +45,10 @@ class Prefs(context: Context) {
             }
             if (!ok || target.userInfo != null) return null
             val code = u.getQueryParameter("code")?.takeIf { Regex("^[A-Za-z0-9_-]{8,64}$").matches(it) }
+            val ca = u.getQueryParameter("ca")?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) }
+            if (target.scheme == "https" && ca == null) return null // a Wi-Fi code must say which CA to trust
             val origin = "${target.scheme}://${target.authority}/"
-            return Pairing(origin, code)
+            return Pairing(origin, code, ca)
         }
 
         /** 10.x, 172.16–31.x, 192.168.x, or a .local name: never an address on the internet */
@@ -54,4 +61,4 @@ class Prefs(context: Context) {
     }
 }
 
-data class Pairing(val url: String, val code: String?)
+data class Pairing(val url: String, val code: String?, val ca: String? = null)

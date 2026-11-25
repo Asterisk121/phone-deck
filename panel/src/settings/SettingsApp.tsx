@@ -689,7 +689,7 @@ function Feeds({ d, set, only }: SectionProps & { only?: string }) {
 }
 
 // ----------------------------------------------------------------------------------------------- Connect a phone
-type PhoneAddresses = { usb: { url: string }; wifi: { on: boolean; enrolled: number; addresses: { name: string; url: string }[]; restartNeeded: boolean } };
+type PhoneAddresses = { usb: { url: string }; wifi: { on: boolean; enrolled: number; ca: string | null; addresses: { name: string; url: string }[]; restartNeeded: boolean } };
 interface Enrolment { device: { id: string; name: string; notAfter: string }; password: string; files: { name: string; base64: string; type: string }[]; pushed?: string; pushError?: string }
 
 function download(f: { name: string; base64: string; type: string }) {
@@ -844,7 +844,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
             {wifiOn && addr?.wifi.on && addr.wifi.addresses.length > 0 && (
               <More label="Set up the Phone Deck app on Wi-Fi">
                 <p className="help">After the phone has its certificate, open the app and tap <b>Scan pairing code</b>.</p>
-                <div className="qr-row">{addr.wifi.addresses.map((x) => <div key={x.url}><Qr text={`phonedeck://pair?url=${encodeURIComponent(x.url)}`} label={`Wi-Fi address ${x.name}`} /><p className="help">{x.name}</p></div>)}</div>
+                <div className="qr-row">{addr.wifi.addresses.map((x) => <div key={x.url}><Qr text={`phonedeck://pair?url=${encodeURIComponent(x.url)}${addr.wifi.ca ? `&ca=${addr.wifi.ca}` : ''}`} label={`Wi-Fi address ${x.name}`} /><p className="help">{x.name}</p></div>)}</div>
               </More>
             )}
             {wifiOn && !addr?.wifi.on && <div className="warnline">Save and apply your changes to start listening on Wi-Fi.</div>}

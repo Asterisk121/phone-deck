@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Plain http only for this phone's own loopback (the USB tunnel). Everything else must be https.
-  Wi-Fi uses the PC's private Phone Deck certificate, which the owner installs as a user CA, so user CAs
-  are trusted too; the app only ever opens the one PC address it was set up with.
+  Only the system's CAs are trusted here, never user-installed ones: the PC's Wi-Fi certificate is checked in
+  Pinning.kt against the one Phone Deck CA named in the pairing QR code.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
-            <certificates src="user" />
         </trust-anchors>
     </base-config>
     <domain-config cleartextTrafficPermitted="true">
