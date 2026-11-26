@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the Phone Deck icon. See StartWithPhone.kt. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_with_phone"
+        android:enabled="true"
+        android:icon="@drawable/ic_mark"
+        android:shortcutShortLabel="@string/start_short"
+        android:shortcutLongLabel="@string/start_long">
+        <intent
+            android:action="app.phonedeck.START_WITH_PHONE"
+            android:targetPackage="app.phonedeck"
+            android:targetClass="app.phonedeck.MainActivity" />
+    </shortcut>
+</shortcuts>

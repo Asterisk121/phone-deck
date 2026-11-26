@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.0.0 (not released yet)
+
+First release of Phone Deck: a desk panel for your Windows PC, shown on an Android phone.
+
+- **PC:** a Windows installer for your user account only, with no administrator rights needed. It adds a tray
+  icon, an optional start at sign-in and a Settings page (Home, Layout, Widgets, Settings). An uninstaller keeps
+  your settings unless you ask it to delete them.
+- **Phone connection:** over a USB cable (adb) or home Wi-Fi (TLS with this PC's own certificates). Each phone
+  gets its own key, and pairing works by QR code. Settings can fetch the USB tool and add the Wi-Fi firewall
+  rule.
+- **Android app (`app.phonedeck`):** a full-screen panel. It opens when you plug the phone in, pairs by QR code,
+  pins Wi-Fi to your PC's CA, and can start with the phone (opt in). It keeps the screen on only while charging,
+  so it also suits a daily phone.
+- **Panel:** five styles (Graphite Desk Radio, Glazed Tile, Ink Wash, Dot Matrix, Midnight Deck), widgets, pages
+  and night dimming.
+- **Security:** see SECURITY.md.

@@ -81,7 +81,7 @@ Someone who has never seen a terminal must be able to set it up.
   - **Updates:** Settings, About shows the version and checks the GitHub release page only when asked. It is off until `releases` in `agent/package.json` names the repository (phase 5).
 - **Left:**
   - testing on a clean PC or Windows account (with you);
-  - removing the firewall rule on uninstall (needs the administrator prompt, so maybe only when the rule exists).
+  - ~~removing the firewall rule on uninstall~~ done: the uninstaller checks for "Phone Deck Wi-Fi" without admin rights and, only if it's there, asks before removing it with the administrator prompt. Compiles; not yet run through a real uninstall.
 
 - **Agent build:** compile the TypeScript to one JavaScript file at build time (esbuild, used only during the build). Ship it with the official `node.exe` (MIT licence). No runtime dependencies are added.
 - **Tray app:** a small native tray icon showing connected and phone status. Its menu opens Settings and the panel, shows the pairing QR code, restarts the agent, toggles start at login, and quits. It can be compiled with the .NET compiler that ships with Windows, so no SDK install is needed.
@@ -103,7 +103,8 @@ Someone who has never seen a terminal must be able to set it up.
   - **The app** (`app.phonedeck`, minSdk 26):
     - one full-screen WebView with no JavaScript bridge, no file access and no backups;
     - only the PC's own address opens;
-    - a reconnect screen with backoff; the screen kept on; start on boot;
+    - a reconnect screen with backoff; the screen kept on while charging; start on boot;
+    - also for a daily phone (the owner's wish, 26 Nov): landscape still; the screen stays on only while charging (the panel's own wake lock is off in the app); in the background nothing runs (no retries, page timers paused), and it reconnects on return; start on boot stays off on Android 10+ until turned on;
     - the Wi-Fi client certificate is answered through KeyChain;
     - a ZXing scanner reads `phonedeck://pair?url=…&code=…`.
   - **Settings:** **Pair the Phone Deck app** shows a one-time QR code (5 minutes, using qrcode-generator, MIT). There are also QR codes for the Wi-Fi addresses.
@@ -132,7 +133,7 @@ Someone who has never seen a terminal must be able to set it up.
     - The build passes and USB still works; this has not yet been tried on a real Wi-Fi connection.
 - **Left:**
   - trying Wi-Fi in the app on the phone. The owner installs `phonebox-ca.crt` as a CA certificate and the phone's `.p12` as a user certificate, then scans the Wi-Fi QR code;
-  - start on boot on Android 10 and later (background starts are limited, so maybe an opt-in "use as home screen");
+  - ~~start on boot on Android 10 and later~~ done as an app, not a home screen (the owner's choice). Android 10 and later let an app open itself after a restart only when "Display over other apps" is allowed for it. Long-press the icon, then "Start with the phone", opens Android's page for that switch, and the owner turns it on there; Phone Deck never draws over other apps. Below Android 10 no switch is needed. A real restart with it on is still to test;
   - making the owner's signing key and the first signed release (the owner runs the script);
   - the 24 h soak.
 
@@ -147,6 +148,12 @@ Someone who has never seen a terminal must be able to set it up.
 **Done when** the app runs on your Nord N10 for 24 h over USB and over Wi-Fi, survives a reboot, and passes the security review.
 
 ## Phase 5: release 1.0 (about 2 days)
+
+**Status, 26 Nov.** Decided: MIT licence, a private repository, no Windows code signing for 1.0.
+- **Done:** LICENSE (MIT, "the Phone Deck authors"), PRIVACY.md, SECURITY.md and CHANGELOG.md. The README credits PhoneBox (ersinkoc) and has a Releasing section.
+- **CI:** `ci.yml` runs the agent tests, the panel build and the APK debug build on each push to main. `release.yml` runs on a `v*` tag: tests, the installer and the APK (signed only if the owner adds the keystore secrets). It ends in a draft release with SHA256SUMS.txt that the owner publishes by hand. Not run yet: there's no GitHub repository.
+- **Private repository:** the update check stays off, because private releases need a token. GitHub Actions minutes are limited on private repositories, and Windows minutes count double.
+- **Left:** the owner creates the repository and pushes (gh isn't installed here); then the first tag, QA, screenshots and a setup guide.
 
 - **Repository:** on GitHub, with LICENSE, README, PRIVACY, SECURITY and CHANGELOG, plus credit to the original PhoneBox idea.
 - **CI:** GitHub Actions runs the tests and builds the installer and the APK on every tag. Each release attaches `PhoneDeck-Setup-1.0.0.exe` and `PhoneDeck-1.0.0.apk` with checksums.

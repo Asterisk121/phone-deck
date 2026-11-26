@@ -1,0 +1,104 @@
+# On a version tag (v1.0.0, v1.0.0-beta.2, ...): build the Windows installer and the Android APK, then make a
+# DRAFT release with both files and their SHA-256. The owner reviews the draft and publishes it by hand.
+#
+# The APK is signed only when the owner has added these repository secrets (Settings › Secrets › Actions):
+#   ANDROID_KEYSTORE_B64   the release keystore, base64 ([Convert]::ToBase64String([IO.File]::ReadAllBytes(...)))
+#   ANDROID_KEYSTORE_PASS  its password
+#   ANDROID_KEY_ALIAS      the key alias (phonedeck, unless you chose another)
+# Without them the draft carries only the installer, and the owner attaches the APK from scripts\android-release.ps1.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+      - name: Check the tag matches the version
+        shell: pwsh
+        run: |
+          $v = (Get-Content agent/package.json -Raw | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME does not match agent/package.json version $v" }
+      - name: Agent tests
+        working-directory: agent
+        run: npm test
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          cd panel; npm ci; cd ..
+          ./scripts/build-release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: release/PhoneDeck-Setup-*.exe
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build and sign
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KS_B64}" ]; then echo "No signing secrets: the APK is left for the owner to attach."; exit 0; fi
+          cd android
+          bash ./gradlew --no-daemon assembleRelease
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          ks="$RUNNER_TEMP/release.jks"
+          echo "$KS_B64" | base64 -d > "$ks"
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p ../out
+          "$bt/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$KS_ALIAS" --ks-pass env:KS_PASS --out "../out/PhoneDeck-$version.apk" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify "../out/PhoneDeck-$version.apk"
+          rm -f "$ks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*.apk
+          if-no-files-found: ignore
+
+  draft:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums and draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" --draft $pre --title "Phone Deck ${GITHUB_REF_NAME#v}" \
+            --notes "See CHANGELOG.md. Check each file against SHA256SUMS.txt before installing." ./*

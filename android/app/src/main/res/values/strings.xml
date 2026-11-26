@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Phone Deck</string>
+    <string name="start_short">Start with the phone</string>
+    <string name="start_long">Start with the phone (on or off)</string>
 </resources>

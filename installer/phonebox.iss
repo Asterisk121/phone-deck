@@ -51,6 +51,29 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 Type: files; Name: "{userstartup}\Phone Deck.lnk"
 
 [Code]
+const
+  FirewallRule = 'Phone Deck Wi-Fi'; // the same name as FIREWALL_RULE in agent\src\setup-tools.ts
+
+function PowerShellExe(): String;
+begin
+  Result := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+end;
+
+// The Wi-Fi firewall rule was added with administrator rights from Settings, so removing it needs them too.
+// Checking for it needs none; the owner is asked (and Windows asks again) only when the rule is really there.
+procedure RemoveFirewallRule();
+var
+  code: Integer;
+begin
+  if not Exec(PowerShellExe(), '-NoProfile -NonInteractive -Command "if (Get-NetFirewallRule -DisplayName ''' + FirewallRule +
+              ''' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"', '', SW_HIDE, ewWaitUntilTerminated, code) then exit;
+  if code <> 0 then exit;
+  if MsgBox('Also remove the "' + FirewallRule + '" firewall rule that let the phone reach this PC over Wi-Fi?' + #13#10#13#10 +
+            'Windows will ask for administrator permission.', mbConfirmation, MB_YESNO) <> IDYES then exit;
+  ShellExec('runas', PowerShellExe(), '-NoProfile -NonInteractive -WindowStyle Hidden -Command "Remove-NetFirewallRule -DisplayName ''' +
+            FirewallRule + '''"', '', SW_HIDE, ewWaitUntilTerminated, code);
+end;
+
 // Settings, phone keys, certificates and history live outside the app folder, so a reinstall picks them up.
 // The uninstaller asks whether to remove them too; the default is to keep them.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -59,6 +82,7 @@ var
 begin
   if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
   begin
+    RemoveFirewallRule();
     dataDir := ExpandConstant('{%USERPROFILE}') + '\.phonebox-safe';
     if DirExists(dataDir) then
       if MsgBox('Also delete your Phone Deck settings, phone keys and history?' + #13#10#13#10 + dataDir + #13#10#13#10 +

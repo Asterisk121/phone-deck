@@ -1,7 +1,8 @@
 # Phone Deck
 
-A hardened re-design of the Phone Deck idea (old Android phone as a desk panel), based on a
-static analysis of Phone Deck v0.9.5. See the risk table for what changed and why.
+A hardened re-design of the [PhoneBox](https://github.com/ersinkoc/phonebox) idea by ersinkoc (an old Android
+phone as a desk panel for your PC), based on a static analysis of PhoneBox v0.9.5. See the risk table for what
+changed and why. MIT licence (LICENSE); see also PRIVACY.md, SECURITY.md and CHANGELOG.md.
 
 - `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 255 tests.
 - `panel/` — React + Vite phone UI. The agent serves its production build, so one process is enough.
@@ -353,15 +354,15 @@ file never stops the agent (the valid parts are used and the problems are logged
 Pair a phone: `POST /api/pair` with `Authorization: Bearer <admin.key>` and `{"name":"my phone"}`.
 Create a webhook key: `POST /api/webhooks`. Secrets are shown once; only SHA-256 hashes are stored.
 
-## Risks found in Phone Deck 0.9.5 and how this design handles them
+## Risks found in PhoneBox 0.9.5 and how this design handles them
 
-| Phone Deck 0.9.5 | Here | Test |
+| PhoneBox 0.9.5 | Here | Test |
 |---|---|---|
 | Loopback requests need no key | Every request needs a Bearer key | refuses unauthenticated requests |
 | Webhook key accepted as `?token=` | Header only; query strings ignored | ignores credentials in the query string |
 | Webhook → rule → any shortcut | Rules fire only `webhookSafe` shortcuts; `confirm` ones can never be `webhookSafe` | webhook-driven rules only fire webhookSafe |
 | Settings API can change shortcuts | The Settings page exists, but only on this PC, only for the admin (a one-time code), never over Wi-Fi or for a phone/webhook key; everything is validated, reviewed in plain language, confirmed if dangerous, backed up and audited. Nothing else can edit config | is closed to everyone but an admin; needs an explicit confirmation for dangerous changes |
-| Auto-update with no signature check | No updater at all | n/a (absent by design) |
+| Auto-update with no signature check | No updater: Settings › About only checks for a new release when asked | n/a (absent by design) |
 | One pairing key for all phones | Per-device keys, individually revocable | revoked device keys stop working |
 | Phone could hold a powerful key | Device role cannot administer; webhook role cannot read or run | device cannot administer / webhook keys… |
 | Power actions | Single-use, 5 s confirmation challenge (panel: hold 1.5 s) | dangerous shortcuts need a single-use confirmation |
@@ -371,11 +372,22 @@ Create a webhook key: `POST /api/webhooks`. Secrets are shown once; only SHA-256
 | No audit trail | Hash-chained JSONL log, tamper-evident | audit log is hash-chained |
 | Plaintext secrets | Credentials stored hashed (admin key is a user-only file) | secrets not on disk in plaintext |
 
+## Releasing
+
+Pushing a tag such as `v1.0.0` (it must match `agent/package.json`) runs `.github/workflows/release.yml`:
+the agent tests, the Windows installer and, if the signing secrets are set, the signed APK. It ends in a
+**draft** GitHub release with `SHA256SUMS.txt`; publish it by hand after a look. Without the secrets, build
+the APK with `scriptsndroid-release.ps1` and attach it to the draft. `ci.yml` runs the tests and both builds
+on every push to main.
+
+The repository is private, so the in-app update check (Settings › About) stays off: GitHub's release API
+needs a token for private repositories, and Phone Deck keeps no tokens.
+
 ## Not done yet
 
 - **Wi-Fi mode on a real phone.** Built and tested with real TLS handshakes on the PC, but the Android side (installing the certificates, Chrome's certificate chooser) has not been verified yet. See "Wi-Fi mode" for what to check.
 - **Windows file ACLs.** `chmod 600` is best effort on Windows; put the data directory under a user-only ACL.
 - **More widgets.** Only CPU/memory/shortcuts/pushed values so far. Do not add anything that reads other tools' credentials (e.g. Claude's OAuth token).
-- **Android shell.** The panel can run as a PWA in the phone's browser over `adb reverse tcp:8765 tcp:8765`; a native WebView wrapper would need its own review.
+- **Android app.** Built (`android/`, `app.phonedeck`) and tested on a Nord N10 over USB; Wi-Fi in the app and a restart with "Start with the phone" on are still to test.
 - **Wake lock and full screen** work in code and the build passes, but the embedded browser I tested with denies both. Verify them on a real phone.
 - The device key lives in the phone browser's `localStorage`; a non-extractable WebCrypto key would be stronger.

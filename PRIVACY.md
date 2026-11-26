@@ -1,0 +1,32 @@
+# Privacy
+
+Phone Deck runs on your own PC and phone. There is no Phone Deck server, no account, no analytics and no
+crash reporting. Nothing about you or your PC is sent to the Phone Deck authors.
+
+## What stays on your PC
+
+Everything Phone Deck keeps lives in `%USERPROFILE%\.phonebox-safe`: settings (`config.json`), the hashed
+keys of paired phones, the Wi-Fi certificates, the audit log and the agent log. Uninstalling asks whether to
+delete it.
+
+## What the phone gets
+
+Only what the panel shows: the tiles you set up, such as CPU and memory use, what is playing and the
+volume. The phone talks only to your PC, over the USB cable or your home Wi-Fi. The Android app opens no other
+address. It keeps the PC's address, the CA fingerprint from the pairing code and its own device key.
+
+## What leaves your PC, and only when you turn it on
+
+- **Internet widgets** (weather, prayer times, currency, crypto, news, calendar) are off until you set them
+  up. The PC fetches them; the phone never contacts the internet. The README lists each service and what it
+  receives. Each one also sees your IP address, as any website does.
+- **Getting the USB tool** downloads Google's platform-tools from Google (or winget), only when you press the
+  button.
+- **Check for updates** asks GitHub for the latest release, only when you press the button.
+
+## Permissions on the phone
+
+- **Camera:** only to scan the pairing code, asked the first time you scan.
+- **Display over other apps:** only if you turn on "Start with the phone". Phone Deck never draws over other
+  apps; Android requires this switch for an app to open itself after a restart.
+- **Run at startup:** to open the panel after a restart when you have turned that on.

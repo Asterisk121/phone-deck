@@ -3,7 +3,11 @@ package app.phonedeck
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.net.Uri
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +31,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -76,7 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        StartWithPhone.handle(this, intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         val root = FrameLayout(this).apply { setBackgroundColor(GRAPHITE) }
@@ -92,6 +97,7 @@ class MainActivity : ComponentActivity() {
     // the PC opens the app over USB again on each plug-in; a fresh one-time code comes along when it has one
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (StartWithPhone.handle(this, intent)) return
         pairFrom(intent)?.let { open(it) }
     }
 
@@ -106,8 +112,33 @@ class MainActivity : ComponentActivity() {
         return "${Prefs.USB_URL}?paired=${System.currentTimeMillis()}#pair=$code"
     }
 
-    override fun onResume() { super.onResume(); hideBars(); web.onResume() }
-    override fun onPause() { web.onPause(); super.onPause() }
+    // Also a daily phone, not only a desk panel: in the background nothing runs (no retries, no page timers),
+    // and the screen is kept on only while the phone is charging.
+    override fun onResume() {
+        super.onResume()
+        hideBars()
+        web.onResume()
+        web.resumeTimers()
+        registerReceiver(power, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { keepOnWhileCharging(it) }
+        if (failed) { retryMs = 2_000L; open(prefs.url) }
+    }
+
+    override fun onPause() {
+        main.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(power) }
+        web.onPause()
+        web.pauseTimers()
+        super.onPause()
+    }
+
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = keepOnWhileCharging(intent)
+    }
+
+    private fun keepOnWhileCharging(battery: Intent) {
+        if (battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
     override fun onDestroy() { main.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy() }
 
@@ -165,6 +196,7 @@ class MainActivity : ComponentActivity() {
                 else "Waiting for the PC on Wi-Fi. Check that both are on the same network and that Phone Deck is running.",
             )
             main.removeCallbacksAndMessages(null)
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return // tried again on resume
             main.postDelayed({ open(prefs.url) }, retryMs)
             retryMs = min(retryMs * 2, 30_000L)
         }

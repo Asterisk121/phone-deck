@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * The browser drops the lock whenever the tab is hidden, so it is re-acquired on return.
  */
 export function useWakeLock() {
-  const supported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+  // in the Phone Deck app the app itself keeps the screen on, and only while the phone is charging
+  const supported = typeof navigator !== 'undefined' && 'wakeLock' in navigator && !/\bPhoneDeckApp\//.test(navigator.userAgent);
   const [wanted, setWanted] = useState(true);
   const [active, setActive] = useState(false);
   const sentinel = useRef<WakeLockSentinel | null>(null);
