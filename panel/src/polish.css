@@ -87,7 +87,11 @@
 :root[data-theme="ink"] .shortcut .sc-icon { filter: grayscale(1) contrast(1.15); mix-blend-mode: multiply; }
 :root[data-theme="matrix"] .shortcut .sc-icon { filter: grayscale(1) brightness(1.15); opacity: .9; }
 :root[data-theme="matrix"] .tile .shortcuts .shortcut.has-app { flex-direction: column; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xs"], [data-sw="s"]):not(.pwr) > .shortcuts > .shortcut.shortcut > .sc-main > span { overflow-wrap: normal !important; word-break: normal; font-size: 13px; }
+:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xs"], [data-sw="s"]):not(.pwr) > .shortcuts > .shortcut.shortcut > .sc-main > span { overflow-wrap: normal !important; word-break: normal; font-size: min(13px, 17cqi); }
+/* Ink Wash's brush font is wide, so a long one-word label ("Whatsapp") was cut off: the label shrinks to the
+   button's width instead (a word of about 8 brush letters fits), and wraps only between words */
+:root[data-theme="ink"] .tile:not(.pwr) > .shortcuts > .shortcut { container-type: inline-size; }
+:root[data-theme="ink"] .tile:not(.pwr) > .shortcuts > .shortcut > .sc-main > span { font-size: min(1em, 17cqi); overflow: visible; text-overflow: clip; overflow-wrap: normal; word-break: normal; }
 
 /* The Settings page's live preview: a picture of the phone, nothing in it can be pressed */
 html[data-preview] body { pointer-events: none; user-select: none; }

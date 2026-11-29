@@ -17,6 +17,12 @@ export interface Settings {
   burnShift: boolean;
   /** minutes without a touch before going back to the first page; 0 = never */
   idleHome: number;
+  /** a short vibration on each touch, where the phone allows it */
+  haptics: boolean;
+  /** in the Phone Deck app: dim the screen when the room is dark (the phone's light sensor) */
+  darkDim: boolean;
+  /** game mode: the page to show while a Steam game is running ('' = stay where you are) */
+  gamePage: string;
 }
 
 const ZONE_RE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/;
@@ -30,7 +36,7 @@ const KEY = 'phonebox.settings';
 /** Dimmest allowed clock: below about 0.35 the digits drop under 3:1 contrast against black and become unreadable. */
 export const NIGHT_MIN = 0.3;
 export const NIGHT_MAX = 0.6;
-const DEFAULTS: Settings = { clock24: true, clockFace: 'digital', nightOn: false, nightStart: '00:30', nightEnd: '07:30', nightLevel: 0.35, page: 'home', worldClocks: [], burnShift: false, idleHome: 0 };
+const DEFAULTS: Settings = { clock24: true, clockFace: 'digital', nightOn: false, nightStart: '00:30', nightEnd: '07:30', nightLevel: 0.35, page: 'home', worldClocks: [], burnShift: false, idleHome: 0, haptics: true, darkDim: false, gamePage: 'game' };
 export const IDLE_CHOICES = [0, 1, 2, 5, 10, 30];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -49,6 +55,9 @@ function load(): Settings {
       worldClocks: Array.isArray(raw.worldClocks) ? raw.worldClocks.filter(validZone).slice(0, 6) : DEFAULTS.worldClocks,
       burnShift: raw.burnShift === true,
       idleHome: IDLE_CHOICES.includes(raw.idleHome as number) ? (raw.idleHome as number) : 0,
+      haptics: raw.haptics !== false,
+      darkDim: raw.darkDim === true,
+      gamePage: typeof raw.gamePage === 'string' ? raw.gamePage.slice(0, 12) : DEFAULTS.gamePage,
     };
   } catch {
     return DEFAULTS;

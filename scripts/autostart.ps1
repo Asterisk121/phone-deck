@@ -61,7 +61,31 @@ function Stop-Runner {
   # stop the loop first so it cannot restart the agent, then the agent itself
   foreach ($l in $p.Loops) { Stop-Process -Id $l.ProcessId -Force -ErrorAction SilentlyContinue }
   foreach ($c in $p.Children) { Stop-Process -Id $c.ProcessId -Force -ErrorAction SilentlyContinue }
+  if ($p.Loops.Count -gt 0) { Remove-PhoneTunnels }
   return ($p.Loops.Count -gt 0)
+}
+
+# With the agent gone, a plugged-in phone keeps knocking on its USB tunnel. On Windows every refused connection to a
+# closed local port takes about two seconds, which backs up the adb server until no adb command answers. So the
+# tunnel to this port is closed as soon as the agent stops; the agent opens it again when it starts.
+function Remove-PhoneTunnels {
+  $adb = @((Join-Path $env:USERPROFILE '.phonebox-safe\platform-tools\adb.exe'), (Get-Command adb -ErrorAction SilentlyContinue).Source) |
+    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+  if (-not $adb) { return }
+  $list = Invoke-Adb $adb @('devices')
+  foreach ($line in ($list -split "`r?`n")) {
+    if ($line -match '^(\S+)\s+device$') { Invoke-Adb $adb @('-s', $Matches[1], 'reverse', '--remove', "tcp:$port") | Out-Null }
+  }
+}
+
+# runs adb, but gives up after a few seconds rather than hang the stop
+function Invoke-Adb($adb, [string[]]$adbArgs) {
+  $out = Join-Path $env:TEMP "phonedeck-adb-$PID.txt"
+  try {
+    $proc = Start-Process -FilePath $adb -ArgumentList $adbArgs -NoNewWindow -PassThru -RedirectStandardOutput $out
+    if (-not $proc.WaitForExit(5000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; return '' }
+    return (Get-Content $out -Raw -ErrorAction SilentlyContinue)
+  } catch { return '' } finally { Remove-Item $out -Force -ErrorAction SilentlyContinue }
 }
 
 function Start-Runner {

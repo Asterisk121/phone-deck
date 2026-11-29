@@ -44,6 +44,19 @@ export function parseDevices(output: string): string[] {
 }
 
 /**
+ * Phones adb can see but cannot use yet, for the Settings page: "unauthorized" (the phone has not tapped Allow),
+ * "offline", or "no permissions" (a driver or USB-mode problem).
+ */
+export function parseWaiting(output: string): { serial: string; state: string }[] {
+  const out: { serial: string; state: string }[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const m = /^(\S+)\s+(unauthorized|offline|no permissions|authorizing|connecting)\b/.exec(line.trim());
+    if (m && SERIAL_RE.test(m[1]!)) out.push({ serial: m[1]!, state: m[2]! });
+  }
+  return out;
+}
+
+/**
  * Keeps `adb reverse tcp:PORT tcp:PORT` alive for plugged-in phones, so the phone can reach the
  * agent at http://127.0.0.1:PORT without any manual step. It only ever runs these adb commands:
  *   devices | -s SERIAL reverse --list | -s SERIAL reverse tcp:PORT tcp:PORT
@@ -67,9 +80,12 @@ export class AdbTunnel {
   private timer: NodeJS.Timeout | undefined;
   private stopped = true;
   private lastError = '';
+  private waiting: { serial: string; state: string }[] = [];
 
   /** Phones that are plugged in and tunnelled right now, and the last problem talking to adb (for the Settings page). */
-  connected(): { phones: string[]; problem: string } { return { phones: [...this.seen], problem: this.lastError }; }
+  connected(): { phones: string[]; problem: string; waiting: { serial: string; state: string }[] } {
+    return { phones: [...this.seen], problem: this.lastError, waiting: [...this.waiting] };
+  }
 
   private readonly pairFor?: (serial: string) => string | null;
 
@@ -95,7 +111,9 @@ export class AdbTunnel {
   async tick(): Promise<void> {
     let devices: string[];
     try {
-      devices = parseDevices(await this.exec(this.adb, ['devices']));
+      const out = await this.exec(this.adb, ['devices']);
+      devices = parseDevices(out);
+      this.waiting = parseWaiting(out);
       this.lastError = '';
     } catch (e) {
       this.fail(e);

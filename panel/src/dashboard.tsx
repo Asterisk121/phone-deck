@@ -1,3 +1,4 @@
+import { SteamTile } from './steam';
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
 import type { MediaAction, PowerAction, Shortcut, State } from './api';
@@ -178,6 +179,7 @@ const REGISTRY: Record<string, Render> = {
   notes: (_c, cls) => <Notes className={cls} />,
 
   sound: (c, cls) => (c.state?.controls?.audio ? <SoundTile className={cls} apps={5} onToast={c.onToast} /> : null),
+  steam: (c, cls) => (c.state?.controls?.steam ? <SteamTile className={cls} onToast={c.onToast} /> : null),
   'camera-access': (c, cls) => (c.state?.controls?.cameraAccess ? <CameraAccessTile className={cls} onToast={c.onToast} /> : null),
   'device-batteries': (c, cls) => (c.state?.deviceBatteries?.length ? <BatteriesTile items={c.state.deviceBatteries} className={cls} cap={c.fit ? 3 : 8} /> : null),
 
@@ -228,6 +230,7 @@ const EMPTY: Record<string, [label: string, message: string]> = {
   crypto: ['Crypto', 'No prices yet. Set it up in Settings.'],
   news: ['Hacker News', 'No stories yet. Set it up in Settings.'],
   sound: ['Sound', 'Sound controls are off. Turn them on in Settings.'],
+  steam: ['Steam games', 'Steam games are turned off in Settings on the PC.'],
   'camera-access': ['Camera access', 'Camera access controls are not available on this PC.'],
   'device-batteries': ['Device batteries', 'No Bluetooth device batteries found.'],
   'now-playing': ['Now playing', 'Turn on Now playing in Settings, PC actions.'],

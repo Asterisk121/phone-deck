@@ -4,6 +4,10 @@ A hardened re-design of the [PhoneBox](https://github.com/ersinkoc/phonebox) ide
 phone as a desk panel for your PC), based on a static analysis of PhoneBox v0.9.5. See the risk table for what
 changed and why. MIT licence (LICENSE); see also PRIVACY.md, SECURITY.md and CHANGELOG.md.
 
+**New here?** [docs/SETUP.md](docs/SETUP.md) is the one-page setup guide, with screenshots of the five styles.
+
+![Phone Deck in the Graphite style](docs/screenshots/graphite.png)
+
 - `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 255 tests.
 - `panel/` — React + Vite phone UI. The agent serves its production build, so one process is enough.
 
@@ -33,7 +37,7 @@ needs a key.
 scripts\autostart.cmd install    # adds a shortcut to your Startup folder (no admin needed)
 scripts\autostart.cmd start      # start it now, hidden
 scripts\autostart.cmd status
-scripts\autostart.cmd stop
+scripts\autostart.cmd stop       # stop it (scripts\stop.cmd does the same)
 scripts\autostart.cmd remove     # delete the shortcut and stop the background agent
 ```
 

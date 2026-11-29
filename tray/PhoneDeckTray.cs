@@ -16,6 +16,7 @@ static class PhoneDeckTray
     const string Url = "http://127.0.0.1:8765/";
     static NotifyIcon icon;
     static ToolStripMenuItem loginItem;
+    static ToolStripMenuItem runItem; // "Stop Phone Deck" while it runs, "Start Phone Deck" while it is stopped
     static bool lastUp;
 
     [STAThread]
@@ -30,6 +31,8 @@ static class PhoneDeckTray
             menu.Items.Add("Open Settings", null, (s, e) => RunHidden(Path.Combine(Scripts, "settings.cmd"), ""));
             menu.Items.Add("Open the phone panel on this PC", null, (s, e) => Open(Url));
             menu.Items.Add(new ToolStripSeparator());
+            runItem = new ToolStripMenuItem("Stop Phone Deck", null, (s, e) => StartOrStop());
+            menu.Items.Add(runItem);
             menu.Items.Add("Restart Phone Deck", null, (s, e) => Restart());
             loginItem = new ToolStripMenuItem("Start when I sign in", null, (s, e) => ToggleLogin()) { Checked = StartsAtLogin() };
             menu.Items.Add(loginItem);
@@ -69,6 +72,7 @@ static class PhoneDeckTray
         var old = icon.Icon;
         icon.Icon = Draw(up);
         icon.Text = up ? "Phone Deck is running" : "Phone Deck is not running";
+        runItem.Text = up ? "Stop Phone Deck" : "Start Phone Deck";
         if (old != null) old.Dispose();
     }
 
@@ -76,6 +80,21 @@ static class PhoneDeckTray
     {
         // run-agent.vbs starts the restart loop with no window, the same way the login shortcut always has
         RunHidden("wscript.exe", "\"" + Path.Combine(Scripts, "run-agent.vbs") + "\"");
+    }
+
+    /** Stops the agent (phones lose the panel until it starts again) but keeps this tray icon, so it can start it again. */
+    static void StartOrStop()
+    {
+        runItem.Enabled = false;
+        if (Up())
+        {
+            RunPowerShell("stop");
+            icon.ShowBalloonTip(3000, "Phone Deck", "Phone Deck is stopped. Phones can't reach this PC until you start it again.", ToolTipIcon.Info);
+        }
+        else StartAgent();
+        System.Threading.Thread.Sleep(1200);
+        runItem.Enabled = true;
+        Refresh();
     }
 
     static void Restart()

@@ -1,3 +1,4 @@
+import type { Steam } from './steam.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -7,7 +8,7 @@ import type { TLSSocket } from 'node:tls';
 import { describeChanges, Problems, validateDisplay, validateLayout, type AppConfig, type ConfigStore, type DisplayConfig, type LayoutConfig } from './config.ts';
 import type { PcControls } from './controls.ts';
 import type { SettingsSessions } from './sessions.ts';
-import { lanAddresses, type DeviceRecord, type HostSet, type WifiPki } from './wifi.ts';
+import { lanAddresses, wakeTargets, type DeviceRecord, type HostSet, type WifiPki } from './wifi.ts';
 import { AuditLog } from './audit.ts';
 import { bearer, Credentials, FailureLimiter, type Principal, type Role } from './auth.ts';
 import { snapshot } from './metrics.ts';
@@ -45,6 +46,8 @@ export interface AgentOptions {
   notifications?: Notifications;
   /** Media/volume keys and ending programs. Absent or switched off in config = those endpoints do not exist. */
   controls?: PcControls;
+  /** Steam games, when the owner turned them on (controls.steam) */
+  steam?: Steam;
   /** live video from cameras on the local network (optional) */
   cameras?: CameraHub;
   /**
@@ -65,7 +68,7 @@ export interface AgentOptions {
     /** lists programs for the shortcut picker (tests pass a fake) */
     apps?: () => Promise<AppEntry[]> | AppEntry[];
     /** the USB tunnel: whether adb was found and which phones are plugged in (null = tunnel turned off) */
-    usb?: () => { found: boolean; phones: string[]; problem?: string } | null;
+    usb?: () => { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[] } | null;
     /** fetches adb (winget, or Google's zip) and starts the USB tunnel; absent = no button */
     installAdb?: () => Promise<{ via: 'winget' | 'download' }>;
     /** the Windows Firewall rule for the Wi-Fi port: read it, or add it (Windows asks for admin rights) */
@@ -139,7 +142,7 @@ export function createAgent(opts: AgentOptions): Agent {
   const values = new Map<string, string>();
   const notices = opts.notifications ?? new Notifications();
   let layoutSaves: number[] = [];
-  let layoutCache: { at: number; layout: LayoutConfig | undefined; display: DisplayConfig | undefined } | null = null;
+  let layoutCache: { at: number; layout: LayoutConfig | undefined; display: DisplayConfig | undefined; wake: boolean } | null = null;
   let lastPhone: { at: number; via: 'usb' | 'wifi' } | null = null;
   // pairing codes handed to a plugged-in phone; only a hash is kept, each works once
   const pairCodes = new Map<string, { name: string; exp: number }>();
@@ -152,12 +155,22 @@ export function createAgent(opts: AgentOptions): Agent {
     return code;
   }
   const codeHash = (c: string) => createHash('sha256').update(c).digest('hex');
+  // Wi-Fi codes for the Android app: made by the owner in Settings, swapped once over the USB tunnel for a Wi-Fi
+  // certificate that the app keeps itself (so nothing has to be installed in Android's settings)
+  const wifiCodes = new Map<string, { name: string; exp: number }>();
+  function newWifiCode(name: string): string {
+    const now = Date.now();
+    for (const [k, v] of wifiCodes) if (v.exp < now) wifiCodes.delete(k);
+    const code = randomBytes(18).toString('base64url');
+    wifiCodes.set(codeHash(code), { name: name.slice(0, 40), exp: now + 5 * 60_000 });
+    return code;
+  }
   /** The arrangement of widgets (and the shared display choices), read live from config.json so a change shows without a restart. */
   function liveConfig() {
     const now = Date.now();
     if (!layoutCache || now - layoutCache.at > 2000) {
       const c = opts.settings!.store.load().config;
-      layoutCache = { at: now, layout: c.layout, display: c.display };
+      layoutCache = { at: now, layout: c.layout, display: c.display, wake: c.wifi?.wake === true };
     }
     return layoutCache;
   }
@@ -251,7 +264,37 @@ export function createAgent(opts: AgentOptions): Agent {
       const s = opts.stats ? opts.stats() : { metrics: snapshot(), disks: [], net: null, top: [] };
       const layout = currentLayout();
       const display = currentDisplay();
-      return [200, { ...s, values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
+      const game = opts.steam ? await opts.steam.now() : null;
+      return [200, { ...s, ...(game ? { game } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
+    }
+    if (m === 'GET' && path === '/api/wake') {
+      // only when the owner turned on "Let phones wake this PC" in Settings; the phone itself sends the wake packet
+      need(p, 'admin', 'device');
+      if (!opts.settings || !liveConfig().wake) throw new HttpError(404, 'waking this PC is turned off in Settings');
+      return [200, { targets: wakeTargets() }];
+    }
+    if (path === '/api/steam' || path === '/api/steam/cover' || path === '/api/steam/art' || path === '/api/steam/launch') {
+      need(p, 'admin', 'device');
+      if (!opts.steam) throw new HttpError(404, 'Steam games are turned off in Settings');
+      if (m === 'GET' && path === '/api/steam') return [200, await opts.steam.state()];
+      if (m === 'GET' && path === '/api/steam/cover') {
+        const cover = await opts.steam.cover(url.searchParams.get('id'));
+        if (!cover) throw new HttpError(404, 'no cover');
+        return [200, { cover }];
+      }
+      if (m === 'GET' && path === '/api/steam/art') {
+        const art = await opts.steam.art(url.searchParams.get('id'), url.searchParams.get('kind'));
+        if (!art) throw new HttpError(404, 'no picture');
+        return [200, { art }];
+      }
+      if (m === 'POST' && path === '/api/steam/launch') {
+        const body = await readJson(req);
+        const r = await opts.steam.launch(body.id);
+        if (r === 'bad-request') throw new HttpError(400, 'bad request');
+        if (r === 'not-found') throw new HttpError(404, 'that game is not installed on this PC');
+        audit.record(p.id, 'steam.launch', `started Steam game ${String(body.id).slice(0, 12)}`);
+        return [200, { ok: true }];
+      }
     }
     if (m === 'GET' && path === '/api/shortcuts') {
       need(p, 'admin', 'device');
@@ -700,6 +743,15 @@ export function createAgent(opts: AgentOptions): Agent {
       const a = server.address();
       return [200, { code, url: `http://127.0.0.1:${typeof a === 'object' && a ? a.port : opts.port ?? 8765}/`, expiresIn: 300 }];
     }
+    if (m === 'POST' && path === '/api/settings/wifi/app-code') {
+      // for the Android app: a one-time code it swaps over the USB cable for its own Wi-Fi certificate
+      if (!S.pki?.hasCa()) throw new HttpError(409, 'set up Wi-Fi first');
+      const body = await readJson(req);
+      const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().replace(/[\u0000-\u001f]/g, '') : 'Phone Deck app';
+      const code = newWifiCode(name);
+      audit.record(p.id, 'wifi.app.code', `Wi-Fi code for the Phone Deck app on ${name.slice(0, 40)}`);
+      return [200, { code, expiresIn: 300 }];
+    }
     if (m === 'POST' && path === '/api/settings/usb/install') {
       if (!S.installAdb) throw new HttpError(404, 'not available');
       if (adbInstalling) throw new HttpError(409, 'already getting the USB tool');
@@ -841,6 +893,25 @@ export function createAgent(opts: AgentOptions): Agent {
         const { credential, secret } = credentials.create('device', entry.name);
         audit.record(credential.id, 'device.paired', `${entry.name}, paired over USB with a one-time code`);
         send(res, 200, { secret, name: entry.name }, origin);
+        return;
+      }
+
+      // Wi-Fi for the Android app: a one-time code from Settings becomes a Wi-Fi certificate the app keeps itself.
+      // Loopback only (the USB tunnel), single use, and wrong codes count against the same lockout as wrong keys.
+      if (transport === 'loopback' && req.method === 'POST' && pathname === '/api/wifi/claim') {
+        if (limiter.locked()) throw new HttpError(429, 'too many failed attempts');
+        const body = await readJson(req);
+        const h = typeof body.code === 'string' ? codeHash(body.code) : '';
+        const entry = h ? wifiCodes.get(h) : undefined;
+        if (h) wifiCodes.delete(h); // single use
+        if (!entry || entry.exp < Date.now() || !opts.settings?.pki?.hasCa()) {
+          limiter.fail();
+          audit.record('anonymous', 'wifi.claim.fail', 'invalid or expired Wi-Fi code');
+          throw new HttpError(401, 'invalid or expired code');
+        }
+        const { device, p12, password, caPem } = opts.settings.pki.issueClient(entry.name);
+        audit.record('wifi', 'wifi.enrolled', `${device.name} (${device.id}), set up in the Phone Deck app over USB`);
+        send(res, 200, { p12: p12.toString('base64'), password, ca: caPem, name: device.name }, origin);
         return;
       }
 

@@ -82,6 +82,7 @@ export const IconCpu = (p: P) => <Svg {...p}><rect x="7" y="7" width="10" height
 export const IconMemory = (p: P) => <Svg {...p}><rect x="3" y="7" width="18" height="10" rx="1.5" /><path d="M7 11v2M11 11v2M15 11v2M6 17v2M10 17v2M14 17v2M18 17v2" /></Svg>;
 export const IconDrive = (p: P) => <Svg {...p}><rect x="3" y="14" width="18" height="6" rx="2" /><path d="M5 14l2.5-8h9L19 14" /><path d="M17 17h.01" /></Svg>;
 export const IconBattery = (p: P) => <Svg {...p}><rect x="3" y="8" width="16" height="9" rx="2" /><path d="M21 11v3M7 11.5v2" /></Svg>;
+export const IconGamepad = (p: P) => <Svg {...p}><path d="M7 8h10a5 5 0 0 1 4.9 6l-.6 3a2.6 2.6 0 0 1-4.5 1.2L15 16H9l-1.8 2.2a2.6 2.6 0 0 1-4.5-1.2l-.6-3A5 5 0 0 1 7 8Z" /><path d="M8 11v3M6.5 12.5h3M15.5 12h.01M17.5 13.5h.01" /></Svg>;
 export const IconWifi = (p: P) => <Svg {...p}><path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0M9 16a5 5 0 0 1 6 0" /><path d="M12 19.5h.01" /></Svg>;
 export const IconClock = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3 2" /></Svg>;
 export const IconCalendar = (p: P) => <Svg {...p}><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M8 3v4M16 3v4" /></Svg>;

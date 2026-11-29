@@ -86,6 +86,7 @@ export const WIDGETS: WidgetMeta[] = [
   // Devices
   { id: 'sound', title: 'Sound', blurb: 'Volume, mic mute, level meter', page: 'devices', size: 'w', needs: { tab: 'controls', text: 'Turn on Sound under PC actions', test: (c) => !!c.controls?.audio } },
   { id: 'power', title: 'Power', blurb: 'Shut down, restart, sleep or lock the PC', page: 'devices', size: 'w', needs: { tab: 'controls', text: 'Turn on Power buttons under PC actions', test: (c) => !!c.controls?.power?.enabled } },
+  { id: 'steam', title: 'Steam games', blurb: 'Your recent games; tap one to start it', page: 'devices', size: 'w', needs: { tab: 'controls', text: 'Turn on Steam games in Settings on the PC', test: (c) => !!c.controls?.steam } },
   { id: 'camera-access', title: 'Camera on/off', blurb: 'The Windows camera privacy switch', page: 'devices', size: 's', needs: { tab: 'controls', text: 'Turn on Camera on/off under PC actions', test: (c) => !!c.controls?.cameraAccess } },
   { id: 'device-batteries', title: 'Device batteries', blurb: 'Bluetooth headphones, mouse, keyboard', page: 'devices', size: 's', needs: { tab: 'stats', text: 'Turn on Device batteries under Widgets', test: (c) => !!c.stats?.deviceBatteries } },
   // Added later: these start hidden

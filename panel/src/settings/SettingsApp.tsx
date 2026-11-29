@@ -84,7 +84,7 @@ function widgetFor(path: string): string {
     [/^feeds\.crypto\b/, 'crypto'], [/^feeds\.news\b/, 'news'], [/^feeds\.calendar\b/, 'events'], [/^stats\.ping\b/, 'ping'], [/^(stats|controls)\.docker\b/, 'containers'],
     [/^stats\.(disks|diskPaths)\b/, 'disks'], [/^(stats\.processes|controls\.kill)\b/, 'top-cpu'], [/^stats\.gpu\b/, 'gpu'], [/^stats\.battery\b/, 'battery'], [/^stats\.(wifi|wifiName)\b/, 'wifi'],
     [/^stats\.network\b/, 'network'], [/^stats\.deviceBatteries\b/, 'device-batteries'], [/^controls\.power\b/, 'power'], [/^controls\.media\b/, 'media'], [/^controls\.audio\b/, 'sound'],
-    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'],
+    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'], [/^controls\.steam\b/, 'steam'],
   ];
   return rules.find(([re]) => re.test(path))?.[1] ?? '';
 }
@@ -225,7 +225,7 @@ function Dot({ tone }: { tone: 'good' | 'warn' | 'off' }) {
 type SectionProps = { d: Cfg; set: (path: string, value: unknown) => void };
 
 // ----------------------------------------------------------------------------------------------- Home
-interface Status { phone: { secondsAgo: number; via: 'usb' | 'wifi' } | null; usb: { found: boolean; phones: string[]; problem?: string } | null; wifi: { setUp: boolean; listening: boolean; enrolled: number } }
+interface Status { phone: { secondsAgo: number; via: 'usb' | 'wifi' } | null; usb: { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[] } | null; wifi: { setUp: boolean; listening: boolean; enrolled: number } }
 
 function useStatus(): Status | null {
   const [s, setS] = useState<Status | null>(null);
@@ -731,6 +731,30 @@ function AppPairing({ notify }: { notify: (m: string) => void }) {
   );
 }
 
+function AppWifi({ addresses, ca, notify }: { addresses: { name: string; url: string }[]; ca: string | null; notify: (m: string) => void }) {
+  const [wifi, setWifi] = useState<{ code: string; until: number } | null>(null);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (!wifi) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [wifi]);
+  const make = async () => {
+    const r = await api<{ code: string; expiresIn: number }>('POST', '/api/settings/wifi/app-code', { name: 'Phone Deck app' });
+    if (r.status !== 200) return notify('Could not make a Wi-Fi code.');
+    setWifi({ code: r.data.code, until: Date.now() + r.data.expiresIn * 1000 });
+    setNow(Date.now());
+  };
+  const left = wifi ? Math.max(0, Math.round((wifi.until - now) / 1000)) : 0;
+  return (
+    <More label="Set up the Phone Deck app on Wi-Fi">
+      <p className="help">With the phone plugged in over USB, open the Phone Deck app and tap <b>Scan pairing code</b>. The app gets its own Wi-Fi certificate, so nothing has to be installed in the phone’s settings. The code works once, for five minutes.</p>
+      {wifi && left > 0 && ca ? (
+        <div className="qr-row">
+          {addresses.map((x) => <div key={x.url}><Qr text={`phonedeck://wifi?url=${encodeURIComponent(x.url)}&ca=${ca}&code=${encodeURIComponent(wifi.code)}`} label={`Wi-Fi code for ${x.name}`} /></div>)}
+          <p className="help">Works for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} more. If there are two codes, scan the one for the network the phone uses.</p>
+        </div>
+      ) : <div className="row-btns"><button className="btn" onClick={() => void make()}>{wifi ? 'Make a new code' : 'Show a Wi-Fi code'}</button></div>}
+    </More>
+  );
+}
+
 function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) => void; ask: (a: Ask) => void }) {
   const st = useStatus();
   const [addr, setAddr] = useState<PhoneAddresses | null>(null);
@@ -801,6 +825,10 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
   const usbState = !st?.usb ? { tone: 'off' as const, text: 'The USB connection is turned off under Advanced.' }
     : !st.usb.found ? { tone: 'warn' as const, text: 'The USB tool (adb, part of Android platform-tools) is not on this PC yet.' }
     : st.usb.phones.length ? { tone: 'good' as const, text: 'A phone is plugged in and connected.' }
+    : st.usb.waiting?.some((w) => w.state === 'unauthorized') ? { tone: 'warn' as const, text: 'A phone is plugged in but has not allowed this PC yet. On the phone, tick Always allow and tap Allow. No prompt? Unplug it, turn USB debugging off and on, and plug it in again.' }
+    : st.usb.waiting?.some((w) => w.state === 'no permissions') ? { tone: 'warn' as const, text: 'Windows sees a phone but cannot talk to it. Install the phone maker’s USB driver (for Samsung: Samsung USB Driver for Mobile Phones), then plug it in again.' }
+    : st.usb.waiting?.length ? { tone: 'warn' as const, text: 'A phone is plugged in but not ready yet (offline). Unplug it and plug it in again.' }
+    : st.usb.problem ? { tone: 'warn' as const, text: `The USB tool reported a problem: ${st.usb.problem}` }
     : { tone: 'off' as const, text: 'Waiting for a phone to be plugged in.' };
   const wifiOn = !!d.wifi?.enabled;
   return (
@@ -814,6 +842,16 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
           </div>
         )}
         {adbDone && st?.usb?.found && <p className="help">{adbDone}</p>}
+        {st?.usb?.found && !st.usb.phones.length && !st.usb.waiting?.length && (
+          <More label="The phone is plugged in but nothing happens">
+            <ol className="howto">
+              <li>Check that <b>USB debugging</b> is on, and that the cable carries data: some cables only charge. A different USB port can help.</li>
+              <li>When you plug in, pull down the phone’s notifications and set USB to <b>File transfer</b>. Some phones only allow debugging in that mode.</li>
+              <li>Many phones, Samsung especially, need the maker’s USB driver on Windows. Install it from the maker’s website, then plug in again.</li>
+              <li>Still nothing? Open Windows <b>Device Manager</b> with the phone plugged in: a yellow warning on the phone means its driver is missing.</li>
+            </ol>
+          </More>
+        )}
         <ol className="howto">
           <li>On the phone, open <b>Settings › About phone</b> and tap <b>Build number</b> seven times to unlock Developer options.</li>
           <li>In <b>Settings › Developer options</b>, turn on <b>USB debugging</b>.</li>
@@ -842,10 +880,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
             <Toggle label="Let phones connect over Wi-Fi" help="Opens a second, certificate-only door on this PC’s home network." value={wifiOn} onChange={(v) => set('wifi.enabled', v ? true : undefined)} />
             {wifiOn && addr?.wifi.addresses.map((x) => <Copyable key={x.url} label={x.name} text={x.url} />)}
             {wifiOn && addr?.wifi.on && addr.wifi.addresses.length > 0 && (
-              <More label="Set up the Phone Deck app on Wi-Fi">
-                <p className="help">After the phone has its certificate, open the app and tap <b>Scan pairing code</b>.</p>
-                <div className="qr-row">{addr.wifi.addresses.map((x) => <div key={x.url}><Qr text={`phonedeck://pair?url=${encodeURIComponent(x.url)}${addr.wifi.ca ? `&ca=${addr.wifi.ca}` : ''}`} label={`Wi-Fi address ${x.name}`} /><p className="help">{x.name}</p></div>)}</div>
-              </More>
+              <AppWifi addresses={addr.wifi.addresses} ca={addr.wifi.ca} notify={notify} />
             )}
             {wifiOn && !addr?.wifi.on && <div className="warnline">Save and apply your changes to start listening on Wi-Fi.</div>}
             {wifiOn && addr?.wifi.on && firewall === 'allowed' && <div className="status-line"><Dot tone="good" /><span>Windows Firewall lets phones on your home network in.</span></div>}
@@ -875,7 +910,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
                   <li>On the phone, open <b>Settings</b> and search for <b>certificate</b>, then choose <b>Install a certificate</b>.</li>
                   <li>Choose <b>CA certificate</b> and pick <span className="mono">phonebox-ca.crt</span>. Android warns you; that is expected.</li>
                   <li>Choose <b>VPN and app user certificate</b>, pick the <span className="mono">.p12</span> file and enter the password above.</li>
-                  <li>Open the Wi-Fi address above in Chrome and choose the certificate when asked.</li>
+                  <li>In the Phone Deck app, tap <b>Scan pairing code</b> and scan the code under <b>Set up the Phone Deck app on Wi-Fi</b>. Without the app, open the Wi-Fi address above in Chrome and choose the certificate when asked.</li>
                 </ol>
                 <div className="row-btns"><button className="btn" onClick={() => setEnrolled(null)}>Done</button></div>
               </div>
@@ -1225,7 +1260,7 @@ const GROUPS: [string, string[]][] = [
   ['This PC', ['cpu', 'memory', 'cores', 'trends', 'gauge', 'stat', 'gpu', 'drive', 'disks', 'network', 'wifi', 'uptime', 'battery', 'top-cpu', 'top-memory', 'ping', 'containers', 'phone-battery', 'device-batteries']],
   ['Internet', ['weather', 'forecast', 'air', 'prayer', 'currency', 'crypto', 'news']],
   ['Sound and media', ['media', 'sound', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk']],
-  ['Buttons and controls', ['shortcuts', 'power', 'camera-access']],
+  ['Buttons and controls', ['shortcuts', 'power', 'camera-access', 'steam']],
   ['Tools', ['pomodoro', 'timer', 'stopwatch', 'breathing', 'notes', 'checklist', 'counter', 'messages', 'pushed', 'stack']],
 ];
 /** Settings that several widgets share, so the page can say so. */
@@ -1267,6 +1302,7 @@ function PowerBlock({ d, set }: SectionProps) {
           {c.power?.actions?.length === 0 && <div className="warnline">Choose at least one, or turn Power buttons off.</div>}
         </div>
       )}
+      <Toggle label="Let phones wake this PC" help="The Phone Deck app gets this PC’s network card address, so its Wake the PC button can turn the PC on from sleep or off, over your home network. The PC’s network card and BIOS must allow Wake-on-LAN; it works best with a cable." value={!!d.wifi?.wake} onChange={(v) => set('wifi.wake', v ? true : undefined)} />
     </>
   );
 }
@@ -1369,6 +1405,7 @@ function widgetBlocks(id: string, p: SectionProps & { notify: (m: string) => voi
     case 'now-playing': return sw('controls.nowPlaying', 'Show what is playing', 'The song or video on this PC, with its cover, and buttons to pause, skip and seek.');
     case 'audio-devices': return sw('controls.audioDevices', 'Let the phone switch speakers and microphones');
     case 'power': return <PowerBlock d={d} set={set} />;
+    case 'steam': return sw('controls.steam', 'Let the phone see and start your Steam games', 'Read from Steam’s own files on this PC: no Steam sign-in, nothing sent anywhere. Starting a game is written to the history.');
     case 'camera-access': return sw('controls.cameraAccess', 'Let the phone turn the camera on and off', 'The Windows camera privacy switch. Turning it back on needs a hold.');
     default: return null;
   }
@@ -1504,11 +1541,13 @@ const INDEX: Hit[] = [
   { tab: 'widgets', card: 'events', label: 'Calendar events', words: 'google calendar ical link agenda next up' },
   { tab: 'widgets', card: 'crypto', label: 'Crypto prices', words: 'bitcoin ethereum coins' },
   { tab: 'widgets', card: 'news', label: 'Tech headlines', words: 'news hacker front page' },
+  { tab: 'widgets', card: 'power', label: 'Let phones wake this PC', words: 'wake on lan wol turn on start pc from phone mac' },
   { tab: 'widgets', card: 'media', label: 'Media keys', words: 'play pause next previous mute volume music' },
   { tab: 'widgets', card: 'sound', label: 'Volume and microphone', words: 'audio speaker mic microphone mute slider loudness panic push to talk' },
   { tab: 'widgets', card: 'now-playing', label: 'Now playing', words: 'music song spotify album art cover seek player' },
   { tab: 'widgets', card: 'audio-devices', label: 'Switch speakers and microphones', words: 'audio output input headphones default device' },
   { tab: 'widgets', card: 'power', label: 'Power buttons', words: 'power off turn off shutdown reboot restart sleep lock' },
+  { tab: 'widgets', card: 'steam', label: 'Steam games', words: 'steam games library launch play recent' },
   { tab: 'widgets', card: 'camera-access', label: 'Camera on and off', words: 'webcam camera block allow privacy' },
   { tab: 'widgets', card: 'top-cpu', label: 'Busiest programs and closing them', words: 'kill close quit force stop process end top' },
   { tab: 'widgets', card: 'disks', label: 'Drive space', words: 'disk storage free drives' },

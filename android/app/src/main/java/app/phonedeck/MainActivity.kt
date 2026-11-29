@@ -29,6 +29,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
@@ -52,6 +53,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var away: LinearLayout
     private lateinit var awayText: TextView
+    private lateinit var battery: TextView
+    private lateinit var wakeButton: Button
+    private lateinit var dimmer: DarkRoomDimmer
+    // its own handler, so the reconnect logic (which clears `main`) never stops the panel-settings check
+    private val ticker = Handler(Looper.getMainLooper())
+    private val readPrefs = object : Runnable { override fun run() { readPanelPrefs(); ticker.postDelayed(this, 30_000L) } }
+    // the panel stays open while the PC sleeps; when it marks the PC as gone, show the clock screen (with Wake the PC) instead
+    private var awayFromPanel = false
+    private val watchPc = object : Runnable { override fun run() { checkPcAway(); ticker.postDelayed(this, 5_000L) } }
     private val main = Handler(Looper.getMainLooper())
     private var retryMs = 2_000L
     private var failed = false
@@ -59,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private val scan = registerForActivityResult(ScanContract()) { result ->
         val text = result.contents
         if (text == null) { Log.i(TAG, "scan: closed without a code"); return@registerForActivityResult }
+        Prefs.parseWifi(text)?.let { setup -> setUpWifi(setup); return@registerForActivityResult }
         val pairing = Prefs.parsePairing(text)
         Log.i(TAG, if (pairing == null) "scan: not a Phone Deck code" else "scan: pairing with ${pairing.url} (code ${if (pairing.code != null) "present" else "absent"})")
         if (pairing == null) {
@@ -87,6 +98,7 @@ class MainActivity : ComponentActivity() {
         val root = FrameLayout(this).apply { setBackgroundColor(GRAPHITE) }
         web = buildWebView()
         away = buildAwayScreen()
+        dimmer = DarkRoomDimmer(this, window)
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
         root.addView(away, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -121,10 +133,15 @@ class MainActivity : ComponentActivity() {
         web.resumeTimers()
         registerReceiver(power, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { keepOnWhileCharging(it) }
         if (failed) { retryMs = 2_000L; open(prefs.url) }
+        dimmer.enable(prefs.darkDim)
+        ticker.postDelayed(readPrefs, 5_000L)
+        ticker.postDelayed(watchPc, 5_000L)
     }
 
     override fun onPause() {
         main.removeCallbacksAndMessages(null)
+        ticker.removeCallbacksAndMessages(null)
+        dimmer.enable(false)
         runCatching { unregisterReceiver(power) }
         web.onPause()
         web.pauseTimers()
@@ -136,11 +153,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun keepOnWhileCharging(battery: Intent) {
+        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        if (level >= 0 && scale > 0) this.battery.text = "Phone ${level * 100 / scale}%" + if (battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) ", charging" else ""
         if (battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onDestroy() { main.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { main.removeCallbacksAndMessages(null); ticker.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy() }
 
     private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -184,7 +204,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (!failed) { away.visibility = View.GONE; retryMs = 2_000L }
+            if (!failed) { away.visibility = View.GONE; retryMs = 2_000L; ticker.postDelayed({ readPanelPrefs() }, 3_000L) }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -203,12 +223,17 @@ class MainActivity : ComponentActivity() {
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             // only this PC's own certificate, signed by the pinned Phone Deck CA, gets through; anything else is refused
-            if (sameOrigin(Uri.parse(error.url)) && Pinning.accepts(error, prefs.caPin, error.url)) handler.proceed()
+            if (sameOrigin(Uri.parse(error.url)) && Pinning.accepts(error, prefs.caPin, error.url, WifiCert.savedCa(prefs))) handler.proceed()
             else { Log.w(TAG, "refused a certificate for ${error.url} (error ${error.primaryError})"); handler.cancel() }
         }
 
         override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
             // the PC asks for this phone's certificate over Wi-Fi; the owner picks it once, Android remembers the grant
+            // the app's own certificate (from a Wi-Fi code) comes first; none is ever shown to another site
+            if (sameOrigin(Uri.parse("https://${request.host}:${request.port}/")) && WifiCert.hasKey()) {
+                thread { WifiCert.key()?.let { (k, chain) -> request.proceed(k, chain) } ?: request.cancel() }
+                return
+            }
             val saved = prefs.certAlias
             if (saved != null) { answer(request, saved); return }
             KeyChain.choosePrivateKeyAlias(this@MainActivity, { alias ->
@@ -233,6 +258,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A Wi-Fi code from Settings: over the USB cable, swap it for the app's own certificate, then switch to Wi-Fi. */
+    private fun setUpWifi(setup: WifiSetup) {
+        showAway("Setting up Wi-Fi over the USB cable…")
+        thread {
+            val problem = WifiCert.claim(prefs, setup)
+            Log.i(TAG, if (problem == null) "wifi: got this phone's own certificate for ${setup.url}" else "wifi: setup failed: $problem")
+            main.post {
+                if (problem != null) { showAway(problem); return@post }
+                prefs.url = setup.url
+                prefs.caPin = setup.ca
+                prefs.certAlias = null
+                retryMs = 2_000L
+                open(setup.url)
+            }
+        }
+    }
+
     private fun startScan() {
         scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code on the PC's Settings page").setBeepEnabled(false).setOrientationLocked(false))
     }
@@ -244,7 +286,51 @@ class MainActivity : ComponentActivity() {
 
     private fun showAway(text: String) {
         awayText.text = text
+        wakeButton.visibility = if (Wol.targets(prefs.wakeTargets).isEmpty()) View.GONE else View.VISIBLE
         away.visibility = View.VISIBLE
+    }
+
+    /** Wake-on-LAN from the phone itself (DeskExtras.kt), then keep trying to reach the PC while it starts. */
+    private fun wakePc() {
+        val targets = Wol.targets(prefs.wakeTargets)
+        if (targets.isEmpty()) return
+        wakeButton.isEnabled = false
+        thread {
+            val sent = Wol.send(targets)
+            Log.i(TAG, "wake: ${if (sent) "sent the wake packet" else "could not send the wake packet"}")
+            main.post {
+                wakeButton.isEnabled = true
+                awayText.text = if (sent) "Wake packet sent. The PC usually takes 10 to 30 seconds to start; the panel comes back by itself." else "Couldn't send the wake packet. Is the phone on your home Wi-Fi?"
+                retryMs = 2_000L
+                main.postDelayed({ open(prefs.url) }, 8_000L)
+            }
+        }
+    }
+
+    /**
+     * Reads two things from the panel's own storage on this phone: the "Dim in a dark room" switch and the PC's wake
+     * addresses. The app reads; the page can never call into the app.
+     */
+    private fun checkPcAway() {
+        if (failed || !sameOrigin(Uri.parse(web.url ?: return))) return
+        web.evaluateJavascript("document.documentElement.dataset.pcAway || ''") { raw ->
+            val gone = raw == "\"1\""
+            if (gone && !awayFromPanel) { awayFromPanel = true; showAway("The PC is asleep, off or out of reach. The panel comes back by itself when it's on.") }
+            else if (!gone && awayFromPanel) { awayFromPanel = false; away.visibility = View.GONE }
+        }
+    }
+
+    private fun readPanelPrefs() {
+        if (failed || !sameOrigin(Uri.parse(web.url ?: return))) return
+        web.evaluateJavascript("JSON.stringify([localStorage.getItem('phonebox.settings'), localStorage.getItem('phonebox.wake')])") { raw ->
+            runCatching {
+                val arr = org.json.JSONArray(org.json.JSONTokener(raw).nextValue() as String)
+                val settings = arr.optString(0).takeIf { it != "null" && it.isNotEmpty() }?.let { org.json.JSONObject(it) }
+                prefs.darkDim = settings?.optBoolean("darkDim", false) ?: false
+                prefs.wakeTargets = arr.optString(1).takeIf { it != "null" && it.isNotEmpty() }
+                dimmer.enable(prefs.darkDim)
+            }
+        }
     }
 
     private fun buildAwayScreen(): LinearLayout {
@@ -256,16 +342,30 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(GRAPHITE)
             visibility = View.GONE
             isClickable = true
-            addView(TextView(context).apply {
-                text = getString(R.string.app_name)
-                setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            // while the PC is away the desk phone is still a clock: time, date and the phone's own battery
+            addView(TextClock(context).apply {
+                format12Hour = "h:mm"; format24Hour = "HH:mm"
+                setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 96f)
+                typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+                includeFontPadding = false
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(TextClock(context).apply {
+                    format12Hour = "EEEE, d MMMM"; format24Hour = "EEEE, d MMMM"
+                    setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                })
+                battery = TextView(context).apply { setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); setPadding(dp(16), 0, 0, 0) }
+                addView(battery)
             })
             awayText = TextView(context).apply {
-                setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setPadding(0, dp(8), 0, dp(24)); maxWidth = dp(520)
+                setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(0, dp(20), 0, dp(16)); maxWidth = dp(640)
             }
             addView(awayText)
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            wakeButton = button("Wake the PC") { wakePc() }
+            row.addView(wakeButton)
             row.addView(button("Try again") { retryMs = 2_000L; open(prefs.url) })
             row.addView(button("Scan pairing code") { startScan() })
             row.addView(button("Use USB") { prefs.url = Prefs.USB_URL; prefs.certAlias = null; prefs.caPin = null; retryMs = 2_000L; open(prefs.url) })

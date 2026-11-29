@@ -108,6 +108,33 @@ describe('settings helper routes', () => {
     assert.notEqual((await call('POST', '/api/settings/pair-code', device, {})).status, 200);
   });
 
+  it('gives the app its own Wi-Fi certificate for a one-time code, once', async () => {
+    const before = pki.listDevices().length;
+    const r = await call('POST', '/api/settings/wifi/app-code', token, { name: 'Desk app' });
+    assert.equal(r.status, 200);
+    const { code } = (await r.json()) as { code: string };
+    const c = await call('POST', '/api/wifi/claim', null, { code });
+    assert.equal(c.status, 200);
+    const got = (await c.json()) as { p12: string; password: string; ca: string; name: string };
+    assert.ok(got.p12.length > 100 && got.password.length >= 8 && got.ca.includes('BEGIN CERTIFICATE'));
+    assert.equal(got.name, 'Desk app');
+    assert.equal(pki.listDevices().length, before + 1);
+    assert.equal((await call('POST', '/api/wifi/claim', null, { code })).status, 401);
+    assert.equal((await call('POST', '/api/wifi/claim', null, { code: 'nope' })).status, 401);
+    assert.notEqual((await call('POST', '/api/settings/wifi/app-code', device, {})).status, 200);
+  });
+
+  it('keeps the PC wake address to itself until the owner turns waking on', async () => {
+    assert.equal((await call('GET', '/api/wake', device)).status, 404);
+    assert.equal((await call('GET', '/api/wake', null)).status, 401);
+  });
+
+  it('has no Steam games until the owner turns them on', async () => {
+    assert.equal((await call('GET', '/api/steam', device)).status, 404);
+    assert.equal((await call('POST', '/api/steam/launch', device, { id: 1245620 })).status, 404);
+    assert.equal((await call('GET', '/api/steam', null)).status, 401);
+  });
+
   it('gets adb and allows the Wi-Fi port by button', async () => {
     const r = await call('POST', '/api/settings/usb/install', token, {});
     assert.equal(r.status, 200);

@@ -21,6 +21,21 @@ class Prefs(context: Context) {
         get() = p.getString("caPin", null)
         set(v) = p.edit().putString("caPin", v).apply()
 
+    /** the PC's Phone Deck CA (DER, base64), saved when the app got its own Wi-Fi certificate (WifiCert.kt) */
+    var caDer: String?
+        get() = p.getString("caDer", null)
+        set(v) = p.edit().putString("caDer", v).apply()
+
+    /** this PC's wake addresses (JSON from the panel), kept so the PC can be woken while it's off */
+    var wakeTargets: String?
+        get() = p.getString("wake", null)
+        set(v) = p.edit().putString("wake", v).apply()
+
+    /** the panel's "Dim in a dark room" switch, kept so it still works while the PC is away */
+    var darkDim: Boolean
+        get() = p.getBoolean("darkDim", false)
+        set(v) = p.edit().putBoolean("darkDim", v).apply()
+
     var startOnBoot: Boolean
         get() = p.getBoolean("boot", true)
         set(v) = p.edit().putBoolean("boot", v).apply()
@@ -49,6 +64,18 @@ class Prefs(context: Context) {
             if (target.scheme == "https" && ca == null) return null // a Wi-Fi code must say which CA to trust
             val origin = "${target.scheme}://${target.authority}/"
             return Pairing(origin, code, ca)
+        }
+
+        /** A Wi-Fi code for the app: phonedeck://wifi?url=<https address>&ca=<CA SHA-256>&code=<one-time code>. */
+        fun parseWifi(text: String): WifiSetup? {
+            val u = runCatching { Uri.parse(text.trim()) }.getOrNull() ?: return null
+            if (u.scheme != "phonedeck" || u.host != "wifi") return null
+            val target = runCatching { Uri.parse(u.getQueryParameter("url") ?: return null) }.getOrNull() ?: return null
+            val host = target.host ?: return null
+            if (target.scheme != "https" || !isPrivateAddress(host) || target.userInfo != null) return null
+            val ca = u.getQueryParameter("ca")?.lowercase()?.takeIf { Regex("^[0-9a-f]{64}$").matches(it) } ?: return null
+            val code = u.getQueryParameter("code")?.takeIf { Regex("^[A-Za-z0-9_-]{8,64}$").matches(it) } ?: return null
+            return WifiSetup("https://${target.authority}/", ca, code)
         }
 
         /** 10.x, 172.16–31.x, 192.168.x, or a .local name: never an address on the internet */

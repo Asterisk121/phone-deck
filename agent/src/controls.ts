@@ -41,6 +41,8 @@ export interface ControlsConfig {
   audioDevices?: boolean;
   /** the per-user "apps may use the camera" privacy switch (default off) */
   cameraAccess?: boolean;
+  /** Steam games: list the installed ones and start one from the phone (default off) */
+  steam?: boolean;
   /** power buttons for the PC (default off): which of shutdown, restart, sleep and lock the phone may use (default: all four once enabled) */
   power?: { enabled?: boolean; actions?: PowerAction[] };
   docker?: {
@@ -118,6 +120,7 @@ export class PcControls {
   private readonly audioOn: boolean;
   private readonly cameraOn: boolean;
   private readonly dockerOn: boolean;
+  private readonly steamOn: boolean;
   private readonly powerActions: Set<PowerAction> | null;
   private powerTimes: number[] = [];
   private readonly dockerAllow: Set<string> | null;
@@ -151,6 +154,7 @@ export class PcControls {
     this.audioOn = o.config.audio === true;
     this.cameraOn = o.config.cameraAccess === true && !!o.cameraAccess;
     this.dockerOn = o.config.docker?.enabled === true;
+    this.steamOn = o.config.steam === true;
     this.powerActions = o.config.power?.enabled === true ? new Set(o.config.power.actions?.length ? o.config.power.actions : POWER_ACTIONS) : null;
     this.dockerAllow = o.config.docker?.allow?.length ? new Set(o.config.docker.allow.map((n) => n.toLowerCase())) : null;
     this.audioBridge = this.audioOn ? (o.audio ?? new AudioBridge({ platform: this.platform })) : null;
@@ -165,8 +169,8 @@ export class PcControls {
   }
 
   /** What the panel may offer. */
-  get info(): { media: boolean; kill: boolean; audio: boolean; cameraAccess: boolean; docker: boolean; power?: PowerAction[]; nowPlaying?: boolean; audioDevices?: boolean } {
-    return { media: this.mediaOn, kill: this.killOn, audio: this.audioOn, cameraAccess: this.cameraOn, docker: this.dockerOn, ...(this.powerActions ? { power: POWER_ACTIONS.filter((a) => this.powerActions!.has(a)) } : {}), ...(this.nowOn ? { nowPlaying: true } : {}), ...(this.devicesOn ? { audioDevices: true } : {}) };
+  get info(): { media: boolean; kill: boolean; audio: boolean; cameraAccess: boolean; docker: boolean; power?: PowerAction[]; nowPlaying?: boolean; audioDevices?: boolean; steam?: boolean } {
+    return { media: this.mediaOn, kill: this.killOn, audio: this.audioOn, cameraAccess: this.cameraOn, docker: this.dockerOn, ...(this.powerActions ? { power: POWER_ACTIONS.filter((a) => this.powerActions!.has(a)) } : {}), ...(this.nowOn ? { nowPlaying: true } : {}), ...(this.devicesOn ? { audioDevices: true } : {}), ...(this.steamOn ? { steam: true } : {}) };
   }
 
   /** Stops the helpers (on shutdown). Closing the sound helper's input makes it re-mute a microphone held open by push-to-talk. */

@@ -11,7 +11,7 @@ import { evenRows, FitRows, PowerTile, useFit } from './widgets';
 export const hasDevices = (s: State | null) => !!s && !!(s.controls?.audio || s.controls?.cameraAccess || s.controls?.power?.length || s.deviceBatteries?.length || s.cameras?.length);
 
 /** True while the page is on screen, so polling and video stop when the phone is locked or another app is in front. */
-function useVisible(): boolean {
+export function useVisible(): boolean {
   const active = useContext(PageActive);
   const [v, setV] = useState(() => document.visibilityState === 'visible');
   useEffect(() => {

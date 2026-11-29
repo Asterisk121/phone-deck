@@ -41,6 +41,23 @@ function writeSecret(path: string, data: string | Buffer) {
   try { chmodSync(path, 0o600); } catch { /* best effort on Windows: keep the data folder under a user-only ACL */ }
 }
 
+/**
+ * What a phone needs to wake this PC with Wake-on-LAN: the network card (MAC) of each private network the PC is on,
+ * with its address and netmask so the phone can work out the broadcast address. Tailscale is left out: a sleeping PC
+ * can't be woken through it.
+ */
+export function wakeTargets(): { name: string; mac: string; ip: string; netmask: string }[] {
+  const out: { name: string; mac: string; ip: string; netmask: string }[] = [];
+  for (const [name, list] of Object.entries(networkInterfaces())) {
+    for (const a of list ?? []) {
+      if (a.family !== 'IPv4' || a.internal || !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(a.mac) || a.mac === '00:00:00:00:00:00') continue;
+      if (ipInCidr(a.address, '100.64.0.0/10')) continue;
+      if (PERMITTED_CIDRS.some((c) => ipInCidr(a.address, c))) out.push({ name, mac: a.mac.toLowerCase(), ip: a.address, netmask: a.netmask });
+    }
+  }
+  return out;
+}
+
 /** This PC's private and Tailscale addresses right now, with the adapter each is on (for the Settings page). */
 export function lanAddresses(): { name: string; ip: string }[] {
   const out: { name: string; ip: string }[] = [];

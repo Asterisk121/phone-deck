@@ -1,6 +1,7 @@
+import { GameDot, GamePage, GAME_PAGE } from './gamepage';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
-import { exchangePairCode, PREVIEW, saveDisplay } from './api';
+import { exchangePairCode, getWake, PREVIEW, saveDisplay } from './api';
 import { withSamples } from './preview';
 import { applyTheme } from './theme';
 import { certMode, clearKey, saveLayout, dockerAction, powerAction, type PowerAction, clearNotices, dismissNotice, getKey, getShortcuts, getState, killProcess, media, run, setKey, type MediaAction, type Shortcut, type State } from './api';
@@ -16,6 +17,7 @@ const inApp = /\bPhoneDeckApp\//.test(navigator.userAgent);
 import { IDLE_CHOICES, inNightWindow, NIGHT_MAX, NIGHT_MIN, useSettings, validZone, type Settings } from './settings';
 import { Breathing, Notes, Pomodoro, Stopwatch, Timer } from './tools';
 import { useFullscreen, useFullscreenGate, useWakeLock } from './wakelock';
+import { canVibrate, setHaptics, tick } from './haptics';
 import { evenRows, FitRows, HomePage, InfoPage, SystemPage, useFit } from './widgets';
 import { StylePicker, useTheme } from './theme';
 import './themes.css';
@@ -113,7 +115,8 @@ function Switch({ label, help, checked, onChange }: { label: string; help?: stri
   );
 }
 
-function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose }: {
+function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages = [], games = false }: {
+  pages?: string[]; games?: boolean;
   s: Settings; set: (p: Partial<Settings>) => void; wake: ReturnType<typeof useWakeLock>; fs: ReturnType<typeof useFullscreen>; onUnpair?: () => void; onArrange?: () => void; onClose: () => void;
 }) {
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return [] as string[]; } }, []);
@@ -144,7 +147,18 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose }: {
           <h3>Screen</h3>
           {wake.supported && <Switch label="Keep the screen on" help={wake.active ? 'On' : wake.wanted ? 'Waiting for the browser to allow it' : 'Off: the screen may sleep'} checked={wake.wanted} onChange={() => wake.toggle()} />}
           {fs.supported && <Switch label="Full screen" checked={fs.on} onChange={() => void fs.toggle()} />}
+          {canVibrate && <Switch label="Vibrate on touch" help="A short tick on each press, and a double pulse when a held action goes through." checked={s.haptics} onChange={(v) => set({ haptics: v })} />}
+          {inApp && <Switch label="Dim in a dark room" help="Uses the phone's light sensor: the screen dims when the lights go off and comes back when they're on." checked={s.darkDim} onChange={(v) => set({ darkDim: v })} />}
           <Switch label="Burn-in shift" help="Moves the panel a pixel or two every 2 minutes." checked={s.burnShift} onChange={(v) => set({ burnShift: v })} />
+          {games && pages.length > 1 && (
+            <label className="field-row"><span>During a game</span>
+              <select value={s.gamePage} onChange={(e) => set({ gamePage: e.target.value })}>
+                <option value="game">Show the game page</option>
+                <option value="">Stay here</option>
+                {pages.filter((p) => p !== 'game').map((p, i) => <option key={p} value={p}>{`Show page ${i + 1}`}</option>)}
+              </select>
+            </label>
+          )}
           <label className="field-row"><span>Return to first page</span>
             <select value={s.idleHome} onChange={(e) => set({ idleHome: Number(e.target.value) })}>
               {IDLE_CHOICES.map((m) => <option key={m} value={m}>{m ? `After ${m} min idle` : 'Never'}</option>)}
@@ -290,11 +304,30 @@ export function App() {
     if (settings.clockFace !== 'digital' || !settings.clock24 || settings.worldClocks.length) void saveDisplay({ clock24: settings.clock24, clockFace: settings.clockFace, worldClocks: settings.worldClocks });
   }, [state, settings]);
   const wake = useWakeLock();
+  // In the Phone Deck app: keep this PC's wake address on the phone, so the app can wake the PC while it's off.
+  // The app reads it from this page's own storage; the page can't call into the app.
+  useEffect(() => {
+    if (!inApp || PREVIEW || !state) return;
+    // checked again every 2 minutes, so turning waking on or off in Settings reaches the phone without a reload
+    const check = () => void getWake().then((t) => { if (t?.length) localStorage.setItem('phonebox.wake', JSON.stringify(t)); else localStorage.removeItem('phonebox.wake'); });
+    check();
+    const t = window.setInterval(check, 120_000);
+    return () => window.clearInterval(t);
+  }, [!!state]);
+  // a light tick on every press of a button on the panel (held actions add their own pulse)
+  useEffect(() => {
+    setHaptics(settings.haptics);
+    const on = (e: PointerEvent) => { if ((e.target as Element | null)?.closest?.('button, [role="button"], [role="switch"], input[type="checkbox"], label.switch-row, a.btn')) tick(); };
+    window.addEventListener('pointerdown', on, { passive: true });
+    return () => window.removeEventListener('pointerdown', on);
+  }, [settings.haptics]);
   const fs = useFullscreen();
   const fsGate = useFullscreenGate();
   const toastTimer = useRef<number | undefined>(undefined);
   const [overview, setOverview] = useState(false);
   const idleGo = useRef<() => void>(() => {});
+  const gameGo = useRef<(playing: boolean) => void>(() => {});
+  const beforeGame = useRef<string | null>(null);
 
   // The real screen height for the layout. Chrome on the phone can keep a stale, taller 100dvh after a reload into full
   // screen, which pushed the bottom row off the screen. The on-screen keyboard must not squash the page, so typing is skipped.
@@ -399,6 +432,13 @@ export function App() {
     return () => { window.removeEventListener('pointerdown', touched); window.removeEventListener('keydown', touched); window.clearInterval(id); };
   }, [settings.idleHome]);
 
+  // the Phone Deck app reads this mark and swaps the stale panel for its clock screen with Wake the PC
+  useEffect(() => {
+    if (fails >= 3 && !authLost) document.documentElement.dataset.pcAway = '1';
+    else delete document.documentElement.dataset.pcAway;
+  }, [fails >= 3, authLost]);
+  const playing = !!state?.game;
+  useEffect(() => { if (!PREVIEW) gameGo.current(playing); }, [playing]);
   if (!paired) {
     return (
       <main className="pair">
@@ -437,10 +477,25 @@ export function App() {
   const liveLayout = PREVIEW && pv ? (pv.layout ?? undefined) : state?.layout;
   const shown = PREVIEW && state ? withSamples(state, pv?.controls) : state;
   const owned = (draft ?? liveLayout) ? resolveFull(draft ?? liveLayout, state?.cameras) : null;
-  const pages: { id: PageId }[] = owned ? owned.order.map((id) => ({ id })) : PAGES.filter((p) => p.id !== 'devices' || hasDevices(state));
+  const basePages: { id: PageId }[] = owned ? owned.order.map((id) => ({ id })) : PAGES.filter((p) => p.id !== 'devices' || hasDevices(state));
+  // the game page comes last, whenever Steam games are turned on in Settings
+  const pages: { id: PageId }[] = state?.controls?.steam ? [...basePages, { id: GAME_PAGE }] : basePages;
   const want = PREVIEW && pv?.page ? pv.page : settings.page;
   const page: PageId = pages.some((p) => p.id === want) ? want : (pages[0]?.id ?? 'home');
   const go = (p: PageId) => setSettings({ page: p });
+  // game mode: jump to the chosen page while a Steam game runs, and back to where the phone was when it closes
+  gameGo.current = (playing: boolean) => {
+    if (playing) {
+      if (!settings.gamePage || settings.gamePage === page || !pages.some((p) => p.id === settings.gamePage)) return;
+      beforeGame.current = page;
+      go(settings.gamePage as PageId);
+    } else if (beforeGame.current) {
+      const back = beforeGame.current;
+      beforeGame.current = null;
+      if (page === settings.gamePage && pages.some((p) => p.id === back)) go(back as PageId);
+    }
+    window.scrollTo({ top: 0 });
+  };
   idleGo.current = () => {
     const typing = document.activeElement?.matches('input, textarea, select');
     if (editing || typing || document.querySelector('.overlay')) return; // never pull the page away from something in progress
@@ -558,7 +613,8 @@ export function App() {
           </div>
         )}
         {arranged && editing && <Dashboard page={page} layout={draft ?? state?.layout} ctx={ctx} editing onChange={changeLayout} onDone={() => void doneEditing()} onLongPress={startEdit} />}
-        {arranged && !editing && pages.map((p) => (
+        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} />}
+        {arranged && !editing && basePages.map((p) => (
           // every page stays built so a swipe only reveals it; the hidden ones are skipped by the renderer and cannot be reached
           <PageActive.Provider key={p.id} value={p.id === page}>
             <div className="pg" data-off={p.id === page ? undefined : ''} inert={p.id === page ? undefined : true} aria-hidden={p.id === page ? undefined : true}>
@@ -566,6 +622,7 @@ export function App() {
             </div>
           </PageActive.Provider>
         ))}
+        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} />}
         {!arranged && page === 'home' && <HomePage state={shown} updatedAt={lastOk} face={view.clockFace} onDismissNotice={onDismissNotice} clock24={view.clock24} clocks={view.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
         {!arranged && page === 'system' && <SystemPage state={shown} onEnd={setKillTarget} onContainer={setBoxTarget} />}
         {!arranged && page === 'info' && <InfoPage state={shown} clock24={view.clock24} clocks={view.worldClocks} onDismissNotice={onDismissNotice} onClearNotices={onClearNotices} />}
@@ -584,7 +641,7 @@ export function App() {
         </div>
       </main>
 
-      <button className="pager" aria-label="Show all pages" aria-haspopup="dialog" onClick={() => setOverview(true)}>{pages.map((p) => <i key={p.id} data-on={p.id === page} />)}</button>
+      <button className="pager" aria-label="Show all pages" aria-haspopup="dialog" onClick={() => setOverview(true)}>{pages.map((p, i) => (p.id === GAME_PAGE ? <span key={p.id} className="pg-icon pg-game" data-on={p.id === page}><GameDot state={state} /></span> : i === 0 ? <span key={p.id} className="pg-icon pg-home" data-on={p.id === page}><IconHome size={15} /></span> : <i key={p.id} data-on={p.id === page} />))}</button>
       <button className="gear" aria-label="Settings" aria-haspopup="dialog" onClick={() => setShowSettings(true)}><IconSliders /></button>
 
       {fsGate.open && !PREVIEW && <button className="fs-gate" onClick={() => void fsGate.enter()}><span>Touch the screen for full screen</span></button>}
@@ -596,7 +653,7 @@ export function App() {
 
       {showSettings && (
         <SettingsSheet
-          s={view} set={changeSettings} wake={wake} fs={fs}
+          s={view} set={changeSettings} wake={wake} fs={fs} pages={pages.map((p) => p.id)} games={!!state?.controls?.steam}
           onArrange={state ? startEdit : undefined}
           onUnpair={!certMode() ? () => { clearKey(); setShowSettings(false); setPaired(false); } : undefined}
           onClose={() => setShowSettings(false)}

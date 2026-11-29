@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Shortcut } from './api';
 import { IconBolt, IconHold } from './icons';
+import { confirmed } from './haptics';
 
 export const HOLD_MS = 1500;
 
@@ -38,7 +39,7 @@ export function HoldButton({ s, onRun, icon }: { s: Shortcut; onRun: (s: Shortcu
       new Promise<boolean>((resolve) => {
         const check = () => {
           if (!held.current || pressId.current !== id) resolve(false);
-          else if (performance.now() - t0 >= HOLD_MS) resolve(true);
+          else if (performance.now() - t0 >= HOLD_MS) { confirmed(); resolve(true); }
           else window.setTimeout(check, 30);
         };
         check();

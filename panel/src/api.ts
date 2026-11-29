@@ -35,8 +35,10 @@ export interface State {
   calendar?: { events: { title: string; start: string; end: string | null; allDay: boolean }[] };
   prayer?: { name: string; tz: string; date: string; method: string; times: { fajr: string; sunrise: string; dhuhr: string; asr: string; maghrib: string; isha: string } };
   wifi?: { percent: number; ssid: string | null };
+  /** the Steam game running on the PC, when Steam games are turned on */
+  game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number };
   /** which actions on the PC the agent has been configured to allow */
-  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; docker?: boolean; power?: string[] };
+  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; docker?: boolean; power?: string[] };
   /** battery levels of connected Bluetooth devices (headphones, mouse, ...) */
   deviceBatteries?: { name: string; percent: number }[];
   /** live cameras the agent can show; names only */
@@ -59,6 +61,10 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
   const key = getKey();
   if (!cert && !key) throw new Error('not paired');
   if (PREVIEW && (init.method ?? 'GET') !== 'GET') return { status: 409, data: {} as T }; // the preview only looks
+  // The Settings page's preview signs in with the page's session, which ends when the agent restarts. After the first
+  // refusal it stops asking: a fast poller (the sound meter asks 5 times a second) would otherwise trip the agent's
+  // lockout within a second and lock the real phones out with it.
+  if (PREVIEW && previewSignedOut) throw new Error('unauthorized');
   const res = await fetch(BASE + path, {
     method: init.method ?? 'GET',
     headers: {
@@ -72,10 +78,19 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
     // There are no cookies, so same-origin sends nothing extra.
     credentials: cert ? 'same-origin' : 'omit',
   });
+  if (PREVIEW && res.status === 401) previewSignedOut = true;
   return { status: res.status, data: (await res.json().catch(() => ({}))) as T };
 }
+let previewSignedOut = false;
 
 /** Throws when the agent cannot be reached or refuses this phone, so the panel can say so instead of showing old numbers as if live. */
+export interface WakeTarget { name: string; mac: string; ip: string; netmask: string }
+/** This PC's network card addresses, for the app's Wake the PC button; null when the owner hasn't turned waking on. */
+export async function getWake(): Promise<WakeTarget[] | null> {
+  const r = await call<{ targets: WakeTarget[] }>('/api/wake');
+  return r.status === 200 && Array.isArray(r.data.targets) ? r.data.targets : null;
+}
+
 export async function getState(): Promise<State> {
   const r = await call<State>('/api/state');
   if (r.status === 401 || r.status === 403) throw new Error('unauthorized');
@@ -168,6 +183,27 @@ export async function getCover(key: string): Promise<string | null> {
 }
 export async function nowControl(body: { action: 'toggle' | 'next' | 'prev' } | { action: 'seek'; position: number } | { player: string | null }): Promise<boolean> {
   return (await call('/api/media/control', { method: 'POST', body }).catch(() => ({ status: 0 }))).status === 200;
+}
+export interface SteamGame { id: number; name: string; lastPlayed: number; installed: boolean; download?: number }
+export interface SteamState { found: boolean; running: number | null; games: SteamGame[] }
+export async function getSteam(): Promise<SteamState | null> {
+  const r = await call<SteamState>('/api/steam');
+  return r.status === 200 && Array.isArray(r.data.games) ? r.data : null;
+}
+/** A game's cover as a data: address, checked to be a plain JPEG. */
+export async function getSteamCover(id: number): Promise<string | null> {
+  const r = await call<{ cover?: string }>(`/api/steam/cover?id=${id}`).catch(() => null);
+  const c = r?.status === 200 ? r.data.cover : null;
+  return typeof c === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(c) ? c : null;
+}
+/** A game's hero picture, logo or icon from Steam's cache, checked to be a plain JPEG or PNG. */
+export async function getSteamArt(id: number, kind: 'hero' | 'logo' | 'icon'): Promise<string | null> {
+  const r = await call<{ art?: string }>(`/api/steam/art?id=${id}&kind=${kind}`).catch(() => null);
+  const a = r?.status === 200 ? r.data.art : null;
+  return typeof a === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
+}
+export async function launchSteam(id: number): Promise<boolean> {
+  return (await call('/api/steam/launch', { method: 'POST', body: { id } }).catch(() => ({ status: 0 }))).status === 200;
 }
 export interface SoundDevice { id: string; name: string; isDefault: boolean }
 export interface SoundDevices { outputs: SoundDevice[]; inputs: SoundDevice[] }

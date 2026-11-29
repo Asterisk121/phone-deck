@@ -17,10 +17,11 @@ import java.security.cert.X509Certificate
  * certificate names the address being opened. Any other user CA on the phone is never trusted.
  */
 object Pinning {
-    fun accepts(error: SslError, pinHex: String?, url: String): Boolean = runCatching {
+    fun accepts(error: SslError, pinHex: String?, url: String, saved: X509Certificate? = null): Boolean = runCatching {
         if (pinHex == null || error.primaryError != SslError.SSL_UNTRUSTED) return false
         val leaf = leafOf(error.certificate) ?: return false
-        val ca = installedCa(pinHex) ?: return false
+        // the CA the app saved with its own Wi-Fi certificate, else one installed in Android's settings
+        val ca = saved?.takeIf { sha256(it.encoded) == pinHex } ?: installedCa(pinHex) ?: return false
         ca.checkValidity()
         leaf.checkValidity()
         leaf.verify(ca.publicKey)

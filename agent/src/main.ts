@@ -1,3 +1,4 @@
+import { Steam } from './steam.ts';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -107,8 +108,9 @@ const agent = createAgent({
   dataDir,
   wifi,
   controls,
+  steam: config.controls?.steam ? new Steam() : undefined,
   cameras,
-  settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '' }) }),
+  settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),
     installAdb: async () => { const r = await installAdb(dataDir); await startUsb(); if (!adbFound) throw new Error('adb was installed but could not be started'); return r; },
     firewall: { state: () => firewallState(wifiCfg.port ?? 8766, process.execPath), allow: () => allowFirewall(wifiCfg.port ?? 8766, process.execPath) },
     updates: { version: build.version, configured: !!build.repo, check: () => checkForUpdate(build.version, build.repo) } },

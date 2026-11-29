@@ -9,6 +9,8 @@
     <!-- Android 10 and later only let an app open itself after a restart when it may "display over other apps".
          Phone Deck never draws over anything; the owner grants this only to have it start with the phone. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- the panel's short tick on each touch (Vibrate on touch) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- only for scanning the pairing code; asked the first time you scan -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
