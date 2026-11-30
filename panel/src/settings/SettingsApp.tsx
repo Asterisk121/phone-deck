@@ -1168,7 +1168,7 @@ function History({ d, meta, onRestore }: { d: Cfg; meta: Meta; onRestore: (name:
 function controlsFrom(d: Cfg) {
   const c: Cfg = d.controls ?? {};
   const all = ['shutdown', 'restart', 'sleep', 'lock'];
-  return { media: !!c.media, kill: !!c.kill?.enabled, audio: !!c.audio, nowPlaying: !!c.nowPlaying, audioDevices: !!c.audioDevices, cameraAccess: !!c.cameraAccess, docker: !!c.docker?.enabled, power: c.power?.enabled ? (c.power.actions?.length ? c.power.actions : all) : undefined };
+  return { media: !!c.media, kill: !!c.kill?.enabled, audio: !!c.audio, nowPlaying: !!c.nowPlaying, audioDevices: !!c.audioDevices, cameraAccess: !!c.cameraAccess, docker: !!c.docker?.enabled, steam: !!c.steam, gameKeys: !!c.gameKeys, fps: !!c.fps, power: c.power?.enabled ? (c.power.actions?.length ? c.power.actions : all) : undefined };
 }
 
 /** The real phone panel, in a frame, at the phone's own size: it shows the unsaved settings and nothing in it can be pressed. */

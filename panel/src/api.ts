@@ -16,7 +16,7 @@ export const certMode = () => location.protocol === 'https:';
 
 export interface State {
   /** how clocks look, the same on every phone (set on the PC or from any phone's settings sheet) */
-  display?: { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[] };
+  display?: { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; game?: Partial<Record<'art' | 'perf' | 'highlights' | 'keys' | 'sound' | 'friends' | 'library', boolean>> };
   metrics: { cpuPercent: number; memUsedPercent: number; uptimeSec: number; cores?: number[] };
   disks?: { name: string; usedPercent: number; freeGB: number; totalGB: number }[];
   net?: { rxBps: number; txBps: number } | null;

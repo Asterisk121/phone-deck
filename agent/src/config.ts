@@ -48,7 +48,9 @@ export interface AppConfig {
 }
 
 /** How widgets show the time, shared by every phone: set on the Settings page, or from a phone's own settings sheet. */
-export interface DisplayConfig { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[] }
+export interface DisplayConfig { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; /** parts of the built-in game page left out (false); all are shown by default */ game?: Partial<Record<GamePart, boolean>> }
+export const GAME_PARTS = ['art', 'perf', 'highlights', 'keys', 'sound', 'friends', 'library'] as const;
+export type GamePart = (typeof GAME_PARTS)[number];
 
 export interface Validation { config: AppConfig; errors: string[]; warnings: string[] }
 
@@ -118,7 +120,7 @@ export function cameraUrlOk(raw: string): boolean {
 /** Checks the shared display choices. Used by config.json and by the phone's own settings sheet. */
 export function validateDisplay(input: unknown, p: Problems, at = 'display'): DisplayConfig | undefined {
   if (!isObj(input)) { p.err(at, 'must be an object'); return undefined; }
-  onlyKeys(input, ['clock24', 'clockFace', 'worldClocks'], at, p);
+  onlyKeys(input, ['clock24', 'clockFace', 'worldClocks', 'game'], at, p);
   const out: DisplayConfig = {};
   const c24 = bool(input.clock24, `${at}.clock24`, p);
   if (c24 !== undefined) out.clock24 = c24;
@@ -131,6 +133,15 @@ export function validateDisplay(input: unknown, p: Problems, at = 'display'): Di
     const zoneOk = (z: unknown) => { if (typeof z !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+){0,2}$/.test(z) || z.length > 40) return false; try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
     if (!Array.isArray(list) || list.length > 6 || !list.every(zoneOk)) p.err(`${at}.worldClocks`, 'must be up to six time zones, like Europe/London');
     else out.worldClocks = list as string[];
+  }
+  if (input.game !== undefined) {
+    if (!isObj(input.game)) p.err(`${at}.game`, 'must be an object');
+    else {
+      onlyKeys(input.game, [...GAME_PARTS], `${at}.game`, p);
+      const game: Partial<Record<GamePart, boolean>> = {};
+      for (const k of GAME_PARTS) { const v = bool(input.game[k], `${at}.game.${k}`, p); if (v !== undefined) game[k] = v; }
+      if (Object.keys(game).length) out.game = game;
+    }
   }
   return out;
 }

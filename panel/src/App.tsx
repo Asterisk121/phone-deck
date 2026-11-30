@@ -483,12 +483,15 @@ export function App() {
   // Arranged phones swipe through the owner's own pages; an untouched one has the five built-in pages (Devices only when the PC has something for it)
   // in the preview, the layout being edited on the Settings page (null: the built-in arrangement) and sample data where none is set up
   const liveLayout = PREVIEW && pv ? (pv.layout ?? undefined) : state?.layout;
-  const shown = PREVIEW && state ? withSamples(state, pv?.controls) : state;
+  // the Settings preview shows the unsaved choices: its controls, and the shared display (clock, game page parts)
+  const shown = PREVIEW && state ? { ...withSamples(state, pv?.controls), ...(pv?.display ? { display: pv.display } : {}) } : state;
   const owned = (draft ?? liveLayout) ? resolveFull(draft ?? liveLayout, state?.cameras) : null;
   const basePages: { id: PageId }[] = owned ? owned.order.map((id) => ({ id })) : PAGES.filter((p) => p.id !== 'devices' || hasDevices(state));
   // the game page comes last, whenever Steam games are turned on in Settings
   const pages: { id: PageId }[] = state?.controls?.steam ? [...basePages, { id: GAME_PAGE }] : basePages;
-  const want = PREVIEW && pv?.page ? pv.page : settings.page;
+  // the Settings preview can ask for the game page as it looks while playing ('game') or with nothing playing ('game:idle')
+  const previewAs: 'playing' | 'idle' | undefined = PREVIEW && pv?.page?.startsWith('game') ? (pv.page === 'game:idle' ? 'idle' : 'playing') : undefined;
+  const want = PREVIEW && pv?.page ? (previewAs ? GAME_PAGE : pv.page) : settings.page;
   const page: PageId = pages.some((p) => p.id === want) ? want : (pages[0]?.id ?? 'home');
   const go = (p: PageId) => setSettings({ page: p });
   // game mode: jump to the chosen page while a Steam game runs, and back to where the phone was when it closes
@@ -621,7 +624,7 @@ export function App() {
           </div>
         )}
         {arranged && editing && <Dashboard page={page} layout={draft ?? state?.layout} ctx={ctx} editing onChange={changeLayout} onDone={() => void doneEditing()} onLongPress={startEdit} />}
-        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} />}
+        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} />}
         {arranged && !editing && basePages.map((p) => (
           // every page stays built so a swipe only reveals it; the hidden ones are skipped by the renderer and cannot be reached
           <PageActive.Provider key={p.id} value={p.id === page}>
@@ -630,7 +633,7 @@ export function App() {
             </div>
           </PageActive.Provider>
         ))}
-        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} />}
+        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} />}
         {!arranged && page === 'home' && <HomePage state={shown} updatedAt={lastOk} face={view.clockFace} onDismissNotice={onDismissNotice} clock24={view.clock24} clocks={view.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
         {!arranged && page === 'system' && <SystemPage state={shown} onEnd={setKillTarget} onContainer={setBoxTarget} />}
         {!arranged && page === 'info' && <InfoPage state={shown} clock24={view.clock24} clocks={view.worldClocks} onDismissNotice={onDismissNotice} onClearNotices={onClearNotices} />}

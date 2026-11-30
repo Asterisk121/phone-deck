@@ -15,6 +15,11 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
   const [pageNow, setPage] = useState<PageId>(order[0]!);
   const page: PageId = order.includes(pageNow) ? pageNow : order[0]!;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // the built-in game page: its own tab, with a live preview and what it shows (only while Steam games are on)
+  const gameOn = !!d.controls?.steam;
+  const [gameTab, setGameTab] = useState(false);
+  const [gameIdle, setGameIdle] = useState(false);
+  const onGame = gameOn && gameTab;
   const title = (p: PageId) => pageTitle(res, p);
   const [sel, setSel] = useState<string | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
@@ -29,7 +34,7 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
   const gridRef = useRef<HTMLDivElement>(null);
   const previewCols = wide ? GRID_COLS : GRID_COLS / 2;
   // the live preview above follows the page and orientation shown here
-  useEffect(() => { onView?.(page, wide); }, [page, wide]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onView?.(onGame ? (gameIdle ? 'game:idle' : 'game') : page, wide); }, [page, wide, onGame, gameIdle]); // eslint-disable-line react-hooks/exhaustive-deps
   // arriving from the Widgets page with a widget to show: open its page and select it
   useEffect(() => {
     if (!select) return;
@@ -205,19 +210,21 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
         <div className="lay-pages" role="tablist" aria-label="Phone pages">
           {order.map((p) => (
             <button
-              key={p} role="tab" aria-selected={page === p} className="lp" data-drop={drag !== null}
-              onClick={() => { setPage(p); setConfirmDelete(false); setSel(null); }}
+              key={p} role="tab" aria-selected={!onGame && page === p} className="lp" data-drop={drag !== null}
+              onClick={() => { setPage(p); setGameTab(false); setConfirmDelete(false); setSel(null); }}
               onDragOver={(e) => { if (drag) e.preventDefault(); }}
               onDrop={(e) => { e.preventDefault(); if (drag) { move(drag, p); setPage(p); } setDrag(null); }}
             >{title(p)}<small>{(pages[p] ?? []).filter((x) => !x.hidden).length}</small></button>
           ))}
           {order.length < MAX_PAGES && <button className="lp add" onClick={addPage} aria-label="Add a page">+ Page</button>}
+          {gameOn && <button role="tab" aria-selected={onGame} className="lp game" onClick={() => { setGameTab(true); setSel(null); }}>Game page</button>}
         </div>
         <div className="seg" role="radiogroup" aria-label="Phone held">
           <button role="radio" aria-checked={wide} onClick={() => setWide(true)}>Landscape</button>
           <button role="radio" aria-checked={!wide} onClick={() => setWide(false)}>Upright</button>
         </div>
       </div>
+      {onGame ? <GameLayout d={d} set={set} preview={preview} idle={gameIdle} setIdle={setGameIdle} /> : (<>
       <div className="lay-pagebar">
         <input className="lay-name" type="text" maxLength={20} aria-label="Page name" value={res.names[page] ?? ''} placeholder={`Name this page (${title(page)})`} onChange={(e) => renamePage(e.target.value)} />
         <button className="btn quiet" disabled={order.indexOf(page) === 0} onClick={() => shiftPage(-1)} aria-label="Move this page earlier">‹ Earlier</button>
@@ -273,6 +280,7 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
       </div>
       {drag && <div className="lay-trash" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); removeTile(drag); setDrag(null); }}>Drop here to remove it from the page</div>}
       <div className="row-btns end"><button className="btn quiet" disabled={!d.layout} onClick={() => { set('layout', undefined); setSel(null); }}>Reset to the original layout</button></div>
+      </>)}
     </section>
   );
 }
@@ -285,4 +293,39 @@ function clean(it: Item): Item {
   if (it.hidden) o.hidden = true;
   if (it.opts && Object.keys(it.opts).length) o.opts = it.opts;
   return o;
+}
+
+/** The parts of the game page, each of which can be left out. */
+const GAME_PARTS: { key: string; label: string; help: string }[] = [
+  { key: 'art', label: 'Game artwork', help: 'The game’s own picture behind the card, and its colour across the page. Off: a plain card.' },
+  { key: 'perf', label: 'Performance numbers', help: 'FPS (when it’s on), CPU, GPU and temperature, with this session’s small graphs.' },
+  { key: 'highlights', label: 'Session highlights', help: 'Peak temperature and average CPU, GPU and FPS, on the card.' },
+  { key: 'keys', label: 'Quick buttons', help: 'Screenshot, clip, record, Steam overlay, Discord mute and deafen (when Game shortcut buttons are on).' },
+  { key: 'sound', label: 'Volume and microphone', help: 'When Volume and microphone is on.' },
+  { key: 'friends', label: 'Friends online', help: 'With a Steam Web API key, when someone is online.' },
+  { key: 'library', label: 'Steam library when idle', help: 'Your recent games to start one, while nothing is playing.' },
+];
+
+/** The game page in Settings: what it shows, and the live preview of it on the phone. */
+function GameLayout({ d, set, preview, idle, setIdle }: { d: Cfg; set: (path: string, value: unknown) => void; preview?: ReactNode; idle: boolean; setIdle: (v: boolean) => void }) {
+  const g = (d.display?.game ?? {}) as Record<string, boolean | undefined>;
+  return (
+    <>
+      <p className="help">The game page is built in: it comes last on the phone, its dot is the game’s icon, and it opens by itself when a Steam game starts. Choose what it shows; every phone gets the same.</p>
+      <div className="seg game-view" role="radiogroup" aria-label="Show the game page">
+        <button role="radio" aria-checked={!idle} onClick={() => setIdle(false)}>While playing</button>
+        <button role="radio" aria-checked={idle} onClick={() => setIdle(true)}>When nothing is playing</button>
+      </div>
+      <p className="help">{idle ? 'With nothing playing it shows your last game, ready to start again, and your library.' : 'Shows the game running now; if none is, your last game as an example.'}</p>
+      {preview}
+      <div className="game-parts">
+        {GAME_PARTS.map((p) => (
+          <label key={p.key} className="chip-check">
+            <input type="checkbox" checked={g[p.key] !== false} onChange={(e) => set(`display.game.${p.key}`, e.target.checked ? undefined : false)} />
+            <span><b>{p.label}</b><small>{p.help}</small></span>
+          </label>
+        ))}
+      </div>
+    </>
+  );
 }

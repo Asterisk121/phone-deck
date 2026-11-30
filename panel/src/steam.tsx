@@ -11,7 +11,7 @@ const covers = new Map<number, string | null>();
  * Recent Steam games: the covers of the games played most recently, a "Playing" mark on the one running now, and
  * a progress bar on any that are downloading. Tapping a cover starts that game on the PC through Steam.
  */
-export function SteamTile({ className = '', onToast }: { className?: string; onToast: (t: string, bad?: boolean) => void }) {
+export function SteamTile({ className = '', onToast, ignoreRunning = false }: { className?: string; onToast: (t: string, bad?: boolean) => void; ignoreRunning?: boolean }) {
   const visible = useVisible();
   const [s, setS] = useState<SteamState | null | undefined>(undefined);
   const [, redraw] = useState(0);
@@ -37,7 +37,8 @@ export function SteamTile({ className = '', onToast }: { className?: string; onT
     const ok = await launchSteam(id);
     onToast(ok ? `Starting ${name}…` : `Couldn't start ${name}`, !ok);
   };
-  const running = s?.games.find((g) => g.id === s.running);
+  const runningId = ignoreRunning ? null : s?.running ?? null;
+  const running = s?.games.find((g) => g.id === runningId);
   return (
     <Tile label={running ? `Playing ${running.name}` : 'Steam'} className={className} live={!!running}>
       {s === undefined ? <p className="dim note">Reading your Steam library…</p>
@@ -48,9 +49,9 @@ export function SteamTile({ className = '', onToast }: { className?: string; onT
             {games.map((g) => {
               const cover = covers.get(g.id);
               return (
-                <button key={g.id} className={`steam-game${g.id === s.running ? ' on' : ''}`} onClick={() => void start(g.id, g.name)} disabled={!g.installed} aria-label={`Start ${g.name}`}>
+                <button key={g.id} className={`steam-game${g.id === runningId ? ' on' : ''}`} onClick={() => void start(g.id, g.name)} disabled={!g.installed} aria-label={`Start ${g.name}`}>
                   {cover ? <img src={cover} alt="" draggable={false} /> : <span className="steam-name">{g.name}</span>}
-                  {g.id === s.running && <span className="steam-badge">Playing</span>}
+                  {g.id === runningId && <span className="steam-badge">Playing</span>}
                   {g.download !== undefined && <span className="steam-dl" style={{ width: `${Math.round(g.download * 100)}%` }} />}
                 </button>
               );

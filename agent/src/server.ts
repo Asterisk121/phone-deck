@@ -461,6 +461,7 @@ export function createAgent(opts: AgentOptions): Agent {
         const pr = new Problems();
         const dsp = validateDisplay(body.display, pr);
         if (!dsp || pr.errors.length) return [400, { errors: pr.errors }];
+        delete dsp.game; // what the game page shows is chosen in Settings on the PC, not from a phone
         const S = opts.settings;
         const cfg = S.store.load().config;
         const merged = { ...(cfg.display ?? {}), ...dsp };

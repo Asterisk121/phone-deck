@@ -210,26 +210,33 @@ function Friends({ data }: { data: SteamWebData }) {
  * and microphone, which speakers or headset is in use, and a way to quit. When nothing is playing it shows the
  * last game played, ready to start again, and the library.
  */
-export function GamePage({ state, onToast, breakEvery = 0 }: { state: State | null; onToast: (t: string, bad?: boolean) => void; breakEvery?: number }) {
-  const game = state?.game;
-  const hero = useArt(game?.id, 'hero');
-  const logo = useArt(game?.id, 'logo');
-  const now = useNow(30_000);
-  const c = state?.controls;
-  const sess = useSession();
-  const web = useSteamWeb(game?.id);
-  const samples = sess && game && sess.id === game.id ? sess.samples : [];
+export function GamePage({ state, onToast, breakEvery = 0, previewAs }: { state: State | null; onToast: (t: string, bad?: boolean) => void; breakEvery?: number; previewAs?: 'playing' | 'idle' }) {
+  // the last game played: shown when nothing is playing, and used as the example in Settings' "while playing" preview
   const [last, setLast] = useState<SteamGame | null>(null);
+  const realGame = state?.game;
   useEffect(() => {
-    if (game) return;
+    if (realGame && !previewAs) return;
     const read = () => void getSteam().then((s) => setLast(s?.games.find((g) => g.installed && g.lastPlayed > 0) ?? null)).catch(() => {});
     read();
     const t = window.setInterval(read, 60_000);
     return () => window.clearInterval(t);
-  }, [!!game]);
+  }, [!!realGame, previewAs]);
+  const [exampleSince] = useState(() => Date.now() - 25 * 60_000);
+  const game = previewAs === 'idle' ? undefined
+    : previewAs === 'playing' && !realGame && last ? { id: last.id, name: last.name, since: exampleSince, ...(last.playtime ? { playtime: last.playtime } : {}) }
+    : realGame;
+  const hero = useArt(game?.id, 'hero');
+  const logo = useArt(game?.id, 'logo');
+  const now = useNow(30_000);
+  const c = state?.controls;
+  // what the owner chose to show (Settings › Layout › Game page); everything is on unless turned off
+  const show = (k: 'art' | 'perf' | 'highlights' | 'keys' | 'sound' | 'friends' | 'library') => state?.display?.game?.[k] !== false;
+  const sess = useSession();
+  const web = useSteamWeb(game?.id);
+  const samples = sess && game && sess.id === game.id ? sess.samples : [];
   const lastHero = useArt(game ? undefined : last?.id, 'hero');
   const lastLogo = useArt(game ? undefined : last?.id, 'logo');
-  const tint = useTint(game ? hero : lastHero);
+  const tint = useTint(show('art') ? (game ? hero : lastHero) : null);
   const play = async () => {
     if (!last) return;
     const ok = await launchSteam(last.id);
@@ -247,7 +254,7 @@ export function GamePage({ state, onToast, breakEvery = 0 }: { state: State | nu
     <div className="game-page" style={tint ? ({ '--game-tint': tint } as CSSProperties) : undefined}>
       <div className="gp-main">
         {game ? (
-          <section className="game-hero" style={hero ? { backgroundImage: `url("${hero}")` } : undefined}>
+          <section className="game-hero" style={hero && show('art') ? { backgroundImage: `url("${hero}")` } : undefined}>
             <div className="gh-shade" />
             {c?.steam && <div className="gh-quit"><HoldButton icon={<IconClose size={16} />} s={{ id: 'quit-game', label: 'Quit game', danger: 'confirm' }} onRun={(_s, hold) => quit(hold)} /></div>}
             <div className="gh-body">
@@ -258,11 +265,11 @@ export function GamePage({ state, onToast, breakEvery = 0 }: { state: State | nu
                 {web?.achievements?.total ? <span>Achievements {web.achievements.done} / {web.achievements.total}</span> : null}
               </div>
               {breakDue && <div className="gh-break">You've been playing for {hm(playedMin)}. A short break helps your eyes and hands.</div>}
-              <Highlights samples={samples} />
+              {show('highlights') && <Highlights samples={samples} />}
             </div>
           </section>
         ) : last ? (
-          <section className="game-hero last" style={lastHero ? { backgroundImage: `url("${lastHero}")` } : undefined}>
+          <section className="game-hero last" style={lastHero && show('art') ? { backgroundImage: `url("${lastHero}")` } : undefined}>
             <div className="gh-shade" />
             <div className="gh-body">
               <span className="gh-kicker">Last played · {new Date(last.lastPlayed * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' })}{last.playtime ? ` · ${totalHours(last.playtime)}` : ''}</span>
@@ -278,13 +285,13 @@ export function GamePage({ state, onToast, breakEvery = 0 }: { state: State | nu
             </div>
           </section>
         )}
-        {state && <Perf state={state} samples={samples} />}
+        {state && show('perf') && <Perf state={state} samples={samples} />}
       </div>
       <div className="gp-side">
-        {game && c?.gameKeys && <QuickKeys onToast={onToast} />}
-        {c?.audio && <SoundTile className="game-sound" apps={0} onToast={onToast} />}
-        {web && (web.friends.length > 0 || (!!web.problem && !web.achievements)) && <Friends data={web} />}
-        {!game && <SteamTile className="game-lib" onToast={onToast} />}
+        {game && c?.gameKeys && show('keys') && <QuickKeys onToast={onToast} />}
+        {c?.audio && show('sound') && <SoundTile className="game-sound" apps={0} onToast={onToast} />}
+        {web && show('friends') && (web.friends.length > 0 || (!!web.problem && !web.achievements)) && <Friends data={web} />}
+        {!game && show('library') && <SteamTile className="game-lib" onToast={onToast} ignoreRunning={previewAs === 'idle'} />}
       </div>
     </div>
   );
