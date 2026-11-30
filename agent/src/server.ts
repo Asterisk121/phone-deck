@@ -1,3 +1,4 @@
+import { buttonKeys, gameExtras, hasAntiCheat, type GamesConfig, type PlayHistory } from './games.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
 import type { Steam } from './steam.ts';
@@ -5,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
-import { extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { describeChanges, Problems, validateDisplay, validateLayout, type AppConfig, type ConfigStore, type DisplayConfig, type LayoutConfig } from './config.ts';
 import type { PcControls } from './controls.ts';
@@ -50,6 +51,8 @@ export interface AgentOptions {
   controls?: PcControls;
   /** Steam games, when the owner turned them on (controls.steam) */
   steam?: Steam;
+  /** what the owner set for games, and the play history */
+  games?: { config: GamesConfig; history: PlayHistory };
   /** FPS for the game page, when the owner turned it on (controls.fps) */
   fps?: FpsReader;
   /** achievements and friends from Steam's Web API, when the owner set a key (feeds.steam.key) */
@@ -77,6 +80,8 @@ export interface AgentOptions {
     usb?: () => { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[] } | null;
     /** fetches adb (winget, or Google's zip) and starts the USB tunnel; absent = no button */
     installAdb?: () => Promise<{ via: 'winget' | 'download' }>;
+    /** Windows' own file and folder pickers on this PC, and the look through a folder for games */
+    gameTools?: { pick: (kind: 'folder' | 'program') => Promise<string | null>; scan: (folder: string) => { name: string; path: string }[] };
     /** the FPS helper: is it here, may this account read frame timing, get it, allow it */
     fpsSetup?: { status: () => Promise<{ installed: boolean; allowed: boolean }>; install: () => Promise<void>; allow: () => Promise<void> };
     /** the Windows Firewall rule for the Wi-Fi port: read it, or add it (Windows asks for admin rights) */
@@ -165,6 +170,7 @@ export function createAgent(opts: AgentOptions): Agent {
   const codeHash = (c: string) => createHash('sha256').update(c).digest('hex');
   // Wi-Fi codes for the Android app: made by the owner in Settings, swapped once over the USB tunnel for a Wi-Fi
   // certificate that the app keeps itself (so nothing has to be installed in Android's settings)
+  let picking = false; // one Windows picker at a time
   const wifiCodes = new Map<string, { name: string; exp: number }>();
   function newWifiCode(name: string): string {
     const now = Date.now();
@@ -273,8 +279,9 @@ export function createAgent(opts: AgentOptions): Agent {
       const layout = currentLayout();
       const display = currentDisplay();
       const game = opts.steam ? await opts.steam.now() : null;
-      const fps = opts.fps ? await opts.fps.reading(!!game).catch(() => null) : null;
-      return [200, { ...s, ...(game ? { game: { ...game, ...(fps ? { fps } : {}) } } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
+      const fps = opts.fps ? await opts.fps.reading(!!game, !!game && opts.games?.config.per?.[String(game.id)]?.fps === true).catch(() => null) : null;
+      const extra = game && opts.games ? gameExtras(opts.games.config, game, { keys: !!opts.controls?.info.gameKeys }) : null;
+      return [200, { ...s, ...(game ? { game: { ...game, ...(fps ? { fps } : {}), ...(extra ?? {}) } } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
     }
     if (m === 'GET' && path === '/api/wake') {
       // only when the owner turned on "Let phones wake this PC" in Settings; the phone itself sends the wake packet
@@ -282,17 +289,29 @@ export function createAgent(opts: AgentOptions): Agent {
       if (!opts.settings || !liveConfig().wake) throw new HttpError(404, 'waking this PC is turned off in Settings');
       return [200, { targets: wakeTargets() }];
     }
-    if (m === 'POST' && path === '/api/game/key') {
+    if (path === '/api/game/key' || path === '/api/game/shot' || path === '/api/games/history') {
       need(p, 'admin', 'device');
-      if (!opts.controls) throw new HttpError(404, 'not found');
-      const body = await readJson(req);
-      const r = await opts.controls.gameKey(body.action);
-      if (r === 'disabled') throw new HttpError(404, 'game buttons are turned off in Settings');
-      if (r === 'bad-action') throw new HttpError(400, 'bad request');
-      if (r === 'rate-limited') throw new HttpError(429, 'slow down');
-      if (r !== 'ok') throw new HttpError(502, 'the PC could not do that');
-      audit.record(p.id, 'game.key', String(body.action));
-      return [200, { ok: true }];
+      if (!opts.steam || !opts.games) throw new HttpError(404, 'Steam games are turned off in Settings');
+      if (m === 'GET' && path === '/api/games/history') return [200, opts.games.history.summary()];
+      const game = await opts.steam.now();
+      if (!game) throw new HttpError(409, 'no game is running');
+      if (!opts.controls?.info.gameKeys) throw new HttpError(404, 'game buttons are turned off in Settings');
+      // off in every game until the owner ticks it on the PC: online games have anti-cheat
+      if (opts.games.config.per?.[String(game.id)]?.input !== true) throw new HttpError(403, 'turned off for this game in Settings');
+      if (m === 'GET' && path === '/api/game/shot') return [200, await opts.steam.latestShot(game.id, Number(url.searchParams.get('since')) || 0)];
+      if (m === 'POST' && path === '/api/game/key') {
+        const body = await readJson(req);
+        const target = opts.steam.target(game.id);
+        if (!target) throw new HttpError(409, 'the game was not found on this PC');
+        const at = Date.now();
+        const r = await opts.controls.gameKey(buttonKeys(opts.games.config, body.action), target);
+        if (r === 'bad-action') throw new HttpError(400, 'that button does not exist');
+        if (r === 'rate-limited') throw new HttpError(429, 'slow down');
+        if (r === 'not-in-front') throw new HttpError(409, 'the game is not in front on the PC');
+        if (r !== 'ok') throw new HttpError(502, 'the PC could not do that');
+        audit.record(p.id, 'game.key', `${String(body.action)} in game ${game.id}`);
+        return [200, { ok: true, at }];
+      }
     }
     if (m === 'GET' && path === '/api/steam/web') {
       need(p, 'admin', 'device');
@@ -305,18 +324,18 @@ export function createAgent(opts: AgentOptions): Agent {
       need(p, 'admin', 'device');
       if (!opts.steam) throw new HttpError(404, 'Steam games are turned off in Settings');
       const body = await readJson(req);
-      const r = await opts.steam.quit(body.confirm);
+      const r = await opts.steam.quit(body.mode, body.confirm);
       if (r.result === 'needs-confirm') return [202, { confirm: r.confirm }];
       if (r.result === 'not-running') throw new HttpError(409, 'no game is running');
       if (r.result === 'bad-confirm') throw new HttpError(403, 'hold the button to confirm');
       if (r.result !== 'ok') throw new HttpError(502, 'the PC could not quit the game');
-      audit.record(p.id, 'steam.quit', 'quit the running game');
+      audit.record(p.id, 'steam.quit', body.mode === 'force' ? 'force quit the running game' : 'asked the running game to close');
       return [200, { ok: true }];
     }
     if (path === '/api/steam' || path === '/api/steam/cover' || path === '/api/steam/art' || path === '/api/steam/launch') {
       need(p, 'admin', 'device');
       if (!opts.steam) throw new HttpError(404, 'Steam games are turned off in Settings');
-      if (m === 'GET' && path === '/api/steam') return [200, await opts.steam.state()];
+      if (m === 'GET' && path === '/api/steam') return [200, await opts.steam.state(url.searchParams.get('all') === '1' ? 500 : 12)];
       if (m === 'GET' && path === '/api/steam/cover') {
         const cover = await opts.steam.cover(url.searchParams.get('id'));
         if (!cover) throw new HttpError(404, 'no cover');
@@ -792,6 +811,29 @@ export function createAgent(opts: AgentOptions): Agent {
       const code = newWifiCode(name);
       audit.record(p.id, 'wifi.app.code', `Wi-Fi code for the Phone Deck app on ${name.slice(0, 40)}`);
       return [200, { code, expiresIn: 300 }];
+    }
+    if (m === 'POST' && path === '/api/settings/games/pick') {
+      if (!S.gameTools) throw new HttpError(404, 'not available');
+      if (picking) throw new HttpError(409, 'a window is already open on this PC');
+      const body = await readJson(req);
+      const kind = body.kind === 'folder' ? 'folder' : 'program';
+      picking = true;
+      try {
+        const chosen = await S.gameTools.pick(kind);
+        return [200, { path: chosen, ...(chosen && kind === 'folder' ? { games: S.gameTools.scan(chosen) } : {}) }];
+      } catch (e) { throw new HttpError(502, (e as Error).message); } finally { picking = false; }
+    }
+    if (path === '/api/settings/games' || path === '/api/settings/games/history') {
+      if (!opts.steam || !opts.games) throw new HttpError(404, 'turn on Steam games, then save');
+      if (m === 'DELETE' && path === '/api/settings/games/history') {
+        opts.games.history.clear();
+        audit.record(p.id, 'games.history.clear', 'cleared the play history');
+        return [200, { ok: true }];
+      }
+      if (m === 'GET' && path === '/api/settings/games') {
+        const st = await opts.steam.state(500);
+        return [200, { games: st.games.filter((g) => g.installed).map((g) => { const t = opts.steam!.target(g.id); return { id: g.id, name: g.name, antiCheat: hasAntiCheat(g.id, t?.exact ? dirname(t.path) : t?.path) }; }) }];
+      }
     }
     if (path === '/api/settings/fps' || path === '/api/settings/fps/install' || path === '/api/settings/fps/allow') {
       if (!S.fpsSetup) throw new HttpError(404, 'not available');

@@ -16,6 +16,8 @@ import { createAgent } from './server.ts';
 import { allowFirewall, allowFrameReading, firewallState, installAdb } from './setup-tools.ts';
 import { canReadFrames, FpsReader, installPresentMon, presentMonPath } from './fps.ts';
 import { SteamWeb } from './steamweb.ts';
+import { PlayHistory } from './games.ts';
+import { pickPath, scanFolder } from './game-scan.ts';
 import { checkForUpdate, readVersion } from './updates.ts';
 import { SettingsSessions } from './sessions.ts';
 import { detectHosts, WifiPki } from './wifi.ts';
@@ -106,16 +108,30 @@ let tunnel: AdbTunnel | undefined;
 let adbFound = false;
 const build = readVersion(join(import.meta.dirname, '..'));
 const shortcutIcons = new ShortcutIcons({ dir: join(dataDir, 'icons'), read: powerShellIconReader, log: (m) => console.log(m) });
-const steamGames = config.controls?.steam ? new Steam() : undefined;
+const playHistory = new PlayHistory({ dataDir, keep: config.games?.history });
+const gameIcons = new Map<string, Promise<string | null>>();
+const gameIcon = (path: string) => {
+  let p = gameIcons.get(path);
+  if (!p) gameIcons.set(path, p = powerShellIconReader([path]).then(([line]) => {
+    const b = (line ?? '').trim().replace(/^data:image\/png;base64,/, '');
+    return /^[A-Za-z0-9+/=]{40,}$/.test(b) ? `data:image/png;base64,${b}` : null;
+  }).catch(() => null));
+  return p;
+};
+const steamGames = config.controls?.steam ? new Steam({ icon: gameIcon, others: config.games?.others, see: (g) => playHistory.see(g) }) : undefined;
+// looked at even when no phone is asking, so play history has no gaps
+if (steamGames) setInterval(() => void steamGames.now().catch(() => null), 15_000).unref();
 const agent = createAgent({
   dataDir,
   wifi,
   controls,
   steam: steamGames,
+  games: { config: config.games ?? {}, history: playHistory },
   steamWeb: steamGames && config.feeds?.steam?.key ? new SteamWeb({ key: config.feeds.steam.key, steamId: () => steamGames.steamId() }) : undefined,
   fps: config.controls?.steam && config.controls.fps && steamGames ? new FpsReader({ dataDir, findPid: () => steamGames.gamePid(), allowed: canReadFrames }) : undefined,
   cameras,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),
+    gameTools: { pick: pickPath, scan: scanFolder },
     fpsSetup: {
       status: async () => ({ installed: !!presentMonPath(dataDir), allowed: await canReadFrames() }),
       install: async () => { await installPresentMon(dataDir); },

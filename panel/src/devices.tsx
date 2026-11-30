@@ -3,7 +3,7 @@ import { PageActive } from './active';
 import { Dialog } from './a11y';
 import { getAudio, getCameraAccess, getLevel, setAudio, setCameraAccess, watchCamera, type AudioState, type PowerAction, type State } from './api';
 import { HoldButton } from './HoldButton';
-import { IconBluetooth, IconCamera, IconCameraOff, IconClose, IconMic, IconMicOff, IconMute, IconVolUp } from './icons';
+import { IconBluetooth, IconCamera, IconCameraOff, IconClose, IconMic, IconMicOff, IconMute, IconSliders, IconVolUp } from './icons';
 import { level, Meter, Tile } from './tiles';
 import { evenRows, FitRows, PowerTile, useFit } from './widgets';
 
@@ -106,6 +106,7 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
   const visible = useVisible();
   const [a, setA] = useState<AudioState | null>(null);
   const [failed, setFailed] = useState(false);
+  const [mixer, setMixer] = useState(false);
   const refresh = useCallback(async () => {
     const s = await getAudio().catch(() => null);
     if (s) { setA(s); setFailed(false); } else setFailed(true);
@@ -138,7 +139,10 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
           )}
         </div>
         <Visualizer visible={visible} muted={a.muted} />
-        <div className="mx-vol"><Slider label="Master volume" value={a.volume} onChange={(v) => { setA((p) => (p ? { ...p, volume: v } : p)); void change({ volume: v }); }} /></div>
+        <div className="mx-vol">
+          <Slider label="Master volume" value={a.volume} onChange={(v) => { setA((p) => (p ? { ...p, volume: v } : p)); void change({ volume: v }); }} />
+          <button className="mx-open" onClick={() => setMixer(true)} aria-haspopup="dialog"><IconSliders size={18} /><span>Mixer</span></button>
+        </div>
         <div className="mx-apps">
           {a.sessions.slice(0, apps).map((s) => (
             <div className="mx-app" key={s.pid}>
@@ -149,11 +153,50 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
           ))}
         </div>
       </div>
+      {mixer && <MixerSheet onClose={() => { setMixer(false); void refresh(); }} onToast={onToast} />}
     </Tile>
   );
 }
 
 // ------------------------------------------------------------------------------------------- camera privacy switch
+/** Every app that is playing sound, each with its own volume, and the main volume on top. */
+export function MixerList({ a, change }: { a: AudioState; change: (c: Parameters<typeof setAudio>[0]) => void }) {
+  return (
+    <div className="mixer-list">
+      <div className="mixer-row main"><button className="mixer-mute" aria-pressed={a.muted} onClick={() => change({ muted: !a.muted })} aria-label={a.muted ? 'Unmute the PC' : 'Mute the PC'}>{a.muted ? <IconMute size={20} /> : <IconVolUp size={20} />}</button><span className="nm">PC volume</span><Slider label="PC volume" value={a.volume} onChange={(v) => change({ volume: v })} /><b>{Math.round(a.volume * 100)}</b></div>
+      {a.sessions.map((s) => (
+        <div className="mixer-row" key={s.pid}><span className="av" style={{ ['--hue' as string]: hue(s.name) }} aria-hidden="true">{s.name.slice(0, 1).toUpperCase()}</span><span className="nm">{s.name}</span><Slider label={`${s.name} volume`} value={s.volume} onChange={(v) => change({ session: { pid: s.pid, volume: v } })} /><b>{Math.round(s.volume * 100)}</b></div>
+      ))}
+      {!a.sessions.length && <p className="dim note">No app is playing sound right now.</p>}
+    </div>
+  );
+}
+function useMixer(onToast: (t: string, bad?: boolean) => void) {
+  const visible = useVisible();
+  const [a, setA] = useState<AudioState | null>(null);
+  const read = useCallback(() => void getAudio().then((s) => { if (s) setA(s); }).catch(() => {}), []);
+  useEffect(() => { if (!visible) return; read(); const id = window.setInterval(read, 3000); return () => window.clearInterval(id); }, [visible, read]);
+  const change = (c: Parameters<typeof setAudio>[0]) => {
+    setA((p) => (!p ? p : 'session' in c ? { ...p, sessions: p.sessions.map((s) => (s.pid === c.session.pid ? { ...s, volume: c.session.volume } : s)) } : { ...p, ...c }));
+    void setAudio(c).then((ok) => { if (!ok) onToast('The PC would not change the sound', true); });
+  };
+  return { a, change };
+}
+export function MixerSheet({ onClose, onToast }: { onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
+  const { a, change } = useMixer(onToast);
+  return (
+    <Dialog title="Volume mixer" onClose={onClose} className="sheet mixersheet">
+      {a ? <MixerList a={a} change={change} /> : <p className="dim note">Reading the sound…</p>}
+      <div className="foot"><button className="btn" onClick={onClose}><IconClose /> Close</button></div>
+    </Dialog>
+  );
+}
+/** The volume mixer as a widget of its own. */
+export function MixerTile({ className = '', onToast }: { className?: string; onToast: (t: string, bad?: boolean) => void }) {
+  const { a, change } = useMixer(onToast);
+  return <Tile label="Volume mixer" className={className} live={false}>{a ? <MixerList a={a} change={change} /> : <p className="dim note">Reading the sound…</p>}</Tile>;
+}
+
 export function CameraAccessTile({ className = '', onToast }: { className?: string; onToast: (t: string, bad?: boolean) => void }) {
   const visible = useVisible();
   const [acc, setAcc] = useState<'allowed' | 'blocked' | null | undefined>(undefined);

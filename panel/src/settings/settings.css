@@ -460,3 +460,17 @@ h1, h2, h3, .card > h2, .lay-panel h3, .w-head h2 { font-weight: 600; }
 .game-parts .chip-check span { display: flex; flex-direction: column; gap: 2px; }
 .game-parts small { color: var(--muted); font-size: 12px; line-height: 1.3; }
 .lay-pages .lp.game { margin-left: 6px; }
+
+.order-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 0; list-style: none; max-width: 560px; }
+.order-list li { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: grab; }
+.order-list li[data-drag] { opacity: .5; } .order-list li > span { flex: 1; }
+.game-settings { margin-top: 20px; } .game-settings .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.game-settings input[type="number"] { width: 84px; }
+.game-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.game-list li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.gl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .gl-name { flex: 1; min-width: 180px; display: flex; flex-direction: column; }
+.gl-name small { color: var(--muted); } .gl-name small[data-warn] { color: var(--warn, #e5b13a); } .gl-more { margin-top: 8px; }
+
+.gs-checks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.gs-fold { margin-top: 10px; } .gs-fold > summary small { margin-left: 10px; color: var(--muted); }
+.game-settings input[type="text"] { max-width: 260px; } .game-settings small.mono { overflow-wrap: anywhere; color: var(--muted); }

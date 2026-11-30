@@ -1,3 +1,4 @@
+import { validateGames, type GamesConfig } from './games.ts';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { POWER_ACTIONS, type ControlsConfig, type PowerAction } from './controls.ts';
@@ -45,12 +46,19 @@ export interface AppConfig {
   cameras?: CamerasConfig;
   layout?: LayoutConfig;
   display?: DisplayConfig;
+  games?: GamesConfig;
 }
 
 /** How widgets show the time, shared by every phone: set on the Settings page, or from a phone's own settings sheet. */
-export interface DisplayConfig { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; /** parts of the built-in game page left out (false); all are shown by default */ game?: Partial<Record<GamePart, boolean>> }
+export interface DisplayConfig { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; /** parts of the built-in game page left out (false); all are shown by default */ game?: Partial<Record<GamePart, boolean>> & { playing?: SidePart[]; idle?: SidePart[] } }
 export const GAME_PARTS = ['art', 'perf', 'highlights', 'keys', 'sound', 'friends', 'library'] as const;
 export type GamePart = (typeof GAME_PARTS)[number];
+/** the right-hand side of the game page, in the owner's order: one list while playing, one when idle */
+export const SIDE_PLAYING = ['keys', 'sound', 'music', 'friends', 'achievements', 'session', 'library'] as const;
+export const SIDE_IDLE = ['library', 'history', 'sound', 'music', 'friends'] as const;
+/** a game page part, or "w:" and the name of any widget */
+export type SidePart = (typeof SIDE_PLAYING)[number] | (typeof SIDE_IDLE)[number] | `w:${string}`;
+const SIDE_WIDGET = /^w:[a-z0-9][a-z0-9-]{0,39}$/;
 
 export interface Validation { config: AppConfig; errors: string[]; warnings: string[] }
 
@@ -137,8 +145,14 @@ export function validateDisplay(input: unknown, p: Problems, at = 'display'): Di
   if (input.game !== undefined) {
     if (!isObj(input.game)) p.err(`${at}.game`, 'must be an object');
     else {
-      onlyKeys(input.game, [...GAME_PARTS], `${at}.game`, p);
-      const game: Partial<Record<GamePart, boolean>> = {};
+      onlyKeys(input.game, [...GAME_PARTS, 'playing', 'idle'], `${at}.game`, p);
+      const game: NonNullable<DisplayConfig['game']> = {};
+      for (const [k, parts] of [['playing', SIDE_PLAYING], ['idle', SIDE_IDLE]] as const) {
+        const v = input.game[k];
+        if (v === undefined) continue;
+        if (!Array.isArray(v) || v.length > 8 || new Set(v).size !== v.length || !v.every((x) => (parts as readonly unknown[]).includes(x) || (typeof x === 'string' && SIDE_WIDGET.test(x)))) p.err(`${at}.game.${k}`, `must be a list of ${parts.join(', ')} (each once)`);
+        else game[k] = v as SidePart[];
+      }
       for (const k of GAME_PARTS) { const v = bool(input.game[k], `${at}.game.${k}`, p); if (v !== undefined) game[k] = v; }
       if (Object.keys(game).length) out.game = game;
     }
@@ -215,7 +229,12 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
   const p = new Problems();
   const out: AppConfig = {};
   if (!isObj(input)) { p.err('config', 'must be a JSON object'); return { config: out, errors: p.errors, warnings: p.warnings }; }
-  onlyKeys(input, ['shortcuts', 'rules', 'adb', 'stats', 'wifi', 'controls', 'feeds', 'cameras', 'layout', 'display'], '', p);
+  onlyKeys(input, ['shortcuts', 'rules', 'adb', 'stats', 'wifi', 'controls', 'feeds', 'cameras', 'layout', 'display', 'games'], '', p);
+
+  if (input.games !== undefined) {
+    const g = validateGames(input.games, (at, msg) => p.err(at, msg));
+    if (g && Object.keys(g).length) out.games = g;
+  }
 
   // shortcuts
   const ids = new Set<string>();
@@ -563,6 +582,8 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^adb\.path$/, () => true],
     [/^stats\.docker\.(enabled|command)$/, (n) => n !== false],
     [/^controls\.(audio|nowPlaying|audioDevices|cameraAccess|steam|gameKeys)$/, (n) => n === true],
+    [/^games\.per\.\d+\.(input|fps)$/, (n) => n === true],
+    [/^games\.(custom|others)$/, (n) => Array.isArray(n) && n.length > 0],
     [/^controls\.docker\.enabled$/, (n) => n === true],
     [/^controls\.power\.enabled$/, (n) => n === true],
     [/^controls\.power\.actions$/, (n, o) => (Array.isArray(n) ? n : []).some((x) => !(Array.isArray(o) ? o : []).includes(x)) || (Array.isArray(o) && o.length > 0 && !(Array.isArray(n) && n.length))],
@@ -573,7 +594,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^cameras\.path$/, () => true],
   ];
   const NICE: Record<string, string> = { 'wifi.wake': 'let phones wake this PC', 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks' };
-  for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds', 'display'] as const) {
+  for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds', 'display', 'games'] as const) {
     const b = flat(before[area] ?? {}, area);
     const a = flat(after[area] ?? {}, area);
     for (const key of new Set([...Object.keys(b), ...Object.keys(a)])) {

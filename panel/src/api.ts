@@ -16,7 +16,7 @@ export const certMode = () => location.protocol === 'https:';
 
 export interface State {
   /** how clocks look, the same on every phone (set on the PC or from any phone's settings sheet) */
-  display?: { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; game?: Partial<Record<'art' | 'perf' | 'highlights' | 'keys' | 'sound' | 'friends' | 'library', boolean>> };
+  display?: { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; game?: Partial<Record<'art' | 'perf' | 'highlights' | 'keys' | 'sound' | 'friends' | 'library', boolean>> & { playing?: string[]; idle?: string[] } };
   metrics: { cpuPercent: number; memUsedPercent: number; uptimeSec: number; cores?: number[] };
   disks?: { name: string; usedPercent: number; freeGB: number; totalGB: number }[];
   net?: { rxBps: number; txBps: number } | null;
@@ -36,7 +36,7 @@ export interface State {
   prayer?: { name: string; tz: string; date: string; method: string; times: { fajr: string; sunrise: string; dhuhr: string; asr: string; maghrib: string; isha: string } };
   wifi?: { percent: number; ssid: string | null };
   /** the Steam game running on the PC, when Steam games are turned on */
-  game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number; fps?: { status: 'off' | 'missing' | 'no-permission' | 'waiting' | 'live'; fps?: number; low1?: number; frameMs?: number } };
+  game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number; input?: boolean; buttons?: { id: string; label: string }[]; alerts?: { temp?: number; fps?: number }; fps?: { status: 'off' | 'blocked' | 'missing' | 'no-permission' | 'waiting' | 'live'; fps?: number; low1?: number; frameMs?: number } };
   /** which actions on the PC the agent has been configured to allow */
   controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
   /** battery levels of connected Bluetooth devices (headphones, mouse, ...) */
@@ -64,7 +64,8 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
   // The Settings page's preview signs in with the page's session, which ends when the agent restarts. After the first
   // refusal it stops asking: a fast poller (the sound meter asks 5 times a second) would otherwise trip the agent's
   // lockout within a second and lock the real phones out with it.
-  if (PREVIEW && previewSignedOut) throw new Error('unauthorized');
+  if (PREVIEW && refused && refused.key === key && Date.now() - refused.at < 10_000) throw new Error('unauthorized');
+  if (PREVIEW && refused) refused = { key, at: Date.now() }; // one careful try every 10 seconds, or at once with a new sign-in
   const res = await fetch(BASE + path, {
     method: init.method ?? 'GET',
     headers: {
@@ -78,10 +79,10 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
     // There are no cookies, so same-origin sends nothing extra.
     credentials: cert ? 'same-origin' : 'omit',
   });
-  if (PREVIEW && res.status === 401) previewSignedOut = true;
+  if (PREVIEW) refused = res.status === 401 ? { key, at: Date.now() } : refused && res.ok ? null : refused;
   return { status: res.status, data: (await res.json().catch(() => ({}))) as T };
 }
-let previewSignedOut = false;
+let refused: { key: string | null; at: number } | null = null;
 
 /** Throws when the agent cannot be reached or refuses this phone, so the panel can say so instead of showing old numbers as if live. */
 export interface WakeTarget { name: string; mac: string; ip: string; netmask: string }
@@ -186,15 +187,15 @@ export async function nowControl(body: { action: 'toggle' | 'next' | 'prev' } | 
 }
 export interface SteamGame { id: number; name: string; lastPlayed: number; installed: boolean; download?: number; playtime?: number }
 export interface SteamState { found: boolean; running: number | null; games: SteamGame[] }
-export async function getSteam(): Promise<SteamState | null> {
-  const r = await call<SteamState>('/api/steam');
+export async function getSteam(all = false): Promise<SteamState | null> {
+  const r = await call<SteamState>(all ? '/api/steam?all=1' : '/api/steam');
   return r.status === 200 && Array.isArray(r.data.games) ? r.data : null;
 }
 /** A game's cover as a data: address, checked to be a plain JPEG. */
 export async function getSteamCover(id: number): Promise<string | null> {
   const r = await call<{ cover?: string }>(`/api/steam/cover?id=${id}`).catch(() => null);
   const c = r?.status === 200 ? r.data.cover : null;
-  return typeof c === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(c) ? c : null;
+  return typeof c === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(c) ? c : null;
 }
 /** A game's hero picture, logo or icon from Steam's cache, checked to be a plain JPEG or PNG. */
 export async function getSteamArt(id: number, kind: 'hero' | 'logo' | 'icon'): Promise<string | null> {
@@ -202,18 +203,28 @@ export async function getSteamArt(id: number, kind: 'hero' | 'logo' | 'icon'): P
   const a = r?.status === 200 ? r.data.art : null;
   return typeof a === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
 }
-export type GameKeyName = 'screenshot' | 'clip' | 'record' | 'overlay' | 'discordMute' | 'discordDeafen';
-/** Presses one of the PC's fixed game shortcuts. */
-export async function gameKey(action: GameKeyName): Promise<string> {
-  const r = await call<{ error?: string }>('/api/game/key', { method: 'POST', body: { action } }).catch(() => ({ status: 0, data: {} as { error?: string } }));
-  return r.status === 200 ? 'ok' : r.data.error ?? 'failed';
+/** Presses one of the game page's buttons on the PC; `at` is when, by the PC's clock. */
+export async function gameKey(action: string): Promise<{ ok: boolean; at: number; error: string }> {
+  const r = await call<{ error?: string; at?: number }>('/api/game/key', { method: 'POST', body: { action } }).catch(() => ({ status: 0, data: {} as { error?: string; at?: number } }));
+  return { ok: r.status === 200, at: r.data.at ?? 0, error: r.data.error ?? 'the PC did not answer' };
 }
-/** Quits the running game: the agent asks for a hold first, like the power buttons. */
-export async function quitGame(hold: () => Promise<boolean>): Promise<string> {
-  const first = await call<{ confirm?: string; error?: string }>('/api/steam/quit', { method: 'POST', body: {} });
+/** Has a screenshot been saved since then? With its picture when there is one. */
+export async function getShot(since: number): Promise<{ found: boolean; art?: string }> {
+  const r = await call<{ found?: boolean; art?: string }>(`/api/game/shot?since=${since}`).catch(() => null);
+  const a = r?.status === 200 ? r.data.art : undefined;
+  return { found: r?.status === 200 && !!r.data.found, ...(typeof a === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? { art: a } : {}) };
+}
+export interface GameHistory { days: { day: string; minutes: number }[]; week: { name: string; minutes: number }[]; recent: { id: number; name: string; start: number; end: number }[] }
+export async function getGameHistory(): Promise<GameHistory | null> {
+  const r = await call<GameHistory>('/api/games/history').catch(() => null);
+  return r?.status === 200 && Array.isArray(r.data.days) ? r.data : null;
+}
+/** Asks the running game to close ("force" ends it at once). The agent wants a hold first, like the power buttons. */
+export async function quitGame(mode: 'close' | 'force', hold: () => Promise<boolean>): Promise<string> {
+  const first = await call<{ confirm?: string; error?: string }>('/api/steam/quit', { method: 'POST', body: { mode } });
   if (first.status === 202 && first.data.confirm) {
     if (!(await hold())) return 'cancelled';
-    const second = await call<{ error?: string }>('/api/steam/quit', { method: 'POST', body: { confirm: first.data.confirm } });
+    const second = await call<{ error?: string }>('/api/steam/quit', { method: 'POST', body: { mode, confirm: first.data.confirm } });
     return second.status === 200 ? 'done' : (second.data.error ?? 'failed');
   }
   return first.data.error ?? 'failed';

@@ -1,4 +1,4 @@
-import { GameDot, GamePage, GAME_PAGE, recordSession } from './gamepage';
+import { GameDot, GamePage, GAME_PAGE, recordSession, type GamesDraft } from './gamepage';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
 import { exchangePairCode, getWake, PREVIEW, saveDisplay } from './api';
@@ -17,7 +17,7 @@ const inApp = /\bPhoneDeckApp\//.test(navigator.userAgent);
 import { IDLE_CHOICES, inNightWindow, NIGHT_MAX, NIGHT_MIN, useSettings, validZone, type Settings } from './settings';
 import { Breathing, Notes, Pomodoro, Stopwatch, Timer } from './tools';
 import { useFullscreen, useFullscreenGate, useWakeLock } from './wakelock';
-import { canVibrate, setHaptics, tick } from './haptics';
+import { canVibrate, confirmed, setHaptics, tick } from './haptics';
 import { evenRows, FitRows, HomePage, InfoPage, SystemPage, useFit } from './widgets';
 import { StylePicker, useTheme } from './theme';
 import './themes.css';
@@ -275,7 +275,7 @@ export function App() {
   const [wakeUntil, setWakeUntil] = useState(0);
   const [settings, setSettings] = useSettings();
   // the live preview on the Settings page: the unsaved layout, page and display choices arrive as messages
-  const [pv, setPv] = useState<{ layout?: Layout | null; page?: PageId; display?: State['display']; controls?: State['controls']; theme?: string } | null>(null);
+  const [pv, setPv] = useState<{ layout?: Layout | null; page?: PageId; display?: State['display']; controls?: State['controls']; theme?: string; games?: GamesDraft } | null>(null);
   useEffect(() => {
     if (!PREVIEW) return;
     document.documentElement.dataset.preview = '';
@@ -376,8 +376,6 @@ export function App() {
         if (!alive) return;
         if ((e as Error).message === 'unauthorized') {
           setAuthLost(true);
-          // the Settings page's preview with an expired sign-in: stop, so it never trips the agent's lockout
-          if (PREVIEW) { alive = false; window.clearInterval(id); }
         }
         setFails((n) => n + 1);
       }
@@ -445,7 +443,7 @@ export function App() {
     else delete document.documentElement.dataset.pcAway;
   }, [fails >= 3, authLost]);
   const playing = !!state?.game;
-  useEffect(() => { recordSession(state); }, [state]);
+  useEffect(() => { const a = recordSession(state); if (a && !PREVIEW) { confirmed(); notify(a, true); } }, [state]);
   useEffect(() => { if (!PREVIEW) gameGo.current(playing); }, [playing]);
   if (!paired) {
     return (
@@ -624,7 +622,7 @@ export function App() {
           </div>
         )}
         {arranged && editing && <Dashboard page={page} layout={draft ?? state?.layout} ctx={ctx} editing onChange={changeLayout} onDone={() => void doneEditing()} onLongPress={startEdit} />}
-        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} />}
+        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} draft={PREVIEW ? pv?.games ?? {} : undefined} ctx={ctx} />}
         {arranged && !editing && basePages.map((p) => (
           // every page stays built so a swipe only reveals it; the hidden ones are skipped by the renderer and cannot be reached
           <PageActive.Provider key={p.id} value={p.id === page}>
@@ -633,7 +631,7 @@ export function App() {
             </div>
           </PageActive.Provider>
         ))}
-        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} />}
+        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} draft={PREVIEW ? pv?.games ?? {} : undefined} ctx={ctx} />}
         {!arranged && page === 'home' && <HomePage state={shown} updatedAt={lastOk} face={view.clockFace} onDismissNotice={onDismissNotice} clock24={view.clock24} clocks={view.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
         {!arranged && page === 'system' && <SystemPage state={shown} onEnd={setKillTarget} onContainer={setBoxTarget} />}
         {!arranged && page === 'info' && <InfoPage state={shown} clock24={view.clock24} clocks={view.worldClocks} onDismissNotice={onDismissNotice} onClearNotices={onClearNotices} />}

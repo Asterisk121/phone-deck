@@ -18,7 +18,7 @@ interface Ask { title: string; body: string; label: string; run: () => Promise<v
 
 const TOKEN_KEY = 'phonebox.settingsToken';
 
-async function api<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
   const token = sessionStorage.getItem(TOKEN_KEY);
   const res = await fetch(path, {
     method,
@@ -84,7 +84,7 @@ function widgetFor(path: string): string {
     [/^feeds\.crypto\b/, 'crypto'], [/^feeds\.news\b/, 'news'], [/^feeds\.calendar\b/, 'events'], [/^stats\.ping\b/, 'ping'], [/^(stats|controls)\.docker\b/, 'containers'],
     [/^stats\.(disks|diskPaths)\b/, 'disks'], [/^(stats\.processes|controls\.kill)\b/, 'top-cpu'], [/^stats\.gpu\b/, 'gpu'], [/^stats\.battery\b/, 'battery'], [/^stats\.(wifi|wifiName)\b/, 'wifi'],
     [/^stats\.network\b/, 'network'], [/^stats\.deviceBatteries\b/, 'device-batteries'], [/^controls\.power\b/, 'power'], [/^controls\.media\b/, 'media'], [/^controls\.audio\b/, 'sound'],
-    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'], [/^controls\.steam\b/, 'steam'], [/^controls\.gameKeys\b/, 'steam'], [/^controls\.fps\b/, 'steam'], [/^feeds\.steam\b/, 'steam'],
+    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'], [/^controls\.steam\b/, 'steam'], [/^controls\.gameKeys\b/, 'steam'], [/^controls\.fps\b/, 'steam'], [/^feeds\.steam\b/, 'steam'], [/^games\b/, 'steam'],
   ];
   return rules.find(([re]) => re.test(path))?.[1] ?? '';
 }
@@ -1189,7 +1189,7 @@ function PhonePreview({ d, page, wide, theme, layout, maxW }: { d: Cfg; page: Pa
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const msg = { type: 'pb-preview', layout: layout ?? d.layout ?? null, page, display: d.display, controls: controlsFrom(d), theme };
+  const msg = { type: 'pb-preview', layout: layout ?? d.layout ?? null, page, display: d.display, controls: controlsFrom(d), theme, games: d.games ?? {} };
   const key = JSON.stringify(msg);
   useEffect(() => { if (ready) frame.current?.contentWindow?.postMessage(msg, location.origin); }, [ready, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const scale = Math.min(1, width / W, wide ? 1 : 520 / H, maxW ? maxW / W : 1);
@@ -1286,8 +1286,8 @@ const GROUPS: [string, string[]][] = [
   ['Time', ['clock', 'world', 'events', 'progress', 'sun', 'moon', 'month', 'countdown']],
   ['This PC', ['cpu', 'memory', 'cores', 'trends', 'gauge', 'stat', 'gpu', 'drive', 'disks', 'network', 'wifi', 'uptime', 'battery', 'top-cpu', 'top-memory', 'ping', 'containers', 'phone-battery', 'device-batteries']],
   ['Internet', ['weather', 'forecast', 'air', 'prayer', 'currency', 'crypto', 'news']],
-  ['Sound and media', ['media', 'sound', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk']],
-  ['Buttons and controls', ['shortcuts', 'power', 'camera-access', 'steam']],
+  ['Sound and media', ['media', 'sound', 'mixer', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk']],
+  ['Buttons and controls', ['shortcuts', 'power', 'camera-access', 'steam', 'game-now', 'play-history', 'steam-friends']],
   ['Tools', ['pomodoro', 'timer', 'stopwatch', 'breathing', 'notes', 'checklist', 'counter', 'messages', 'pushed', 'stack']],
 ];
 /** Settings that several widgets share, so the page can say so. */

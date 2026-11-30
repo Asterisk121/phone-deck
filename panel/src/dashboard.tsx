@@ -1,4 +1,6 @@
 import { SteamTile } from './steam';
+import { FriendsTile, GameNowTile, HistoryTile } from './gameextras';
+import { MixerTile } from './devices';
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
 import type { MediaAction, PowerAction, Shortcut, State } from './api';
@@ -179,6 +181,10 @@ const REGISTRY: Record<string, Render> = {
   notes: (_c, cls) => <Notes className={cls} />,
 
   sound: (c, cls) => (c.state?.controls?.audio ? <SoundTile className={cls} apps={5} onToast={c.onToast} /> : null),
+  mixer: (c, cls) => (c.state?.controls?.audio ? <MixerTile className={cls} onToast={c.onToast} /> : null),
+  'game-now': (c, cls) => (c.state?.controls?.steam ? <GameNowTile className={cls} state={c.state} /> : null),
+  'play-history': (c, cls) => (c.state?.controls?.steam ? <HistoryTile className={cls} /> : null),
+  'steam-friends': (c, cls) => (c.state?.controls?.steam ? <FriendsTile className={cls} /> : null),
   steam: (c, cls) => (c.state?.controls?.steam ? <SteamTile className={cls} onToast={c.onToast} /> : null),
   'camera-access': (c, cls) => (c.state?.controls?.cameraAccess ? <CameraAccessTile className={cls} onToast={c.onToast} /> : null),
   'device-batteries': (c, cls) => (c.state?.deviceBatteries?.length ? <BatteriesTile items={c.state.deviceBatteries} className={cls} cap={c.fit ? 3 : 8} /> : null),
@@ -230,6 +236,10 @@ const EMPTY: Record<string, [label: string, message: string]> = {
   crypto: ['Crypto', 'No prices yet. Set it up in Settings.'],
   news: ['Hacker News', 'No stories yet. Set it up in Settings.'],
   sound: ['Sound', 'Sound controls are off. Turn them on in Settings.'],
+  mixer: ['Volume mixer', 'Turn on Sound in Settings on the PC.'],
+  'game-now': ['Current game', 'Steam games are turned off in Settings on the PC.'],
+  'play-history': ['Play history', 'Steam games are turned off in Settings on the PC.'],
+  'steam-friends': ['Friends online', 'Add a Steam Web API key in Settings on the PC.'],
   steam: ['Steam games', 'Steam games are turned off in Settings on the PC.'],
   'camera-access': ['Camera access', 'Camera access controls are not available on this PC.'],
   'device-batteries': ['Device batteries', 'No Bluetooth device batteries found.'],
@@ -292,6 +302,14 @@ type Pages = Record<PageId, Item[]>;
  * grid fills the screen (rows share the height) and scrolls only if there are more rows than fit comfortably.
  * While `editing`, every tile gets move, resize and hide buttons, and a sheet adds widgets back.
  */
+/** One widget by its name, anywhere (the game page's own column). */
+export function WidgetNode({ id, ctx }: { id: string; ctx: Ctx }) {
+  const node = Object.hasOwn(REGISTRY, id) ? REGISTRY[id]!(ctx, '', {}) : null;
+  if (node) return <>{node}</>;
+  const e = EMPTY[id];
+  return e ? <section className="tile"><h3>{e[0]}</h3><p className="dim note">{e[1]}</p></section> : null;
+}
+
 export function Dashboard({ page, layout, ctx, editing = false, active = true, onChange, onDone, onLongPress }: { page: PageId; layout: Layout | undefined; ctx: Ctx; editing?: boolean; active?: boolean; onChange?: (next: Layout) => void; onDone?: () => void; onLongPress?: () => void }) {
   const [cam, setCam] = useState<{ id: string; name: string } | null>(null);
   const [adding, setAdding] = useState(false);

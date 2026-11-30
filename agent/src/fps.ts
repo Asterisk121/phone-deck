@@ -22,7 +22,7 @@ export const PRESENTMON = {
 /** Windows' built-in "Performance Log Users" group (the same SID on every language of Windows) */
 export const PERF_LOG_USERS_SID = 'S-1-5-32-559';
 
-export type FpsStatus = 'off' | 'missing' | 'no-permission' | 'waiting' | 'live';
+export type FpsStatus = 'off' | 'blocked' | 'missing' | 'no-permission' | 'waiting' | 'live';
 export interface FpsReading { status: FpsStatus; fps?: number; low1?: number; frameMs?: number }
 
 export function presentMonPath(dataDir: string): string | null {
@@ -103,7 +103,8 @@ export class FpsReader {
 
   private lastLook = 0;
   /** Called with each state update: keeps PresentMon on the running game's process, or stopped. */
-  async reading(gameRunning: boolean): Promise<FpsReading> {
+  async reading(gameRunning: boolean, allowedHere = true): Promise<FpsReading> {
+    if (gameRunning && !allowedHere) { this.stop(); return { status: 'blocked' }; }
     const exe = presentMonPath(this.o.dataDir);
     if (!exe) { this.stop(); return { status: 'missing' }; }
     if (!gameRunning) { this.stop(); this.denied = false; return { status: 'waiting' }; }

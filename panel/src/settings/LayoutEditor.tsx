@@ -1,3 +1,4 @@
+import { GameParts, GameSettings } from './GameSettings';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GRID_COLS, MAX_COLS, MAX_PAGES, MAX_ROWS, metaFor, newPageId, pageTitle, resolveFull, spanLabel, spanOf, WIDGETS, withSpan, type Cfg, type Item, type OptionValue, type PageId, type Span, type WidgetMeta } from '../catalog';
 
@@ -295,37 +296,17 @@ function clean(it: Item): Item {
   return o;
 }
 
-/** The parts of the game page, each of which can be left out. */
-const GAME_PARTS: { key: string; label: string; help: string }[] = [
-  { key: 'art', label: 'Game artwork', help: 'The game’s own picture behind the card, and its colour across the page. Off: a plain card.' },
-  { key: 'perf', label: 'Performance numbers', help: 'FPS (when it’s on), CPU, GPU and temperature, with this session’s small graphs.' },
-  { key: 'highlights', label: 'Session highlights', help: 'Peak temperature and average CPU, GPU and FPS, on the card.' },
-  { key: 'keys', label: 'Quick buttons', help: 'Screenshot, clip, record, Steam overlay, Discord mute and deafen (when Game shortcut buttons are on).' },
-  { key: 'sound', label: 'Volume and microphone', help: 'When Volume and microphone is on.' },
-  { key: 'friends', label: 'Friends online', help: 'With a Steam Web API key, when someone is online.' },
-  { key: 'library', label: 'Steam library when idle', help: 'Your recent games to start one, while nothing is playing.' },
-];
-
-/** The game page in Settings: what it shows, and the live preview of it on the phone. */
+/** The game page in Settings: the preview first, what it shows under it, and the rest folded away. */
 function GameLayout({ d, set, preview, idle, setIdle }: { d: Cfg; set: (path: string, value: unknown) => void; preview?: ReactNode; idle: boolean; setIdle: (v: boolean) => void }) {
-  const g = (d.display?.game ?? {}) as Record<string, boolean | undefined>;
   return (
     <>
-      <p className="help">The game page is built in: it comes last on the phone, its dot is the game’s icon, and it opens by itself when a Steam game starts. Choose what it shows; every phone gets the same.</p>
       <div className="seg game-view" role="radiogroup" aria-label="Show the game page">
         <button role="radio" aria-checked={!idle} onClick={() => setIdle(false)}>While playing</button>
         <button role="radio" aria-checked={idle} onClick={() => setIdle(true)}>When nothing is playing</button>
       </div>
-      <p className="help">{idle ? 'With nothing playing it shows your last game, ready to start again, and your library.' : 'Shows the game running now; if none is, your last game as an example.'}</p>
       {preview}
-      <div className="game-parts">
-        {GAME_PARTS.map((p) => (
-          <label key={p.key} className="chip-check">
-            <input type="checkbox" checked={g[p.key] !== false} onChange={(e) => set(`display.game.${p.key}`, e.target.checked ? undefined : false)} />
-            <span><b>{p.label}</b><small>{p.help}</small></span>
-          </label>
-        ))}
-      </div>
+      <GameParts d={d} set={set} idle={idle} />
+      <GameSettings d={d} set={set} />
     </>
   );
 }

@@ -1,8 +1,10 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import './gamepage.css';
-import { gameKey, getSteam, getSteamArt, getSteamWeb, launchSteam, quitGame, type GameKeyName, type State, type SteamGame, type SteamWebData } from './api';
+import { gameKey, getShot, getSteam, getSteamArt, getSteamWeb, launchSteam, quitGame, type State, type SteamGame, type SteamWebData } from './api';
 import { SoundTile } from './devices';
 import { HoldButton } from './HoldButton';
+import { HistoryCard, LibrarySheet, MusicStrip } from './gameextras';
+import { WidgetNode, type Ctx } from './dashboard';
 import { SteamTile } from './steam';
 import { confirmed } from './haptics';
 import { IconCamera, IconClose, IconCpu, IconGamepad, IconGpu, IconMemory, IconMic, IconMute, IconPulse, IconStack, IconThermo } from './icons';
@@ -33,10 +35,31 @@ export function GameDot({ state }: { state: State | null }) {
 interface Sample { t: number; cpu: number; gpu: number | null; temp: number | null; fps: number | null }
 let session: { id: number; since: number; samples: Sample[] } | null = null;
 const listeners = new Set<() => void>();
-/** Called with every update from the PC (App). Keeps one sample every 10 seconds, about the last 2 hours. */
-export function recordSession(state: State | null) {
+const over = { temp: 0, fps: 0, last: 0 };
+/** The owner's alerts: too hot, or too few frames, for 10 seconds; at most one every 5 minutes. */
+function alertFor(state: State): string | null {
+  const g = state.game!, a = g.alerts, t = Date.now();
+  const temp = state.gpu?.[0]?.tempC ?? null;
+  const fps = g.fps?.status === 'live' ? g.fps.fps ?? null : null;
+  over.temp = a?.temp !== undefined && temp !== null && temp >= a.temp ? over.temp || t : 0;
+  over.fps = a?.fps !== undefined && fps !== null && fps < a.fps ? over.fps || t : 0;
+  const hot = over.temp > 0 && t - over.temp >= 10_000, slow = over.fps > 0 && t - over.fps >= 10_000;
+  if ((!hot && !slow) || t - over.last < 5 * 60_000) return null;
+  over.last = t;
+  return hot ? `GPU is at ${Math.round(temp!)}°C` : `FPS is down to ${fps}`;
+}
+/**
+ * Called with every update from the PC (App). Keeps one sample every 10 seconds, about the last 2 hours, and returns
+ * an alert to show, if one is due.
+ */
+export function recordSession(state: State | null): string | null {
   const g = state?.game;
-  if (!g) { if (session) { session = null; listeners.forEach((f) => f()); } return; }
+  if (!g) { over.temp = over.fps = 0; if (session) { session = null; listeners.forEach((f) => f()); } return null; }
+  const alert = alertFor(state!);
+  addSample(state!, g);
+  return alert;
+}
+function addSample(state: State, g: NonNullable<State['game']>) {
   if (!session || session.id !== g.id || session.since !== g.since) session = { id: g.id, since: g.since, samples: [] };
   const last = session.samples.at(-1);
   if (last && Date.now() - last.t < 10_000) return;
@@ -105,13 +128,13 @@ function useTint(src: string | null): string | null {
 }
 
 /** CPU, GPU and memory at a glance, like a performance overlay but on the phone, so nothing covers the game. */
-function Perf({ state, samples }: { state: State; samples: Sample[] }) {
+function Perf({ state, samples, playing }: { state: State; samples: Sample[]; playing: boolean }) {
   const g = state.gpu?.[0];
-  const f = state.game?.fps;
+  const f = playing ? state.game?.fps : undefined;
   const fpsCell = f && f.status !== 'off' ? [{
     icon: <IconPulse size={18} />, label: f.status === 'live' && f.low1 ? `FPS · 1% low ${f.low1}` : 'FPS',
     value: f.status === 'live' ? String(f.fps ?? '–') : '–',
-    note: f.status === 'missing' ? 'Needs setup' : f.status === 'no-permission' ? 'Not allowed yet' : f.status === 'waiting' ? 'Waiting…' : f.frameMs ? `${f.frameMs} ms a frame` : undefined,
+    note: f.status === 'blocked' ? 'Off for this game' : f.status === 'missing' ? 'Needs setup' : f.status === 'no-permission' ? 'Not allowed yet' : f.status === 'waiting' ? 'Waiting…' : f.frameMs ? `${f.frameMs} ms a frame` : undefined,
     warn: f.status === 'live' && (f.fps ?? 99) < 30, spark: samples.map((s) => s.fps), max: Math.max(60, ...samples.map((s) => s.fps ?? 0)),
   }] : [];
   const cells: { icon: ReactNode; label: string; value: string; unit?: string; warn?: boolean; spark?: (number | null)[]; max?: number; note?: string }[] = [
@@ -151,24 +174,33 @@ function Highlights({ samples }: { samples: Sample[] }) {
   return <div className="gh-high">This session: {items.join(' · ')}</div>;
 }
 
-const KEYS: { action: GameKeyName; label: string; icon: ReactNode }[] = [
-  { action: 'screenshot', label: 'Screenshot', icon: <IconCamera size={18} /> },
-  { action: 'clip', label: 'Save last 30 s', icon: <IconStack size={18} /> },
-  { action: 'record', label: 'Record', icon: <span className="rec-dot" /> },
-  { action: 'overlay', label: 'Steam overlay', icon: <IconGamepad size={18} /> },
-  { action: 'discordMute', label: 'Discord mute', icon: <IconMic size={18} /> },
-  { action: 'discordDeafen', label: 'Discord deafen', icon: <IconMute size={18} /> },
-];
+const ICONS: Record<string, ReactNode> = {
+  screenshot: <IconCamera size={18} />, clip: <IconStack size={18} />, record: <span className="rec-dot" />,
+  overlay: <IconGamepad size={18} />, discordMute: <IconMic size={18} />, discordDeafen: <IconMute size={18} />,
+};
+const EXAMPLE = [['screenshot', 'Screenshot'], ['clip', 'Save last 30 s'], ['record', 'Record'], ['overlay', 'Steam overlay'], ['discordMute', 'Discord mute'], ['discordDeafen', 'Discord deafen']].map(([id, label]) => ({ id: id!, label: label! }));
 
-/** Buttons that press a fixed key shortcut on the PC, in the game: one tap each, like a Steam Deck's quick menu. */
-function QuickKeys({ onToast }: { onToast: (t: string, bad?: boolean) => void }) {
-  const press = async (k: (typeof KEYS)[number]) => {
-    const r = await gameKey(k.action);
-    onToast(r === 'ok' ? `${k.label} sent` : `${k.label}: ${r}`, r !== 'ok');
+/** The owner's buttons for this game: each presses one key shortcut on the PC, while the game is in front. */
+function QuickKeys({ game, example, onToast }: { game: NonNullable<State['game']>; example: boolean; onToast: (t: string, bad?: boolean) => void }) {
+  const [shot, setShot] = useState<string | null>(null);
+  useEffect(() => { if (!shot) return; const t = window.setTimeout(() => setShot(null), 6000); return () => window.clearTimeout(t); }, [shot]);
+  const press = async (b: { id: string; label: string }) => {
+    const r = await gameKey(b.id);
+    if (!r.ok) return onToast(`${b.label}: ${r.error}`, true);
+    if (b.id !== 'screenshot') return onToast(`${b.label} sent`);
+    // look for the saved picture for a few seconds, so the phone can say whether it worked
+    for (let i = 0; i < 6; i++) {
+      await new Promise((f) => window.setTimeout(f, 1200));
+      const s = await getShot(r.at - 1000);
+      if (s.found) { if (s.art) setShot(s.art); else onToast('Screenshot saved'); return; }
+    }
+    onToast('Pressed, but no new Steam screenshot was found', true);
   };
+  if (!game.input && !example) return <section className="tile game-off"><b>Buttons are off for this game</b><p>Turn them on in Settings on the PC: Layout, Game page.</p></section>;
   return (
     <section className="game-keys" aria-label="Game shortcuts">
-      {KEYS.map((k) => <button key={k.action} className="gk" onClick={() => void press(k)}>{k.icon}<span>{k.label}</span></button>)}
+      {(game.buttons ?? EXAMPLE).map((b) => <button key={b.id} className="gk" onClick={() => void press(b)}>{ICONS[b.id] ?? <IconPulse size={18} />}<span>{b.label}</span></button>)}
+      {shot && <button className="gk-shot" onClick={() => setShot(null)} aria-label="Screenshot saved. Tap to hide."><img src={shot} alt="The screenshot just taken" /></button>}
     </section>
   );
 }
@@ -210,10 +242,21 @@ function Friends({ data }: { data: SteamWebData }) {
  * and microphone, which speakers or headset is in use, and a way to quit. When nothing is playing it shows the
  * last game played, ready to start again, and the library.
  */
-export function GamePage({ state, onToast, breakEvery = 0, previewAs }: { state: State | null; onToast: (t: string, bad?: boolean) => void; breakEvery?: number; previewAs?: 'playing' | 'idle' }) {
+/** The unsaved game settings, in the Settings preview: its buttons show at once. */
+export interface GamesDraft { per?: Record<string, { input?: boolean; fps?: boolean; buttons?: string[] }>; buttons?: string[]; custom?: { id: string; label: string }[] }
+function withDraft(game: NonNullable<State['game']>, d: GamesDraft): NonNullable<State['game']> {
+  const p = d.per?.[String(game.id)];
+  const ids = p?.buttons ?? d.buttons ?? EXAMPLE.map((b) => b.id);
+  const buttons = ids.flatMap((id) => { const label = EXAMPLE.find((b) => b.id === id)?.label ?? d.custom?.find((c) => c.id === id)?.label; return label ? [{ id, label }] : []; });
+  const fps = game.fps && (p?.fps ? (game.fps.status === 'blocked' ? { status: 'waiting' as const } : game.fps) : { status: 'blocked' as const });
+  return { ...game, input: p?.input === true, buttons, ...(fps ? { fps } : {}) };
+}
+
+export function GamePage({ state: live, onToast, breakEvery = 0, previewAs, draft, ctx }: { state: State | null; onToast: (t: string, bad?: boolean) => void; breakEvery?: number; previewAs?: 'playing' | 'idle'; draft?: GamesDraft; ctx: Ctx }) {
   // the last game played: shown when nothing is playing, and used as the example in Settings' "while playing" preview
   const [last, setLast] = useState<SteamGame | null>(null);
-  const realGame = state?.game;
+  const realGame = live?.game && draft ? withDraft(live.game, draft) : live?.game;
+  const state = live && draft && realGame ? { ...live, game: realGame } : live;
   useEffect(() => {
     if (realGame && !previewAs) return;
     const read = () => void getSteam().then((s) => setLast(s?.games.find((g) => g.installed && g.lastPlayed > 0) ?? null)).catch(() => {});
@@ -222,29 +265,62 @@ export function GamePage({ state, onToast, breakEvery = 0, previewAs }: { state:
     return () => window.clearInterval(t);
   }, [!!realGame, previewAs]);
   const [exampleSince] = useState(() => Date.now() - 25 * 60_000);
-  const game = previewAs === 'idle' ? undefined
-    : previewAs === 'playing' && !realGame && last ? { id: last.id, name: last.name, since: exampleSince, ...(last.playtime ? { playtime: last.playtime } : {}) }
+  const game: State['game'] = previewAs === 'idle' ? undefined
+    : previewAs === 'playing' && !realGame && last ? withDraft({ id: last.id, name: last.name, since: exampleSince, ...(last.playtime ? { playtime: last.playtime } : {}) }, draft ?? {})
     : realGame;
   const hero = useArt(game?.id, 'hero');
   const logo = useArt(game?.id, 'logo');
   const now = useNow(30_000);
   const c = state?.controls;
+  // Force quit is only offered when the game is still here a while after it was asked to close
+  const [askedAt, setAskedAt] = useState(0);
+  const [canForce, setCanForce] = useState(false);
+  useEffect(() => { setAskedAt(0); }, [game?.id]);
+  useEffect(() => { setCanForce(false); if (!askedAt) return; const t = window.setTimeout(() => setCanForce(true), 8000); return () => window.clearTimeout(t); }, [askedAt]);
+  const [allGames, setAllGames] = useState(false);
   // what the owner chose to show (Settings › Layout › Game page); everything is on unless turned off
-  const show = (k: 'art' | 'perf' | 'highlights' | 'keys' | 'sound' | 'friends' | 'library') => state?.display?.game?.[k] !== false;
+  const show = (k: 'art' | 'perf' | 'highlights') => state?.display?.game?.[k] !== false;
   const sess = useSession();
   const web = useSteamWeb(game?.id);
   const samples = sess && game && sess.id === game.id ? sess.samples : [];
   const lastHero = useArt(game ? undefined : last?.id, 'hero');
   const lastLogo = useArt(game ? undefined : last?.id, 'logo');
   const tint = useTint(show('art') ? (game ? hero : lastHero) : null);
+  // the right-hand side, in the owner's order: one list while playing, another when idle
+  const dg = state?.display?.game;
+  const side = (game ? dg?.playing : dg?.idle) ?? (game ? ['keys', 'sound', 'friends'] : ['sound', 'friends', 'library']).filter((k) => dg?.[k as 'keys'] !== false);
+  const part = (k: string): ReactNode => {
+    if (k === 'keys') return game && c?.gameKeys ? <QuickKeys key={k} game={game} example={!!previewAs} onToast={onToast} /> : null;
+    if (k === 'sound') return c?.audio ? <SoundTile key={k} className="game-sound" apps={0} onToast={onToast} /> : null;
+    if (k === 'music') return c?.nowPlaying ? <MusicStrip key={k} /> : null;
+    if (k === 'friends') return web && (web.friends.length > 0 || (!!web.problem && !web.achievements)) ? <Friends key={k} data={web} /> : null;
+    if (k === 'library') return <SteamTile key={k} className="game-lib" onToast={onToast} ignoreRunning={previewAs === 'idle'} />;
+    if (k === 'history') return <HistoryCard key={k} />;
+    if (k === 'achievements') return game && web?.achievements?.total ? (
+      <section key={k} className="tile game-ach"><h3 className="gf-title">Achievements <span>{web.achievements.done} / {web.achievements.total}</span></h3>
+        <progress max={web.achievements.total} value={web.achievements.done} aria-label="Achievements done" />
+        <ul>{web.achievements.recent.map((a) => <li key={a.name + a.at}>{a.name}</li>)}</ul></section>
+    ) : null;
+    if (k === 'session') return samples.length > 2 ? (
+      <section key={k} className="tile game-session"><h3 className="gf-title">This session <span>GPU temperature</span></h3><Spark values={samples.map((x) => x.temp)} /><Highlights samples={samples} /></section>
+    ) : null;
+    if (k.startsWith('w:')) return <div key={k} className="gp-widget"><WidgetNode id={k.slice(2)} ctx={ctx} /></div>;
+    return null;
+  };
   const play = async () => {
     if (!last) return;
     const ok = await launchSteam(last.id);
     onToast(ok ? `Starting ${last.name}…` : `Couldn't start ${last.name}`, !ok);
   };
   const quit = async (hold: () => Promise<boolean>) => {
-    const r = await quitGame(hold);
-    if (r !== 'cancelled') onToast(r === 'done' ? `Quitting ${game?.name ?? 'the game'}…` : `Couldn't quit: ${r}`, r !== 'done');
+    const r = await quitGame('close', hold);
+    if (r === 'cancelled') return;
+    onToast(r === 'done' ? `Asked ${game?.name ?? 'the game'} to close` : `Couldn't quit: ${r}`, r !== 'done');
+    if (r === 'done') setAskedAt(Date.now());
+  };
+  const force = async (hold: () => Promise<boolean>) => {
+    const r = await quitGame('force', hold);
+    if (r !== 'cancelled') onToast(r === 'done' ? 'Force quit' : `Couldn't force quit: ${r}`, r !== 'done');
   };
   // a gentle reminder after the chosen time: one buzz when it's reached, then a quiet line on the card
   const playedMin = game ? (now - game.since) / 60_000 : 0;
@@ -256,7 +332,7 @@ export function GamePage({ state, onToast, breakEvery = 0, previewAs }: { state:
         {game ? (
           <section className="game-hero" style={hero && show('art') ? { backgroundImage: `url("${hero}")` } : undefined}>
             <div className="gh-shade" />
-            {c?.steam && <div className="gh-quit"><HoldButton icon={<IconClose size={16} />} s={{ id: 'quit-game', label: 'Quit game', danger: 'confirm' }} onRun={(_s, hold) => quit(hold)} /></div>}
+            {c?.steam && <div className="gh-quit"><HoldButton icon={<IconClose size={16} />} s={{ id: 'quit-game', label: 'Quit game', danger: 'confirm' }} onRun={(_s, hold) => quit(hold)} />{canForce && <HoldButton icon={<IconClose size={16} />} s={{ id: 'force-quit', label: 'Force quit: may lose progress', danger: 'confirm' }} onRun={(_s, hold) => force(hold)} />}</div>}
             <div className="gh-body">
               {logo ? <img className="gh-logo" src={logo} alt={game.name} /> : <h1 className="gh-name">{game.name}</h1>}
               <div className="gh-facts">
@@ -274,25 +350,23 @@ export function GamePage({ state, onToast, breakEvery = 0, previewAs }: { state:
             <div className="gh-body">
               <span className="gh-kicker">Last played · {new Date(last.lastPlayed * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' })}{last.playtime ? ` · ${totalHours(last.playtime)}` : ''}</span>
               {lastLogo ? <img className="gh-logo" src={lastLogo} alt={last.name} /> : <h1 className="gh-name">{last.name}</h1>}
-              <div className="gh-facts"><button className="btn primary gh-play" onClick={() => void play()}>Play</button><span>or start any game on the PC: this page follows it</span></div>
+              <div className="gh-facts"><button className="btn primary gh-play" onClick={() => void play()}>Play</button><button className="btn gh-all" onClick={() => setAllGames(true)}>All games</button></div>
             </div>
           </section>
         ) : (
           <section className="game-hero idle">
             <div className="gh-body">
               <h1 className="gh-name"><IconGamepad size={30} /> Not playing</h1>
-              <div className="gh-facts"><span>Start a game here or on the PC, and this page follows it.</span></div>
+              <div className="gh-facts"><button className="btn gh-all" onClick={() => setAllGames(true)}>All games</button><span>Start a game here or on the PC, and this page follows it.</span></div>
             </div>
           </section>
         )}
-        {state && show('perf') && <Perf state={state} samples={samples} />}
+        {state && show('perf') && <Perf state={state} samples={samples} playing={!!game} />}
       </div>
       <div className="gp-side">
-        {game && c?.gameKeys && show('keys') && <QuickKeys onToast={onToast} />}
-        {c?.audio && show('sound') && <SoundTile className="game-sound" apps={0} onToast={onToast} />}
-        {web && show('friends') && (web.friends.length > 0 || (!!web.problem && !web.achievements)) && <Friends data={web} />}
-        {!game && show('library') && <SteamTile className="game-lib" onToast={onToast} ignoreRunning={previewAs === 'idle'} />}
+        {side.map((k) => part(k))}
       </div>
+      {allGames && <LibrarySheet onClose={() => setAllGames(false)} onToast={onToast} />}
     </div>
   );
 }
