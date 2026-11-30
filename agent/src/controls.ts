@@ -24,6 +24,21 @@ export type MediaAction = 'playpause' | 'next' | 'prev' | 'volup' | 'voldown' | 
 /** Windows virtual-key codes for the media keys (what a keyboard's media buttons send). */
 const MEDIA_KEYS: Record<MediaAction, number> = { playpause: 179, next: 176, prev: 177, volup: 175, voldown: 174, mute: 173 };
 
+/**
+ * Game shortcut buttons (controls.gameKeys): each one is a fixed key chord, pressed and released in order, sent to
+ * whatever is in front on the PC (the game). The phone sends only the name; the keys are these numbers.
+ * Virtual-key codes: 0x5B Win, 0x12 Alt, 0x11 Ctrl, 0x10 Shift, 0x09 Tab, 0x7B F12.
+ */
+export const GAME_KEYS = {
+  screenshot: { label: 'Screenshot (Steam, F12)', keys: [0x7b] },
+  clip: { label: 'Save the last 30 seconds (Xbox Game Bar, Win+Alt+G)', keys: [0x5b, 0x12, 0x47] },
+  record: { label: 'Start or stop recording (Xbox Game Bar, Win+Alt+R)', keys: [0x5b, 0x12, 0x52] },
+  overlay: { label: 'Steam overlay (Shift+Tab)', keys: [0x10, 0x09] },
+  discordMute: { label: 'Discord mute (Ctrl+Shift+M)', keys: [0x11, 0x10, 0x4d] },
+  discordDeafen: { label: 'Discord deafen (Ctrl+Shift+D)', keys: [0x11, 0x10, 0x44] },
+} as const;
+export type GameKey = keyof typeof GAME_KEYS;
+
 export interface ControlsConfig {
   /** media and volume keys (default off) */
   media?: boolean;
@@ -43,6 +58,10 @@ export interface ControlsConfig {
   cameraAccess?: boolean;
   /** Steam games: list the installed ones and start one from the phone (default off) */
   steam?: boolean;
+  /** game shortcut buttons: screenshot, clip, overlay, Discord mute (fixed key chords, default off) */
+  gameKeys?: boolean;
+  /** FPS on the game page, measured by Intel's PresentMon while a Steam game runs (default off) */
+  fps?: boolean;
   /** power buttons for the PC (default off): which of shutdown, restart, sleep and lock the phone may use (default: all four once enabled) */
   power?: { enabled?: boolean; actions?: PowerAction[] };
   docker?: {
@@ -121,6 +140,8 @@ export class PcControls {
   private readonly cameraOn: boolean;
   private readonly dockerOn: boolean;
   private readonly steamOn: boolean;
+  private readonly gameKeysOn: boolean;
+  private gameKeyTimes: number[] = [];
   private readonly powerActions: Set<PowerAction> | null;
   private powerTimes: number[] = [];
   private readonly dockerAllow: Set<string> | null;
@@ -155,6 +176,7 @@ export class PcControls {
     this.cameraOn = o.config.cameraAccess === true && !!o.cameraAccess;
     this.dockerOn = o.config.docker?.enabled === true;
     this.steamOn = o.config.steam === true;
+    this.gameKeysOn = o.config.gameKeys === true;
     this.powerActions = o.config.power?.enabled === true ? new Set(o.config.power.actions?.length ? o.config.power.actions : POWER_ACTIONS) : null;
     this.dockerAllow = o.config.docker?.allow?.length ? new Set(o.config.docker.allow.map((n) => n.toLowerCase())) : null;
     this.audioBridge = this.audioOn ? (o.audio ?? new AudioBridge({ platform: this.platform })) : null;
@@ -169,8 +191,8 @@ export class PcControls {
   }
 
   /** What the panel may offer. */
-  get info(): { media: boolean; kill: boolean; audio: boolean; cameraAccess: boolean; docker: boolean; power?: PowerAction[]; nowPlaying?: boolean; audioDevices?: boolean; steam?: boolean } {
-    return { media: this.mediaOn, kill: this.killOn, audio: this.audioOn, cameraAccess: this.cameraOn, docker: this.dockerOn, ...(this.powerActions ? { power: POWER_ACTIONS.filter((a) => this.powerActions!.has(a)) } : {}), ...(this.nowOn ? { nowPlaying: true } : {}), ...(this.devicesOn ? { audioDevices: true } : {}), ...(this.steamOn ? { steam: true } : {}) };
+  get info(): { media: boolean; kill: boolean; audio: boolean; cameraAccess: boolean; docker: boolean; power?: PowerAction[]; nowPlaying?: boolean; audioDevices?: boolean; steam?: boolean; gameKeys?: boolean } {
+    return { media: this.mediaOn, kill: this.killOn, audio: this.audioOn, cameraAccess: this.cameraOn, docker: this.dockerOn, ...(this.powerActions ? { power: POWER_ACTIONS.filter((a) => this.powerActions!.has(a)) } : {}), ...(this.nowOn ? { nowPlaying: true } : {}), ...(this.devicesOn ? { audioDevices: true } : {}), ...(this.steamOn ? { steam: true } : {}), ...(this.gameKeysOn ? { gameKeys: true } : {}) };
   }
 
   /** Stops the helpers (on shutdown). Closing the sound helper's input makes it re-mute a microphone held open by push-to-talk. */
@@ -436,6 +458,29 @@ export class PcControls {
     if (times.length >= max) return false;
     times.push(t);
     return true;
+  }
+
+  /** Presses one of the fixed game shortcut chords (GAME_KEYS) on the PC. */
+  async gameKey(action: unknown): Promise<MediaResult> {
+    if (!this.gameKeysOn) return 'disabled';
+    if (typeof action !== 'string' || !Object.hasOwn(GAME_KEYS, action)) return 'bad-action';
+    if (this.platform !== 'win32') return 'unsupported';
+    if (!this.within(this.gameKeyTimes, 10_000, 10)) return 'rate-limited';
+    // only integers from the table go into the script
+    const keys = GAME_KEYS[action as GameKey].keys.map((k) => String(k)).join(',');
+    const script = [
+      "Add-Type -Namespace PD -Name K -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte v, byte s, uint f, UIntPtr e);'",
+      `$k = @(${keys})`,
+      'foreach ($v in $k) { [PD.K]::keybd_event($v, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 20 }',
+      '[array]::Reverse($k)',
+      'foreach ($v in $k) { [PD.K]::keybd_event($v, 0, 2, [UIntPtr]::Zero) }',
+    ].join('; ');
+    try {
+      await this.exec(`${this.sys32()}\\WindowsPowerShell\\v1.0\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]);
+      return 'ok';
+    } catch {
+      return 'failed';
+    }
   }
 
   async media(action: unknown, steps: unknown): Promise<MediaResult> {

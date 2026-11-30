@@ -25,6 +25,11 @@ export interface FeedsConfig {
   news?: { count?: number };
   /** An https .ics link. The link is a secret: it stays in config.json and is never logged. */
   calendar?: { url: string; days?: number; maxEvents?: number };
+  /**
+   * The owner's own Steam Web API key, for achievements and friends on the game page. It's a secret: it stays in
+   * config.json, is never logged, and is hidden in the Settings change list. Off unless a key is set.
+   */
+  steam?: { key: string };
 }
 
 // ---- data shown on the panel -----------------------------------------------------------------

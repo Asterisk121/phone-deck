@@ -36,9 +36,9 @@ export interface State {
   prayer?: { name: string; tz: string; date: string; method: string; times: { fajr: string; sunrise: string; dhuhr: string; asr: string; maghrib: string; isha: string } };
   wifi?: { percent: number; ssid: string | null };
   /** the Steam game running on the PC, when Steam games are turned on */
-  game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number };
+  game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number; fps?: { status: 'off' | 'missing' | 'no-permission' | 'waiting' | 'live'; fps?: number; low1?: number; frameMs?: number } };
   /** which actions on the PC the agent has been configured to allow */
-  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; docker?: boolean; power?: string[] };
+  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
   /** battery levels of connected Bluetooth devices (headphones, mouse, ...) */
   deviceBatteries?: { name: string; percent: number }[];
   /** live cameras the agent can show; names only */
@@ -184,7 +184,7 @@ export async function getCover(key: string): Promise<string | null> {
 export async function nowControl(body: { action: 'toggle' | 'next' | 'prev' } | { action: 'seek'; position: number } | { player: string | null }): Promise<boolean> {
   return (await call('/api/media/control', { method: 'POST', body }).catch(() => ({ status: 0 }))).status === 200;
 }
-export interface SteamGame { id: number; name: string; lastPlayed: number; installed: boolean; download?: number }
+export interface SteamGame { id: number; name: string; lastPlayed: number; installed: boolean; download?: number; playtime?: number }
 export interface SteamState { found: boolean; running: number | null; games: SteamGame[] }
 export async function getSteam(): Promise<SteamState | null> {
   const r = await call<SteamState>('/api/steam');
@@ -201,6 +201,28 @@ export async function getSteamArt(id: number, kind: 'hero' | 'logo' | 'icon'): P
   const r = await call<{ art?: string }>(`/api/steam/art?id=${id}&kind=${kind}`).catch(() => null);
   const a = r?.status === 200 ? r.data.art : null;
   return typeof a === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
+}
+export type GameKeyName = 'screenshot' | 'clip' | 'record' | 'overlay' | 'discordMute' | 'discordDeafen';
+/** Presses one of the PC's fixed game shortcuts. */
+export async function gameKey(action: GameKeyName): Promise<string> {
+  const r = await call<{ error?: string }>('/api/game/key', { method: 'POST', body: { action } }).catch(() => ({ status: 0, data: {} as { error?: string } }));
+  return r.status === 200 ? 'ok' : r.data.error ?? 'failed';
+}
+/** Quits the running game: the agent asks for a hold first, like the power buttons. */
+export async function quitGame(hold: () => Promise<boolean>): Promise<string> {
+  const first = await call<{ confirm?: string; error?: string }>('/api/steam/quit', { method: 'POST', body: {} });
+  if (first.status === 202 && first.data.confirm) {
+    if (!(await hold())) return 'cancelled';
+    const second = await call<{ error?: string }>('/api/steam/quit', { method: 'POST', body: { confirm: first.data.confirm } });
+    return second.status === 200 ? 'done' : (second.data.error ?? 'failed');
+  }
+  return first.data.error ?? 'failed';
+}
+export interface SteamWebData { achievements?: { done: number; total: number; recent: { name: string; at: number }[] }; friends: { name: string; status: 'online' | 'away' | 'busy' | 'offline'; game?: string }[]; problem?: string }
+/** Achievements and friends online from Steam's Web API; null when no key is set in Settings. */
+export async function getSteamWeb(): Promise<SteamWebData | null> {
+  const r = await call<SteamWebData>('/api/steam/web').catch(() => null);
+  return r?.status === 200 && Array.isArray(r.data.friends) ? r.data : null;
 }
 export async function launchSteam(id: number): Promise<boolean> {
   return (await call('/api/steam/launch', { method: 'POST', body: { id } }).catch(() => ({ status: 0 }))).status === 200;

@@ -1,4 +1,4 @@
-import { GameDot, GamePage, GAME_PAGE } from './gamepage';
+import { GameDot, GamePage, GAME_PAGE, recordSession } from './gamepage';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
 import { exchangePairCode, getWake, PREVIEW, saveDisplay } from './api';
@@ -156,6 +156,13 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
                 <option value="game">Show the game page</option>
                 <option value="">Stay here</option>
                 {pages.filter((p) => p !== 'game').map((p, i) => <option key={p} value={p}>{`Show page ${i + 1}`}</option>)}
+              </select>
+            </label>
+          )}
+          {games && (
+            <label className="field-row"><span>Break reminder</span>
+              <select value={s.breakEvery} onChange={(e) => set({ breakEvery: Number(e.target.value) })}>
+                {[0, 60, 90, 120, 180].map((m) => <option key={m} value={m}>{m ? `After ${m >= 120 ? `${m / 60} h` : `${m} min`}` : 'Off'}</option>)}
               </select>
             </label>
           )}
@@ -438,6 +445,7 @@ export function App() {
     else delete document.documentElement.dataset.pcAway;
   }, [fails >= 3, authLost]);
   const playing = !!state?.game;
+  useEffect(() => { recordSession(state); }, [state]);
   useEffect(() => { if (!PREVIEW) gameGo.current(playing); }, [playing]);
   if (!paired) {
     return (
@@ -613,7 +621,7 @@ export function App() {
           </div>
         )}
         {arranged && editing && <Dashboard page={page} layout={draft ?? state?.layout} ctx={ctx} editing onChange={changeLayout} onDone={() => void doneEditing()} onLongPress={startEdit} />}
-        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} />}
+        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} />}
         {arranged && !editing && basePages.map((p) => (
           // every page stays built so a swipe only reveals it; the hidden ones are skipped by the renderer and cannot be reached
           <PageActive.Provider key={p.id} value={p.id === page}>
@@ -622,7 +630,7 @@ export function App() {
             </div>
           </PageActive.Provider>
         ))}
-        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} />}
+        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} />}
         {!arranged && page === 'home' && <HomePage state={shown} updatedAt={lastOk} face={view.clockFace} onDismissNotice={onDismissNotice} clock24={view.clock24} clocks={view.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
         {!arranged && page === 'system' && <SystemPage state={shown} onEnd={setKillTarget} onContainer={setBoxTarget} />}
         {!arranged && page === 'info' && <InfoPage state={shown} clock24={view.clock24} clocks={view.worldClocks} onDismissNotice={onDismissNotice} onClearNotices={onClearNotices} />}

@@ -54,6 +54,26 @@ Every new power that lets the phone act on the PC follows the project's rules: i
   - **Opens by itself:** `During a game` defaults to **Show the game page**, and it opens however the game was started, from the phone or straight from Steam on the PC (it reads Steam's RunningAppID). Games outside Steam (Battle.net, Epic and so on) aren't detected.
   - Art comes from `/api/steam/art?kind=hero|logo|icon|cover`.
   - **Tested on the Nord:** the idle page, the dot and the fit. With a game started from Steam on the PC, the owner confirmed it works: the page opens by itself, shows the game and goes back afterwards.
+- **Game page, round 2 (30 Nov, "do everything"):**
+  - **Done:**
+    - Total playtime from `userdata/<account>/config/localconfig.vdf` (most recently used account), shown on both cards.
+    - Session highlights: peak temp and average GPU and CPU, plus small CPU, GPU and temp graphs. They're kept on the phone at one sample every 10 s, for up to 2 hours.
+    - A game-coloured accent, taken from the most colourful pixels of the art.
+    - Quick buttons (`controls.gameKeys`, off by default, audited, 10 a minute at most): Steam screenshot F12, Game Bar clip Win+Alt+G and record Win+Alt+R, Steam overlay Shift+Tab, Discord mute Ctrl+Shift+M and deafen Ctrl+Shift+D. They're sent with `keybd_event` from a fixed table, with the script passed as `-EncodedCommand`.
+    - **Quit game:** hold to confirm with a single-use token. It closes the game's windows, then ends whatever is still running from the game's own install folder after 8 s. The folder is passed in an environment variable, and quits are audited.
+    - **Break reminder:** off, or after 1 h, 1.5 h, 2 h or 3 h, in the phone's sheet. It buzzes once and shows a quiet note.
+  - **Tested:** the agent unit tests (284), the key script compiling, the folder matching (it only lists), and on the Nord the idle card with playtime and the tint.
+  - **Not tested yet:** the quick buttons and Quit game with a game running. The quick buttons need the owner to turn them on in Settings.
+  - **FPS (added the same day):** `controls.fps`, off by default.
+    - It uses Intel PresentMon v2.6.0, the console exe, 980 KB. It was downloaded with the owner's OK into `%USERPROFILE%\.phonebox-safe\presentmon`. The Authenticode signature (Intel Corporation) is valid, and the file is pinned by SHA-256 for **Get the FPS helper** on other PCs.
+    - It runs only while a Steam game runs, on that game's main window process. It reports FPS, the 1% low over 10 s and frame time (`agent/src/fps.ts`). FPS also gets a graph and an average in the highlights.
+    - Windows lets only administrators and the **Performance Log Users** group read frame timing. **Allow FPS readings** adds the account to that group behind Windows' own prompt, and then the owner signs out and in again.
+    - Steam's own FPS counter can't be used: it only draws on the game screen.
+  - **Achievements and friends (same day):** done.
+    - The owner's optional Steam Web API key goes in `feeds.steam.key`: checked as 32 hex characters, hidden in the change list, entered in the Steam games widget's settings.
+    - The account id comes from `config/loginusers.vdf`. Requests go only to api.steampowered.com through the feeds gate, with achievements cached 5 minutes and friends 1 minute.
+    - The game page shows "Achievements N / M" and a **Friends online** card (playing ones first). Pictures aren't fetched. PRIVACY.md says what leaves the PC.
+  - **Not tested with real data yet:** FPS (needs the group step and sign-in), the key's online data (no key set), the quick buttons and Quit game.
 - **Stats page:** not started as its own feature. The game page can already hold the CPU, GPU, memory and network tiles. FPS needs a helper (PresentMon or RivaTuner) that isn't installed and needs the owner's OK.
 - **Now playing / downloads:** covered by the Steam tile (Playing mark, download bar).
 - **Controller battery:** not started.

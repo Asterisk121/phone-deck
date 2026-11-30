@@ -23,6 +23,11 @@ address. It keeps the PC's address, the CA fingerprint from the pairing code and
 - **Getting the USB tool** downloads Google's platform-tools from Google (or winget), only when you press the
   button.
 - **Check for updates** asks GitHub for the latest release, only when you press the button.
+- **Get the FPS helper** downloads Intel's PresentMon from its GitHub releases page, only when you press the button.
+  The file is checked against a fixed SHA-256 and thrown away if it doesn't match.
+- **A Steam Web API key** (optional, in the Steam games widget's settings) makes the PC ask Steam's servers for
+  your achievements and which friends are online. Steam receives your key and your Steam account id. Without a key,
+  Steam games uses only Steam's own files on your PC.
 
 ## Permissions on the phone
 

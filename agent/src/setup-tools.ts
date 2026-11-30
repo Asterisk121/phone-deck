@@ -108,3 +108,20 @@ New-NetFirewallRule -DisplayName ${quote(FIREWALL_RULE)} -Description 'Lets phon
     throw new Error(/cancelled/.test(out) ? 'Windows did not get permission (the prompt was declined)' : 'Windows could not add the rule');
   }
 }
+
+/**
+ * Lets this Windows account read frame timing (for FPS on the game page) by adding it to Windows' built-in
+ * "Performance Log Users" group. Windows shows its own administrator prompt; the change takes effect after the
+ * owner signs out and back in.
+ */
+export async function allowFrameReading(account: string, deps: { exec?: LongExec; system32?: string } = {}): Promise<void> {
+  if (!/^[^\u0000-\u001f"'`$;|&<>]{1,104}$/.test(account)) throw new Error('bad account name');
+  const inner = `Add-LocalGroupMember -SID 'S-1-5-32-559' -Member ${quote(account)} -ErrorAction SilentlyContinue`;
+  const outer = `try { $p = Start-Process -FilePath ${quote(ps(deps.system32))} -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${encode(inner)}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode } catch { 'cancelled'; exit 2 }`;
+  try {
+    await (deps.exec ?? longExec)(ps(deps.system32), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encode(outer)], 3 * 60_000);
+  } catch (e) {
+    const out = String((e as { stdout?: string }).stdout ?? '');
+    throw new Error(/cancelled/.test(out) ? 'Windows did not get permission (the prompt was declined)' : 'Windows could not change the group');
+  }
+}

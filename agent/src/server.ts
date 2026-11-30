@@ -1,3 +1,5 @@
+import type { SteamWeb } from './steamweb.ts';
+import type { FpsReader } from './fps.ts';
 import type { Steam } from './steam.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
@@ -48,6 +50,10 @@ export interface AgentOptions {
   controls?: PcControls;
   /** Steam games, when the owner turned them on (controls.steam) */
   steam?: Steam;
+  /** FPS for the game page, when the owner turned it on (controls.fps) */
+  fps?: FpsReader;
+  /** achievements and friends from Steam's Web API, when the owner set a key (feeds.steam.key) */
+  steamWeb?: SteamWeb;
   /** live video from cameras on the local network (optional) */
   cameras?: CameraHub;
   /**
@@ -71,6 +77,8 @@ export interface AgentOptions {
     usb?: () => { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[] } | null;
     /** fetches adb (winget, or Google's zip) and starts the USB tunnel; absent = no button */
     installAdb?: () => Promise<{ via: 'winget' | 'download' }>;
+    /** the FPS helper: is it here, may this account read frame timing, get it, allow it */
+    fpsSetup?: { status: () => Promise<{ installed: boolean; allowed: boolean }>; install: () => Promise<void>; allow: () => Promise<void> };
     /** the Windows Firewall rule for the Wi-Fi port: read it, or add it (Windows asks for admin rights) */
     firewall?: { state: () => Promise<'allowed' | 'missing' | 'unknown'>; allow: () => Promise<void> };
     /** this build's version, and a check of the release page that runs only when asked */
@@ -265,13 +273,45 @@ export function createAgent(opts: AgentOptions): Agent {
       const layout = currentLayout();
       const display = currentDisplay();
       const game = opts.steam ? await opts.steam.now() : null;
-      return [200, { ...s, ...(game ? { game } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
+      const fps = opts.fps ? await opts.fps.reading(!!game).catch(() => null) : null;
+      return [200, { ...s, ...(game ? { game: { ...game, ...(fps ? { fps } : {}) } } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
     }
     if (m === 'GET' && path === '/api/wake') {
       // only when the owner turned on "Let phones wake this PC" in Settings; the phone itself sends the wake packet
       need(p, 'admin', 'device');
       if (!opts.settings || !liveConfig().wake) throw new HttpError(404, 'waking this PC is turned off in Settings');
       return [200, { targets: wakeTargets() }];
+    }
+    if (m === 'POST' && path === '/api/game/key') {
+      need(p, 'admin', 'device');
+      if (!opts.controls) throw new HttpError(404, 'not found');
+      const body = await readJson(req);
+      const r = await opts.controls.gameKey(body.action);
+      if (r === 'disabled') throw new HttpError(404, 'game buttons are turned off in Settings');
+      if (r === 'bad-action') throw new HttpError(400, 'bad request');
+      if (r === 'rate-limited') throw new HttpError(429, 'slow down');
+      if (r !== 'ok') throw new HttpError(502, 'the PC could not do that');
+      audit.record(p.id, 'game.key', String(body.action));
+      return [200, { ok: true }];
+    }
+    if (m === 'GET' && path === '/api/steam/web') {
+      need(p, 'admin', 'device');
+      if (!opts.steam || !opts.steamWeb) throw new HttpError(404, 'no Steam Web API key in Settings');
+      const game = await opts.steam.now();
+      const [achievements, friends] = await Promise.all([game ? opts.steamWeb.achievements(game.id) : Promise.resolve(null), opts.steamWeb.onlineFriends()]);
+      return [200, { ...(achievements ? { achievements } : {}), friends, ...(opts.steamWeb.problem() ? { problem: opts.steamWeb.problem() } : {}) }];
+    }
+    if (m === 'POST' && path === '/api/steam/quit') {
+      need(p, 'admin', 'device');
+      if (!opts.steam) throw new HttpError(404, 'Steam games are turned off in Settings');
+      const body = await readJson(req);
+      const r = await opts.steam.quit(body.confirm);
+      if (r.result === 'needs-confirm') return [202, { confirm: r.confirm }];
+      if (r.result === 'not-running') throw new HttpError(409, 'no game is running');
+      if (r.result === 'bad-confirm') throw new HttpError(403, 'hold the button to confirm');
+      if (r.result !== 'ok') throw new HttpError(502, 'the PC could not quit the game');
+      audit.record(p.id, 'steam.quit', 'quit the running game');
+      return [200, { ok: true }];
     }
     if (path === '/api/steam' || path === '/api/steam/cover' || path === '/api/steam/art' || path === '/api/steam/launch') {
       need(p, 'admin', 'device');
@@ -751,6 +791,20 @@ export function createAgent(opts: AgentOptions): Agent {
       const code = newWifiCode(name);
       audit.record(p.id, 'wifi.app.code', `Wi-Fi code for the Phone Deck app on ${name.slice(0, 40)}`);
       return [200, { code, expiresIn: 300 }];
+    }
+    if (path === '/api/settings/fps' || path === '/api/settings/fps/install' || path === '/api/settings/fps/allow') {
+      if (!S.fpsSetup) throw new HttpError(404, 'not available');
+      if (m === 'GET' && path === '/api/settings/fps') return [200, await S.fpsSetup.status()];
+      if (m === 'POST' && path === '/api/settings/fps/install') {
+        try { await S.fpsSetup.install(); } catch (e) { throw new HttpError(502, (e as Error).message); }
+        audit.record(p.id, 'fps.install', 'downloaded Intel PresentMon (checked against its expected SHA-256)');
+        return [200, await S.fpsSetup.status()];
+      }
+      if (m === 'POST' && path === '/api/settings/fps/allow') {
+        try { await S.fpsSetup.allow(); } catch (e) { throw new HttpError(502, (e as Error).message); }
+        audit.record(p.id, 'fps.allow', 'added this account to Performance Log Users (takes effect after signing in again)');
+        return [200, await S.fpsSetup.status()];
+      }
     }
     if (m === 'POST' && path === '/api/settings/usb/install') {
       if (!S.installAdb) throw new HttpError(404, 'not available');

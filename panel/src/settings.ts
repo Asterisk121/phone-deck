@@ -23,6 +23,8 @@ export interface Settings {
   darkDim: boolean;
   /** game mode: the page to show while a Steam game is running ('' = stay where you are) */
   gamePage: string;
+  /** minutes of play before a gentle break reminder on the game page (0 = never) */
+  breakEvery: number;
 }
 
 const ZONE_RE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/;
@@ -36,7 +38,7 @@ const KEY = 'phonebox.settings';
 /** Dimmest allowed clock: below about 0.35 the digits drop under 3:1 contrast against black and become unreadable. */
 export const NIGHT_MIN = 0.3;
 export const NIGHT_MAX = 0.6;
-const DEFAULTS: Settings = { clock24: true, clockFace: 'digital', nightOn: false, nightStart: '00:30', nightEnd: '07:30', nightLevel: 0.35, page: 'home', worldClocks: [], burnShift: false, idleHome: 0, haptics: true, darkDim: false, gamePage: 'game' };
+const DEFAULTS: Settings = { clock24: true, clockFace: 'digital', nightOn: false, nightStart: '00:30', nightEnd: '07:30', nightLevel: 0.35, page: 'home', worldClocks: [], burnShift: false, idleHome: 0, haptics: true, darkDim: false, gamePage: 'game', breakEvery: 0 };
 export const IDLE_CHOICES = [0, 1, 2, 5, 10, 30];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -58,6 +60,7 @@ function load(): Settings {
       haptics: raw.haptics !== false,
       darkDim: raw.darkDim === true,
       gamePage: typeof raw.gamePage === 'string' ? raw.gamePage.slice(0, 12) : DEFAULTS.gamePage,
+      breakEvery: [0, 60, 90, 120, 180].includes(raw.breakEvery as number) ? (raw.breakEvery as number) : 0,
     };
   } catch {
     return DEFAULTS;

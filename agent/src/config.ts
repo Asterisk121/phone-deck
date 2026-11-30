@@ -338,7 +338,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
     if (!isObj(input.controls)) p.err('controls', 'must be an object');
     else {
       const c = input.controls;
-      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam'], 'controls', p);
+      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam', 'gameKeys', 'fps'], 'controls', p);
       let kill: ControlsConfig['kill'];
       if (c.kill !== undefined) {
         if (!isObj(c.kill)) p.err('controls.kill', 'must be an object');
@@ -378,7 +378,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
           power = clean({ enabled: bool(c.power.enabled, 'controls.power.enabled', p), actions });
         }
       }
-      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), docker: dockerCtl, power });
+      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), docker: dockerCtl, power });
     }
   }
 
@@ -430,7 +430,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
     if (!isObj(input.feeds)) p.err('feeds', 'must be an object');
     else {
       const f = input.feeds;
-      onlyKeys(f, ['weather', 'prayer', 'currency', 'crypto', 'news', 'calendar'], 'feeds', p);
+      onlyKeys(f, ['weather', 'prayer', 'currency', 'crypto', 'news', 'calendar', 'steam'], 'feeds', p);
       const feeds: FeedsConfig = {};
       if (f.weather !== undefined) {
         if (!isObj(f.weather)) p.err('feeds.weather', 'must be an object');
@@ -495,6 +495,15 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
           if (url) feeds.calendar = clean({ url, days, maxEvents });
         }
       }
+      if (f.steam !== undefined) {
+        if (!isObj(f.steam)) p.err('feeds.steam', 'must be an object');
+        else {
+          onlyKeys(f.steam, ['key'], 'feeds.steam', p);
+          const key = typeof f.steam.key === 'string' ? f.steam.key.trim().toUpperCase() : '';
+          if (!/^[0-9A-F]{32}$/.test(key)) p.err('feeds.steam.key', 'must be a Steam Web API key: 32 letters and numbers (0-9, A-F)');
+          else feeds.steam = { key };
+        }
+      }
       out.feeds = feeds;
     }
   }
@@ -534,7 +543,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
   for (const r of ar) if (!br.has(r)) out.push({ area: 'Rules', text: `Add rule: ${r}`, danger: true });
   for (const r of br) if (!ar.has(r)) out.push({ area: 'Rules', text: `Remove rule: ${r}`, danger: false });
 
-  const SECRET = /(^|\.)url$/;
+  const SECRET = /(^|\.)(url|key)$/;
   const DANGER: [RegExp, (n: unknown, o: unknown) => boolean][] = [
     [/^controls\.media$/, (n) => n === true],
     [/^controls\.kill\.enabled$/, (n) => n === true],
@@ -542,7 +551,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^wifi\.(enabled|bind|port)$/, () => true],
     [/^adb\.path$/, () => true],
     [/^stats\.docker\.(enabled|command)$/, (n) => n !== false],
-    [/^controls\.(audio|nowPlaying|audioDevices|cameraAccess|steam)$/, (n) => n === true],
+    [/^controls\.(audio|nowPlaying|audioDevices|cameraAccess|steam|gameKeys)$/, (n) => n === true],
     [/^controls\.docker\.enabled$/, (n) => n === true],
     [/^controls\.power\.enabled$/, (n) => n === true],
     [/^controls\.power\.actions$/, (n, o) => (Array.isArray(n) ? n : []).some((x) => !(Array.isArray(o) ? o : []).includes(x)) || (Array.isArray(o) && o.length > 0 && !(Array.isArray(n) && n.length))],

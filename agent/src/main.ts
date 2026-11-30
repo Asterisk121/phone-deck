@@ -13,7 +13,9 @@ import { SystemSampler } from './sampler.ts';
 import { powerShellIconReader, ShortcutIcons } from './icons.ts';
 import { shortcutLauncher } from './launch.ts';
 import { createAgent } from './server.ts';
-import { allowFirewall, firewallState, installAdb } from './setup-tools.ts';
+import { allowFirewall, allowFrameReading, firewallState, installAdb } from './setup-tools.ts';
+import { canReadFrames, FpsReader, installPresentMon, presentMonPath } from './fps.ts';
+import { SteamWeb } from './steamweb.ts';
 import { checkForUpdate, readVersion } from './updates.ts';
 import { SettingsSessions } from './sessions.ts';
 import { detectHosts, WifiPki } from './wifi.ts';
@@ -104,13 +106,21 @@ let tunnel: AdbTunnel | undefined;
 let adbFound = false;
 const build = readVersion(join(import.meta.dirname, '..'));
 const shortcutIcons = new ShortcutIcons({ dir: join(dataDir, 'icons'), read: powerShellIconReader, log: (m) => console.log(m) });
+const steamGames = config.controls?.steam ? new Steam() : undefined;
 const agent = createAgent({
   dataDir,
   wifi,
   controls,
-  steam: config.controls?.steam ? new Steam() : undefined,
+  steam: steamGames,
+  steamWeb: steamGames && config.feeds?.steam?.key ? new SteamWeb({ key: config.feeds.steam.key, steamId: () => steamGames.steamId() }) : undefined,
+  fps: config.controls?.steam && config.controls.fps && steamGames ? new FpsReader({ dataDir, findPid: () => steamGames.gamePid(), allowed: canReadFrames }) : undefined,
   cameras,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),
+    fpsSetup: {
+      status: async () => ({ installed: !!presentMonPath(dataDir), allowed: await canReadFrames() }),
+      install: async () => { await installPresentMon(dataDir); },
+      allow: () => allowFrameReading(process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${process.env.USERNAME ?? ''}` : (process.env.USERNAME ?? '')),
+    },
     installAdb: async () => { const r = await installAdb(dataDir); await startUsb(); if (!adbFound) throw new Error('adb was installed but could not be started'); return r; },
     firewall: { state: () => firewallState(wifiCfg.port ?? 8766, process.execPath), allow: () => allowFirewall(wifiCfg.port ?? 8766, process.execPath) },
     updates: { version: build.version, configured: !!build.repo, check: () => checkForUpdate(build.version, build.repo) } },

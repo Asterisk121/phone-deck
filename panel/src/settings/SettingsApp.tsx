@@ -84,7 +84,7 @@ function widgetFor(path: string): string {
     [/^feeds\.crypto\b/, 'crypto'], [/^feeds\.news\b/, 'news'], [/^feeds\.calendar\b/, 'events'], [/^stats\.ping\b/, 'ping'], [/^(stats|controls)\.docker\b/, 'containers'],
     [/^stats\.(disks|diskPaths)\b/, 'disks'], [/^(stats\.processes|controls\.kill)\b/, 'top-cpu'], [/^stats\.gpu\b/, 'gpu'], [/^stats\.battery\b/, 'battery'], [/^stats\.(wifi|wifiName)\b/, 'wifi'],
     [/^stats\.network\b/, 'network'], [/^stats\.deviceBatteries\b/, 'device-batteries'], [/^controls\.power\b/, 'power'], [/^controls\.media\b/, 'media'], [/^controls\.audio\b/, 'sound'],
-    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'], [/^controls\.steam\b/, 'steam'],
+    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'], [/^controls\.steam\b/, 'steam'], [/^controls\.gameKeys\b/, 'steam'], [/^controls\.fps\b/, 'steam'], [/^feeds\.steam\b/, 'steam'],
   ];
   return rules.find(([re]) => re.test(path))?.[1] ?? '';
 }
@@ -755,6 +755,33 @@ function AppWifi({ addresses, ca, notify }: { addresses: { name: string; url: st
   );
 }
 
+/** The FPS helper's state, with the one-time steps it may need: get Intel's PresentMon, and allow frame readings. */
+function FpsSetup() {
+  const [st, setSt] = useState<{ installed: boolean; allowed: boolean } | null>(null);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  const load = () => void api<{ installed: boolean; allowed: boolean }>('GET', '/api/settings/fps').then((r) => r.status === 200 && setSt(r.data));
+  useEffect(load, []);
+  const run = async (what: 'install' | 'allow') => {
+    setBusy(what); setMsg('');
+    const r = await api<{ installed: boolean; allowed: boolean; error?: string }>('POST', `/api/settings/fps/${what}`, {});
+    setBusy('');
+    if (r.status === 200) { setSt(r.data); setMsg(what === 'allow' ? 'Done. Sign out of Windows and back in, then FPS shows on the game page.' : 'The FPS helper is ready.'); }
+    else setMsg(r.data.error ?? 'That did not work.');
+  };
+  if (!st) return null;
+  return (
+    <div className="sub-choices">
+      <div className="status-line"><Dot tone={st.installed ? 'good' : 'warn'} /><span>{st.installed ? 'Intel PresentMon is on this PC.' : 'The FPS helper (Intel PresentMon, about 1 MB, from Intel’s GitHub page) is not on this PC yet.'}</span></div>
+      {!st.installed && <div className="row-btns"><button className="btn" disabled={busy === 'install'} onClick={() => void run('install')}>{busy === 'install' ? 'Getting it…' : 'Get the FPS helper'}</button></div>}
+      <div className="status-line"><Dot tone={st.allowed ? 'good' : 'warn'} /><span>{st.allowed ? 'This Windows account may read frame timing.' : 'Windows lets only administrators and the Performance Log Users group read frame timing.'}</span></div>
+      {!st.allowed && <div className="row-btns"><button className="btn" disabled={busy === 'allow'} onClick={() => void run('allow')}>{busy === 'allow' ? 'Waiting for Windows…' : 'Allow FPS readings'}</button></div>}
+      {!st.allowed && <p className="help">Windows asks for administrator approval once, to add your account to that group. Then sign out and back in.</p>}
+      {msg && <p className="help" role="status">{msg}</p>}
+    </div>
+  );
+}
+
 function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) => void; ask: (a: Ask) => void }) {
   const st = useStatus();
   const [addr, setAddr] = useState<PhoneAddresses | null>(null);
@@ -1405,7 +1432,10 @@ function widgetBlocks(id: string, p: SectionProps & { notify: (m: string) => voi
     case 'now-playing': return sw('controls.nowPlaying', 'Show what is playing', 'The song or video on this PC, with its cover, and buttons to pause, skip and seek.');
     case 'audio-devices': return sw('controls.audioDevices', 'Let the phone switch speakers and microphones');
     case 'power': return <PowerBlock d={d} set={set} />;
-    case 'steam': return sw('controls.steam', 'Let the phone see and start your Steam games', 'Read from Steam’s own files on this PC: no Steam sign-in, nothing sent anywhere. Starting a game is written to the history.');
+    case 'steam': return <>{sw('controls.steam', 'Let the phone see and start your Steam games', 'Read from Steam’s own files on this PC: no Steam sign-in, nothing sent anywhere. Starting or quitting a game is written to the history; quitting needs a hold.')}{sw('controls.gameKeys', 'Game shortcut buttons on the game page', 'Screenshot (Steam F12), save the last 30 seconds and record (Xbox Game Bar), the Steam overlay, and Discord mute and deafen. Each one presses that fixed key shortcut in the game.')}{sw('controls.fps', 'Show FPS on the game page', 'Frames per second, the 1% low and frame time, measured by Intel’s free PresentMon while a Steam game runs. Nothing is sent anywhere.')}{d.controls?.fps && <FpsSetup />}
+      <Field label="Steam Web API key (optional)" help="For achievements and friends online on the game page. Get your own key at steamcommunity.com/dev/apikey (any domain name works). With a key, this PC asks Steam’s servers for that data; leave it empty to keep the game page fully on this PC. The key stays in this PC’s settings and is hidden in the change list." path="feeds.steam.key">
+        <Text type="password" value={d.feeds?.steam?.key} onChange={(v) => set('feeds.steam', v ? { key: v } : undefined)} placeholder="32 letters and numbers" />
+      </Field></>;
     case 'camera-access': return sw('controls.cameraAccess', 'Let the phone turn the camera on and off', 'The Windows camera privacy switch. Turning it back on needs a hold.');
     default: return null;
   }
@@ -1548,6 +1578,9 @@ const INDEX: Hit[] = [
   { tab: 'widgets', card: 'audio-devices', label: 'Switch speakers and microphones', words: 'audio output input headphones default device' },
   { tab: 'widgets', card: 'power', label: 'Power buttons', words: 'power off turn off shutdown reboot restart sleep lock' },
   { tab: 'widgets', card: 'steam', label: 'Steam games', words: 'steam games library launch play recent' },
+  { tab: 'widgets', card: 'steam', label: 'Steam Web API key', words: 'steam api key achievements friends online web' },
+  { tab: 'widgets', card: 'steam', label: 'Show FPS on the game page', words: 'fps frames per second frame time presentmon 1% low performance' },
+  { tab: 'widgets', card: 'steam', label: 'Game shortcut buttons', words: 'screenshot clip record overlay discord mute deafen keys shortcut game bar' },
   { tab: 'widgets', card: 'camera-access', label: 'Camera on and off', words: 'webcam camera block allow privacy' },
   { tab: 'widgets', card: 'top-cpu', label: 'Busiest programs and closing them', words: 'kill close quit force stop process end top' },
   { tab: 'widgets', card: 'disks', label: 'Drive space', words: 'disk storage free drives' },

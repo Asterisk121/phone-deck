@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -19,9 +20,12 @@ export interface SteamGame {
   download?: number;
   /** bytes on disk */
   size?: number;
+  /** total minutes played, from Steam's own local settings */
+  playtime?: number;
 }
 /** the running game, for the game page: since = when this agent first saw it running (ms since 1970) */
-export interface NowGame { id: number; name: string; since: number; size?: number; lastPlayed?: number }
+export interface NowGame { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number }
+export type QuitResult = 'ok' | 'not-running' | 'needs-confirm' | 'bad-confirm' | 'failed';
 
 const ART = {
   cover: ['library_600x900.jpg', 'library_capsule.jpg', 'header.jpg', 'library_header.jpg'],
@@ -122,12 +126,65 @@ export class Steam {
             ...(toGet > 0 && got < toGet ? { download: Math.min(1, got / toGet) } : {}),
             ...(Number(a.SizeOnDisk) > 0 ? { size: Number(a.SizeOnDisk) } : {}),
           });
+          if (a.installdir && !/[\\/]|^\.\.?$/.test(a.installdir)) this.dirs.set(Number(a.appid), join(lib, 'steamapps', 'common', a.installdir));
         } catch { /* a half-written manifest */ }
       }
     }
+    const played = this.playtimes(root);
+    for (const g of games) { const m = played.get(g.id); if (m) g.playtime = m; }
     games.sort((x, y) => y.lastPlayed - x.lastPlayed || x.name.localeCompare(y.name));
     const running = Number(await this.reg('HKCU\\Software\\Valve\\Steam', 'RunningAppID')) || 0;
     return { found: true, running: running > 0 ? running : null, games: games.slice(0, max) };
+  }
+
+  /** each installed game's folder, filled in by state(); used only to find the running game's own processes */
+  private readonly dirs = new Map<number, string>();
+  private playCache: { at: number; minutes: Map<number, number> } | null = null;
+
+  /**
+   * Total minutes played per game, from Steam's local settings (userdata/<account>/config/localconfig.vdf). With
+   * more than one Steam account on the PC, the most recently used one counts.
+   */
+  private playtimes(root: string): Map<number, number> {
+    if (this.playCache && Date.now() - this.playCache.at < 60_000) return this.playCache.minutes;
+    const minutes = new Map<number, number>();
+    try {
+      const accounts = readdirSync(join(root, 'userdata')).filter((d) => /^\d+$/.test(d))
+        .map((d) => join(root, 'userdata', d, 'config', 'localconfig.vdf')).filter((f) => existsSync(f))
+        .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+      if (accounts[0]) {
+        const v = parseVdf(readFileSync(accounts[0], 'utf8'));
+        const find = (o: unknown, path: string[]): unknown => path.reduce((x: any, k) => (x && typeof x === 'object' ? (x[k] ?? x[Object.keys(x).find((y) => y.toLowerCase() === k.toLowerCase()) ?? '']) : undefined), o);
+        const apps = find(v, ['UserLocalConfigStore', 'Software', 'Valve', 'Steam', 'apps']) as Record<string, Record<string, string>> | undefined;
+        for (const [id, a] of Object.entries(apps ?? {})) {
+          const m = Number(a?.Playtime);
+          if (ID_RE.test(id) && Number.isFinite(m) && m > 0) minutes.set(Number(id), m);
+        }
+      }
+    } catch { /* no playtimes */ }
+    this.playCache = { at: Date.now(), minutes };
+    return minutes;
+  }
+
+  private quitChallenge: { token: string; id: number; exp: number } | null = null;
+  /**
+   * Quits the running game. Step 1 returns a single-use token valid for 5 seconds (the phone asks for a hold);
+   * step 2 asks the game's windows to close, then ends whatever of the game is still running 8 seconds later.
+   * Only processes started from the game's own install folder are touched.
+   */
+  async quit(confirm: unknown, run: (dir: string) => Promise<void> = endGameProcesses): Promise<{ result: QuitResult; confirm?: string }> {
+    const game = await this.now();
+    const dir = game ? this.dirs.get(game.id) : undefined;
+    if (!game || !dir) return { result: 'not-running' };
+    if (typeof confirm !== 'string') {
+      const token = randomBytes(12).toString('base64url');
+      this.quitChallenge = { token, id: game.id, exp: Date.now() + 5000 };
+      return { result: 'needs-confirm', confirm: token };
+    }
+    const c = this.quitChallenge;
+    this.quitChallenge = null;
+    if (!c || c.token !== confirm || c.id !== game.id || Date.now() > c.exp) return { result: 'bad-confirm' };
+    try { await run(dir); this.nowCache = null; return { result: 'ok' }; } catch { return { result: 'failed' }; }
   }
 
   private nowCache: { at: number; game: NowGame | null } | null = null;
@@ -143,9 +200,49 @@ export class Steam {
     const g = s?.running ? s.games.find((x) => x.id === s.running) : undefined;
     if (!s?.running) this.session = null;
     else if (this.session?.id !== s.running) this.session = { id: s.running, since: Date.now() };
-    const game = s?.running ? { id: s.running, name: g?.name ?? 'a Steam game', since: this.session!.since, ...(g?.size ? { size: g.size } : {}), ...(g?.lastPlayed ? { lastPlayed: g.lastPlayed } : {}) } : null;
+    const game = s?.running ? { id: s.running, name: g?.name ?? 'a Steam game', since: this.session!.since, ...(g?.size ? { size: g.size } : {}), ...(g?.lastPlayed ? { lastPlayed: g.lastPlayed } : {}), ...(g?.playtime ? { playtime: g.playtime } : {}) } : null;
     this.nowCache = { at: Date.now(), game };
     return game;
+  }
+
+  /**
+   * The running game's main process (the one with a window, from its own install folder), for the FPS reader.
+   * The folder goes to PowerShell in an environment variable, never in the script text.
+   */
+  async gamePid(): Promise<number | null> {
+    const game = await this.now();
+    const dir = game ? this.dirs.get(game.id) : undefined;
+    if (!dir || process.platform !== 'win32') return null;
+    const script = [
+      "$d = $env:PD_GAME_DIR.TrimEnd('\\') + '\\'",
+      '$p = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }',
+      '$w = $p | Where-Object { try { (Get-Process -Id $_.ProcessId -ErrorAction Stop).MainWindowHandle -ne 0 } catch { $false } } | Select-Object -First 1',
+      'if ($w) { $w.ProcessId } elseif ($p) { ($p | Sort-Object WorkingSetSize -Descending | Select-Object -First 1).ProcessId }',
+    ].join('; ');
+    return new Promise((resolve) => {
+      execFile(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+        { windowsHide: true, timeout: 15_000, env: { ...process.env, PD_GAME_DIR: dir } }, (err, out) => {
+          const n = Number(String(out ?? '').trim().split(/\s+/)[0]);
+          resolve(!err && Number.isInteger(n) && n > 0 ? n : null);
+        });
+    });
+  }
+
+  private idCache: { at: number; id: string | null } | null = null;
+  /** The Steam account most recently signed in on this PC (its 64-bit id), from Steam's config/loginusers.vdf. */
+  steamId(): string | null {
+    if (this.idCache && Date.now() - this.idCache.at < 60_000) return this.idCache.id;
+    let id: string | null = null;
+    try {
+      const root = this.rootCache?.root;
+      if (root) {
+        const users = (parseVdf(readFileSync(join(root, 'config', 'loginusers.vdf'), 'utf8')).users ?? {}) as Record<string, Record<string, string>>;
+        const ids = Object.keys(users).filter((k) => /^7656\d{13}$/.test(k));
+        id = ids.find((k) => users[k]?.MostRecent === '1' || users[k]?.mostrecent === '1') ?? ids[0] ?? null;
+      }
+    } catch { /* not signed in */ }
+    this.idCache = { at: Date.now(), id };
+    return id;
   }
 
   /** The cover of an installed game as a data URL, or null. */
@@ -192,6 +289,23 @@ export class Steam {
     return 'ok';
   }
 }
+
+/**
+ * Ends the game's own processes: those whose program lives in its install folder. The folder goes to PowerShell in an
+ * environment variable, never in the script text, so a folder name can't change what runs.
+ */
+const endGameProcesses = (dir: string) => new Promise<void>((resolve, reject) => {
+  const script = [
+    "$d = $env:PD_GAME_DIR.TrimEnd('\\') + '\\'",
+    '$p = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) })',
+    "if (-not $p.Count) { exit 0 }",
+    'foreach ($x in $p) { try { [void](Get-Process -Id $x.ProcessId -ErrorAction Stop).CloseMainWindow() } catch {} }',
+    'Start-Sleep -Seconds 8',
+    'foreach ($x in $p) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue }',
+  ].join('; ');
+  execFile(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    { windowsHide: true, timeout: 30_000, env: { ...process.env, PD_GAME_DIR: dir } }, (err) => (err ? reject(err) : resolve()));
+});
 
 const openUrl = (url: string) => new Promise<void>((resolve, reject) => {
   // a fixed program with the URL as its only argument; no shell
