@@ -358,6 +358,10 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun screen() = true
 
+        /** Says this app draws its pages over Wi-Fi too. */
+        @JavascriptInterface
+        fun wifi() = true
+
         /** The panel opens the app's settings screen with the current values, and closes it. */
         @JavascriptInterface
         fun settings(json: String) {
@@ -392,8 +396,11 @@ class MainActivity : ComponentActivity() {
                 homeWanted = true
                 web.evaluateJavascript("localStorage.getItem('phonebox.deviceKey')") { raw ->
                     val key = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
-                    if (key == null || !prefs.url.startsWith("http://127.0.0.1")) return@evaluateJavascript
-                    if (key != homeKey) { homeKey = key; homeCache = HomeCache(PcClient(prefs.url, key)).also { it.zones = homeZones; it.kept = homeKept; it.store = ::store } }
+                    // over the cable the page's key opens the PC; over Wi-Fi this phone's certificate does
+                    val usb = prefs.url.startsWith("http://127.0.0.1")
+                    val tls = if (usb) null else WifiTls.factory(this@MainActivity, prefs) ?: return@evaluateJavascript
+                    val way = if (usb) key ?: return@evaluateJavascript else prefs.url
+                    if (way != homeKey) { homeKey = way; homeCache = HomeCache(PcClient(prefs.url, if (usb) way else null, tls)).also { it.zones = homeZones; it.kept = homeKept; it.store = ::store } }
                     showHome()
                 }
             }

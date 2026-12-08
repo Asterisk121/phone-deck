@@ -30,6 +30,9 @@ object Pinning {
         leaf.subjectAlternativeNames?.any { (it[0] == 2 || it[0] == 7) && it[1] == host } == true
     }.getOrDefault(false)
 
+    /** The pinned CA itself: the one saved with the app's own certificate, else the one installed in Android. */
+    fun pinned(pinHex: String, saved: X509Certificate?): X509Certificate? = saved?.takeIf { sha256(it.encoded) == pinHex } ?: runCatching { installedCa(pinHex) }.getOrNull()
+
     /** Is the CA from the QR code installed on this phone? (Settings › Security › Encryption & credentials) */
     fun caInstalled(pinHex: String): Boolean = runCatching { installedCa(pinHex) != null }.getOrDefault(false)
 

@@ -154,7 +154,7 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
           {canVibrate && <Switch label="Vibrate on touch" help="A short tick on each press, and a double pulse when a held action goes through." checked={s.haptics} onChange={(v) => set({ haptics: v })} />}
           {inApp && <Switch label="Dim in a dark room" help="Uses the phone's light sensor: the screen dims when the lights go off and comes back when they're on." checked={s.darkDim} onChange={(v) => set({ darkDim: v })} />}
           <Switch label="Burn-in shift" help="Moves the panel a pixel or two every 2 minutes." checked={s.burnShift} onChange={(v) => set({ burnShift: v })} />
-          {appHome && <Switch label="Smoother pages" help="The app draws the pages itself, over the USB cable." checked={s.nativeHome} onChange={(v) => set({ nativeHome: v })} />}
+          {appHome && <Switch label="Smoother pages" help="The app draws the pages itself." checked={s.nativeHome} onChange={(v) => set({ nativeHome: v })} />}
           {appHome && <Switch label="Widget size pages" help="Extra pages showing each widget at every size." checked={s.sizePages} onChange={(v) => set({ sizePages: v })} />}
           {games && pages.length > 1 && (
             <label className="field-row"><span>During a game</span>
@@ -513,7 +513,7 @@ export function App() {
   const owned = (draft ?? liveLayout) ? resolveFull(draft ?? liveLayout, state?.cameras) : null;
   const basePages: { id: PageId }[] = owned ? owned.order.map((id) => ({ id })) : PAGES.filter((p) => p.id !== 'devices' || hasDevices(state));
   // the game page comes last, whenever Steam games are turned on in Settings
-  const sizePages = appHome && !PREVIEW && !certMode() && settings.nativeHome && settings.sizePages ? SIZE_PAGES.map((id) => ({ id })) : [];
+  const sizePages = appHome && !PREVIEW && (!certMode() || !!appHome.wifi) && settings.nativeHome && settings.sizePages ? SIZE_PAGES.map((id) => ({ id })) : [];
   const pages: { id: PageId }[] = [...basePages, ...sizePages, ...(state?.controls?.screen ? [{ id: 'screen' as PageId }] : []), ...(state?.controls?.steam ? [{ id: GAME_PAGE }] : [])];
   // the Settings preview can ask for the game page as it looks while playing ('game') or with nothing playing ('game:idle')
   const previewAs: 'playing' | 'idle' | undefined = PREVIEW && pv?.page?.startsWith('game') ? (pv.page === 'game:idle' ? 'idle' : 'playing') : undefined;
@@ -549,7 +549,7 @@ export function App() {
   // a phone with no saved layout shows the built-in arrangement, which the app can draw too
   const layout = owned?.pages[page] ?? (appHome?.layoutPages ? resolveFull(undefined, state?.cameras).pages[page] : undefined);
   const laid = appHome?.layoutPages ? !!layout?.length : !!owned && page === 'home' && pages[0]?.id === 'home';
-  const nativeFits = !!appHome && !PREVIEW && !certMode() && settings.nativeHome
+  const nativeFits = !!appHome && !PREVIEW && (!certMode() || !!appHome.wifi) && settings.nativeHome
     && !editing && !(showSettings && !appSheet) && !(overview && !(appSheet && appHome?.overview)) && !killTarget && !boxTarget && !banner && !fsGate.open
     && (!!appHome.extras || (!(shared as { pills?: string[] } | undefined)?.pills?.length && !state?.notifications?.length))
     && ((laid && appCanDraw(layout ?? owned?.pages[page] ?? [], view.clockFace, state?.controls))

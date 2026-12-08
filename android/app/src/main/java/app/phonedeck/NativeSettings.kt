@@ -93,7 +93,7 @@ fun NativeSettings(data: JSONObject, ask: (String) -> Unit) {
                         Toggle(look, "Vibrate on touch", "A short tick on each press", s.optBoolean("haptics")) { set("haptics", it) }
                         Toggle(look, "Dim in a dark room", "Follows the phone's light sensor", s.optBoolean("darkDim")) { set("darkDim", it) }
                         Toggle(look, "Burn-in shift", "Moves the page a pixel or two every 2 minutes", s.optBoolean("burnShift")) { set("burnShift", it) }
-                        Toggle(look, "Smoother pages", "The app draws the pages itself, over the USB cable", s.optBoolean("nativeHome")) { set("nativeHome", it) }
+                        Toggle(look, "Smoother pages", "The app draws the pages itself", s.optBoolean("nativeHome")) { set("nativeHome", it) }
                         Toggle(look, "Widget size pages", "Extra pages showing each widget at every size", s.optBoolean("sizePages")) { set("sizePages", it) }
                         Line(look, "Return to first page", "After this long without a touch") {
                             Options(look, listOf(0 to "Never", 1 to "1 min", 2 to "2", 5 to "5", 10 to "10", 30 to "30"), s.optInt("idleHome")) { set("idleHome", it) }

@@ -48,23 +48,30 @@ sealed interface PcReply {
  * Reads the PC over the USB tunnel with the key the panel was paired with. The key goes only in the header, only to
  * this phone's own loopback address, and is not stored by the app. Call from a background thread.
  */
-class PcClient(private val base: String, private val key: String) {
-    init { require(base.startsWith("http://127.0.0.1")) { "only the USB tunnel for now" } }
+class PcClient(private val base: String, private val key: String?, private val tls: javax.net.ssl.SSLSocketFactory? = null) {
+    // over the USB tunnel the phone shows its key; over Wi-Fi its certificate, and only to the pinned PC
+    init { require(if (tls == null) base.startsWith("http://127.0.0.1") && key != null else base.startsWith("https://")) { "not a way to this PC" } }
 
+    private fun open(path: String): HttpURLConnection = (URL(base + path).openConnection() as HttpURLConnection).also {
+        if (it is javax.net.ssl.HttpsURLConnection) it.sslSocketFactory = tls
+        if (key != null && tls == null) it.setRequestProperty("Authorization", "Bearer $key")
+    }
+
+    // Answers are read to the end and the connection is not dropped, so the next request reuses it: over Wi-Fi that
+    // saves a certificate handshake every time. Only a picture stream, which has no end, is cut off.
     fun state(): PcReply = runCatching {
-        val c = URL(base + "api/state").openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 3_000
-            c.readTimeout = 5_000
-            c.instanceFollowRedirects = false
-            c.useCaches = false
-            c.setRequestProperty("Authorization", "Bearer $key")
-            when (c.responseCode) {
-                200 -> PcReply.Ok(parse(JSONObject(c.inputStream.bufferedReader().use { it.readText() })))
-                401, 403, 429 -> PcReply.Refused
-                else -> PcReply.Unreachable
-            }
-        } finally { c.disconnect() }
+        val c = open("api/state")
+        c.connectTimeout = 3_000
+        c.readTimeout = 5_000
+        c.instanceFollowRedirects = false
+        c.useCaches = false
+        val status = c.responseCode
+        val text = (if (status < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }
+        when (status) {
+            200 -> PcReply.Ok(parse(JSONObject(text.orEmpty())))
+            401, 403, 429 -> PcReply.Refused
+            else -> PcReply.Unreachable
+        }
     }.getOrDefault(PcReply.Unreachable)
 
     fun shortcuts(): List<Shortcut>? = send("api/shortcuts", null).takeIf { it.status == 200 }?.body?.optJSONArray("shortcuts")?.let { a ->
@@ -92,13 +99,12 @@ class PcClient(private val base: String, private val key: String) {
     fun frames(path: String, wanted: () -> Boolean, frame: (ByteArray) -> Unit): Int {
         var status = 0
         runCatching {
-            val c = URL(base + path).openConnection() as HttpURLConnection
+            val c = open(path)
             try {
                 c.connectTimeout = 3_000
                 c.readTimeout = 10_000
                 c.instanceFollowRedirects = false
                 c.useCaches = false
-                c.setRequestProperty("Authorization", "Bearer $key")
                 status = c.responseCode
                 if (status != 200) return@runCatching
                 val input = c.inputStream.buffered(65536)
@@ -123,23 +129,20 @@ class PcClient(private val base: String, private val key: String) {
     fun get(path: String): JSONObject? = send(path, null).takeIf { it.status == 200 }?.body
 
     private fun send(path: String, body: JSONObject?): Answer = runCatching {
-        val c = URL(base + path).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 3_000
-            c.readTimeout = 8_000
-            c.instanceFollowRedirects = false
-            c.useCaches = false
-            c.setRequestProperty("Authorization", "Bearer $key")
-            if (body != null) {
-                c.requestMethod = "POST"
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
-            }
-            val status = c.responseCode
-            val text = (if (status < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }
-            Answer(status, runCatching { JSONObject(text ?: "{}") }.getOrDefault(JSONObject()))
-        } finally { c.disconnect() }
+        val c = open(path)
+        c.connectTimeout = 3_000
+        c.readTimeout = 8_000
+        c.instanceFollowRedirects = false
+        c.useCaches = false
+        if (body != null) {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+        }
+        val status = c.responseCode
+        val text = (if (status < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }
+        Answer(status, runCatching { JSONObject(text ?: "{}") }.getOrDefault(JSONObject()))
     }.getOrDefault(Answer(0, JSONObject()))
 
     /** The same short list the panel raises (widgets.tsx alertsFor). */
