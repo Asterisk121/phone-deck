@@ -55,6 +55,10 @@ private fun uptime(sec: Long): String {
     return if (d > 0) "${d}d ${h}h" else if (h > 0) "${h}h ${m}m" else "${m}m"
 }
 
+/** Bluetooth headphones, mouse and keyboard, as the PC reports them. */
+internal fun batteries(s: PcState): List<Pair<String, Int>> = s.raw?.optJSONArray("deviceBatteries")
+    ?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("name") to it.optInt("percent") } }.orEmpty()
+
 /** Draws the status widget `widget`; false when it is not one of them. */
 @Composable
 internal fun StatusWidget(deck: Deck, order: Int, place: Modifier, item: Placed, s: PcState, cache: HomeCache): Boolean {
@@ -70,6 +74,7 @@ internal fun StatusWidget(deck: Deck, order: Int, place: Modifier, item: Placed,
         "uptime" -> Stat(deck, order, place, "Uptime", uptime(s.uptimeSec))
         "cores" -> Cores(deck, order, place, st.cores)
         "trends" -> Trends(deck, order, place, s)
+        "device-batteries" -> Rows(deck, order, place, "Device batteries", item.limit, "No Bluetooth devices", batteries(s).map { Line(it.first, "${it.second}%", it.second, bad = it.second <= 15) }, short = "Devices", art = "battery")
         "disks" -> Rows(deck, order, place, "Disks", item.limit, "No drive data", s.drives.map { Line(it.name, "${it.used}%", it.used) }, art = "drives")
         "top-cpu" -> Rows(deck, order, place, "Top by CPU", item.limit, "Nothing is busy right now", st.topCpu.map { Line(it.first, it.second) }, short = "Top CPU", shortEmpty = "Idle", art = "race", press = end)
         "top-memory" -> Rows(deck, order, place, "Top by memory", item.limit, "No program data", st.topMemory.map { Line(it.first, it.second) }, short = "Top RAM", art = "pile", press = end)

@@ -26,6 +26,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceResponse
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var retryMs = 2_000L
     private var failed = false
+    private var refused = false // the PC no longer accepts this phone over Wi-Fi
 
     private val scan = registerForActivityResult(ScanContract()) { result ->
         val text = result.contents
@@ -123,7 +125,7 @@ class MainActivity : ComponentActivity() {
                 optionsData?.let { data ->
                     if (data.optString("sheet") == "pages") NativePages(data) { askPanel(it) }
                     else if (data.optString("sheet") == "pair") NativePair(data, { startScan() }) { askPanel(it) }
-                    else if (data.optString("sheet") == "notice") NativeNotice(data) { askPanel(it) }
+                    else if (data.optString("sheet") == "notice") NativeNotice(data, { startScan() }) { askPanel(it) }
                     else NativeSettings(data) { askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
                 }
             }
@@ -204,6 +206,7 @@ class MainActivity : ComponentActivity() {
 
     private fun open(url: String) {
         failed = false
+        refused = false
         homeWanted = false // the page that loads says so again
         showSettings(null)
         showHome()
@@ -241,7 +244,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // a page that reloads itself (after pairing or unpairing) says again what should cover it
-        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { showSettings(null) }
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { showSettings(if (refused) refusedNotice() else null) }
 
         override fun onPageFinished(view: WebView, url: String) {
             if (!failed) { hideAway(); retryMs = 2_000L; prefs.lastOk = System.currentTimeMillis(); ticker.postDelayed({ readPanelPrefs() }, 3_000L) }
@@ -259,6 +262,18 @@ class MainActivity : ComponentActivity() {
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return // tried again on resume
             main.postDelayed({ open(prefs.url) }, retryMs)
             retryMs = min(retryMs * 2, 30_000L)
+        }
+
+        // a removed phone is refused the page itself over Wi-Fi, so the panel can't ask for this screen: the app shows it.
+        // Android may report this before or after the page starts, so both show it.
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (!request.isForMainFrame || response.statusCode != 403 || !prefs.url.startsWith("https://")) return
+            Log.i(TAG, "wifi: the PC no longer accepts this phone")
+            refused = true
+            failed = true // tried again on resume
+            hideAway()
+            showHome()
+            showSettings(refusedNotice())
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -308,9 +323,11 @@ class MainActivity : ComponentActivity() {
                 if (problem != null) { showAway(problem, "problem"); return@post }
                 prefs.url = setup.url
                 prefs.caPin = setup.ca
+                homeKey = null // a new certificate: the native pages must connect afresh with it
                 prefs.certAlias = null
                 retryMs = 2_000L
-                open(setup.url)
+                // the web view remembers the certificate it sent before; without this it offers the removed one again
+                WebView.clearClientCertPreferences { open(setup.url) }
             }
         }
     }
@@ -361,6 +378,16 @@ class MainActivity : ComponentActivity() {
         /** Says this app draws its pages over Wi-Fi too. */
         @JavascriptInterface
         fun wifi() = true
+
+        /** Says this app draws empty pages and device batteries. */
+        @JavascriptInterface
+        fun rest() = true
+
+        /** The panel lost the PC, or has it back. */
+        @JavascriptInterface
+        fun away(gone: Boolean) {
+            main.post { if (!failed && sameOrigin(Uri.parse(web.url ?: return@post))) pcGone(gone) }
+        }
 
         /** The panel opens the app's settings screen with the current values, and closes it. */
         @JavascriptInterface
@@ -443,6 +470,9 @@ class MainActivity : ComponentActivity() {
         options.visibility = if (data == null) View.GONE else View.VISIBLE
     }
 
+    private fun refusedNotice() = org.json.JSONObject().put("sheet", "notice").put("scan", true)
+        .put("text", "This phone is no longer paired with the PC.").put("theme", lookNow("", "away").theme)
+
     private fun showAway(text: String, kind: String = "away") {
         awayState = lookNow(text, kind)
         awayVisible = true
@@ -470,12 +500,16 @@ class MainActivity : ComponentActivity() {
      * Reads two things from the panel's own storage on this phone: the "Dim in a dark room" switch and the PC's wake
      * addresses. The page's only way into the app is HomeBridge.
      */
+    private fun pcGone(gone: Boolean) {
+        if (gone && !awayFromPanel) { awayFromPanel = true; showAway("The PC is asleep, off or out of reach.") }
+        else if (!gone && awayFromPanel) { awayFromPanel = false; hideAway() }
+    }
+
     private fun checkPcAway() {
         if (failed || !sameOrigin(Uri.parse(web.url ?: return))) return
         web.evaluateJavascript("document.documentElement.dataset.pcAway || ''") { raw ->
             val gone = raw == "\"1\""
-            if (gone && !awayFromPanel) { awayFromPanel = true; showAway("The PC is asleep, off or out of reach.") }
-            else if (!gone && awayFromPanel) { awayFromPanel = false; hideAway() }
+            pcGone(gone)
             if (!gone) prefs.lastOk = System.currentTimeMillis()
         }
     }

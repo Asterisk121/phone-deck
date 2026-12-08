@@ -454,6 +454,7 @@ export function App() {
   useEffect(() => {
     if (fails >= 3 && !authLost) document.documentElement.dataset.pcAway = '1';
     else delete document.documentElement.dataset.pcAway;
+    appHome?.away?.(fails >= 3 && !authLost); // the app's clock screen comes at once, before this page changes
   }, [fails >= 3, authLost]);
   const playing = !!state?.game;
   useEffect(() => { const a = recordSession(state); if (a && !PREVIEW) { confirmed(); notify(a, true); } }, [state]);
@@ -548,7 +549,7 @@ export function App() {
   // the app's own page may cover this one only when it would show the same thing; older apps draw Home alone
   // a phone with no saved layout shows the built-in arrangement, which the app can draw too
   const layout = owned?.pages[page] ?? (appHome?.layoutPages ? resolveFull(undefined, state?.cameras).pages[page] : undefined);
-  const laid = appHome?.layoutPages ? !!layout?.length : !!owned && page === 'home' && pages[0]?.id === 'home';
+  const laid = appHome?.layoutPages ? (appHome.rest ? !!layout : !!layout?.length) : !!owned && page === 'home' && pages[0]?.id === 'home';
   const nativeFits = !!appHome && !PREVIEW && (!certMode() || !!appHome.wifi) && settings.nativeHome
     && !editing && !(showSettings && !appSheet) && !(overview && !(appSheet && appHome?.overview)) && !killTarget && !boxTarget && !banner && !fsGate.open
     && (!!appHome.extras || (!(shared as { pills?: string[] } | undefined)?.pills?.length && !state?.notifications?.length))
@@ -589,8 +590,8 @@ export function App() {
       open: true, theme, s: view, games: !!state?.controls?.steam, pages: pages.map((p) => p.id),
       wake: wake.supported, awake: wake.wanted, unpair: !certMode(),
     // connecting, and a key the PC no longer accepts; an unreachable PC has the app's own clock screen
-    } : appHome!.banners && !certMode() && settings.nativeHome && banner && (authLost || (!stale && !state)) ? {
-      open: true, sheet: 'notice', theme: document.documentElement.dataset.theme ?? 'graphite', text: banner.text, again: authLost,
+    } : appHome!.banners && (!certMode() || !!appHome!.wifi) && settings.nativeHome && banner && (authLost || (!stale && !state)) ? {
+      open: true, sheet: 'notice', theme: document.documentElement.dataset.theme ?? 'graphite', text: banner.text, again: authLost && !certMode(), scan: authLost && certMode(),
     } : { open: false });
     if (json === sentSheet.current) return;
     sentSheet.current = json;

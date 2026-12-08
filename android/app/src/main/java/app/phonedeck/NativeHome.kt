@@ -217,11 +217,15 @@ fun NativeHome(theme: String, clock24: Boolean, cache: HomeCache, view: HomeView
         Column(frame.shown(laid), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val deck = deckFor(if (laid) view.page else "home")
             if (s != null) {
-                val shown = ((view.items ?: s.home)?.takeIf { it.isNotEmpty() } ?: starter).filter {
-                    when (it.widget) { "power" -> s.power.isNotEmpty(); "sound" -> s.audio; "gpu" -> s.gpu != null; "network" -> s.rxBps != null; else -> true }
+                // a page the owner left empty stays empty; only a PC that says nothing gets the starter
+                val shown = (view.items ?: s.home?.takeIf { it.isNotEmpty() } ?: starter).filter {
+                    when (it.widget) { "power" -> s.power.isNotEmpty(); "sound" -> s.audio; "gpu" -> s.gpu != null; "network" -> s.rxBps != null; "device-batteries" -> batteries(s).isNotEmpty(); else -> true }
                 }
                 val slots = remember(shown) { pack(shown) }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                if (shown.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Label("Nothing here yet", deck.look.font, deck.look.labelWeight, 20.sp, deck.look.text)
+                    Label("Arrange widgets on your PC (Settings, Layout)", deck.look.font, 400, 14.sp, deck.look.muted)
+                } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val gap = 11.dp
                     val cw = (maxWidth - gap * 7) / 8
                     val rows = maxOf(4, slots.maxOfOrNull { it.row + it.rows } ?: 4)

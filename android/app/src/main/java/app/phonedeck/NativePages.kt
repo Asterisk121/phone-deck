@@ -126,17 +126,23 @@ fun NativePair(data: JSONObject, scan: () -> Unit, ask: (String) -> Unit) {
 
 /** Nothing to show yet: still connecting, or the PC no longer accepts this phone, which only pairing again can mend. */
 @Composable
-fun NativeNotice(data: JSONObject, ask: (String) -> Unit) {
+fun NativeNotice(data: JSONObject, scan: () -> Unit, ask: (String) -> Unit) {
     val theme = data.optString("theme", "graphite")
     val look = remember(theme) { lookOf(theme) }
     val again = data.optBoolean("again")
+    // over Wi-Fi there is no pairing screen to go back to: a new Wi-Fi code is scanned from here
+    val lost = again || data.optBoolean("scan")
     Column(
         Modifier.fillMaxSize().background(Color(look.bg))
             .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent() } } }
             .padding(horizontal = 56.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Label(data.optString("text"), look.font, look.labelWeight, if (again) 24.sp else 18.sp, if (again) look.text else look.data)
+        Label(data.optString("text"), look.font, look.labelWeight, if (lost) 24.sp else 18.sp, if (lost) look.text else look.data)
         if (again) Press("Pair again", look, theme, primary = true) { ask("unpair") }
+        if (data.optBoolean("scan")) {
+            Label("Plug in the USB cable, then scan a new Wi-Fi code from Phone Deck Settings on the PC", look.font, 400, 16.sp, look.data)
+            Press("Scan pairing code", look, theme, primary = true, onClick = scan)
+        }
     }
 }
