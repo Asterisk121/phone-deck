@@ -6,9 +6,10 @@ export interface ThemeInfo { id: string; name: string; short: string; blurb: str
 export const THEMES: ThemeInfo[] = [
   { id: 'graphite', short: 'Graphite', name: 'Graphite Desk Radio', blurb: 'Warm graphite with one orange live signal and a Day Dial.', swatches: ['#100f0e', '#35312c', '#ff7a1a'], themeColor: '#100f0e' },
   { id: 'glaze', short: 'Glazed', name: 'Glazed Tile', blurb: 'A deep glaze colour per tile, chosen by what it does.', swatches: ['#1f5a45', '#9a4224', '#e0a82e'], themeColor: '#0e1411' },
-  { id: 'ink', short: 'Ink wash', name: 'Ink Wash', blurb: 'Sumi-e on rice paper: black ink in washes, one vermilion seal, mountains in the mist.', swatches: ['#ece5d6', '#1d1b18', '#b5301c'], themeColor: '#ece5d6' },
   { id: 'matrix', short: 'Dot matrix', name: 'Dot Matrix', blurb: 'Black glass and one red LED. Numbers, bars and effects are all made of dots, and a beam sweeps the grid.', swatches: ['#000000', '#232323', '#d71921'], themeColor: '#000000' },
   { id: 'midnight', short: 'Midnight', name: 'Midnight Deck', blurb: 'Near-black glass with a teal glow, one colour per metric, charts along the floor and a huge thin clock.', swatches: ['#06080b', '#2dd4bf', '#a78bfa'], themeColor: '#06080b' },
+  { id: 'glass', short: 'Glass', name: 'Frosted Glass', blurb: 'Glass tiles over slow, soft light or a still wallpaper, with a thin, large clock. System font, calm motion.', swatches: ['#2a1d3d', '#ffffff', '#ff9f0a'], themeColor: '#0b0b10' },
+  { id: 'signal', short: 'Signal', name: 'Signal', blurb: 'Coral, green and near-black panels, squared numerals, and dot-and-block animations.', swatches: ['#1b4a3b', '#f58a63', '#6e2b20'], themeColor: '#0d0c0e' },
 ];
 
 const KEY = 'phonebox.theme';
@@ -17,7 +18,7 @@ const DEFAULT = 'graphite';
 export function loadTheme(): string {
   try {
     const v = localStorage.getItem(KEY);
-    const id = v === 'dots' ? 'matrix' : v; // renamed; styles that no longer exist (surreal, manga, pop) fall back to the default below
+    const id = v === 'dots' ? 'matrix' : v === 'drift' ? 'glass' : v === 'ink' ? 'signal' : v; // renamed; styles that no longer exist (surreal, manga, pop) fall back to the default below
     return THEMES.some((t) => t.id === id) ? id! : DEFAULT;
   } catch {
     return DEFAULT;

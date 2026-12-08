@@ -6,7 +6,8 @@ crash reporting. Nothing about you or your PC is sent to the Phone Deck authors.
 ## What stays on your PC
 
 Everything Phone Deck keeps lives in `%USERPROFILE%\.phonebox-safe`: settings (`config.json`), the hashed
-keys of paired phones, the Wi-Fi certificates, the audit log and the agent log. Uninstalling asks whether to
+keys of paired phones, the Wi-Fi certificates, the audit log, the agent log and, with Steam games on, a play
+history (`games-history.json`: which game, from when to when), which you can turn off or clear in Settings. Uninstalling asks whether to
 delete it.
 
 ## What the phone gets

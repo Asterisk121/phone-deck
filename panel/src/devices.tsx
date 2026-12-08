@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageActive } from './active';
 import { Dialog } from './a11y';
-import { getAudio, getCameraAccess, getLevel, setAudio, setCameraAccess, watchCamera, type AudioState, type PowerAction, type State } from './api';
+import { getAudio, getCameraAccess, getLevel, sendScreenInput, setAudio, setCameraAccess, watchCamera, type AudioState, type PowerAction, type ScreenEvent, type State } from './api';
 import { HoldButton } from './HoldButton';
-import { IconBluetooth, IconCamera, IconCameraOff, IconClose, IconMic, IconMicOff, IconMute, IconVolUp } from './icons';
+import { IconBluetooth, IconCamera, IconCameraOff, IconChevronLeft, IconClose, IconMic, IconMicOff, IconMute, IconSliders, IconVolUp } from './icons';
 import { level, Meter, Tile } from './tiles';
 import { evenRows, FitRows, PowerTile, useFit } from './widgets';
 
@@ -106,6 +106,7 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
   const visible = useVisible();
   const [a, setA] = useState<AudioState | null>(null);
   const [failed, setFailed] = useState(false);
+  const [mixer, setMixer] = useState(false);
   const refresh = useCallback(async () => {
     const s = await getAudio().catch(() => null);
     if (s) { setA(s); setFailed(false); } else setFailed(true);
@@ -138,7 +139,10 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
           )}
         </div>
         <Visualizer visible={visible} muted={a.muted} />
-        <div className="mx-vol"><Slider label="Master volume" value={a.volume} onChange={(v) => { setA((p) => (p ? { ...p, volume: v } : p)); void change({ volume: v }); }} /></div>
+        <div className="mx-vol">
+          <Slider label="Master volume" value={a.volume} onChange={(v) => { setA((p) => (p ? { ...p, volume: v } : p)); void change({ volume: v }); }} />
+          <button className="mx-open" onClick={() => setMixer(true)} aria-haspopup="dialog"><IconSliders size={18} /><span>Mixer</span></button>
+        </div>
         <div className="mx-apps">
           {a.sessions.slice(0, apps).map((s) => (
             <div className="mx-app" key={s.pid}>
@@ -149,11 +153,45 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
           ))}
         </div>
       </div>
+      {mixer && <MixerSheet onClose={() => { setMixer(false); void refresh(); }} onToast={onToast} />}
     </Tile>
   );
 }
 
 // ------------------------------------------------------------------------------------------- camera privacy switch
+/** Every app that is playing sound, each with its own volume, and the main volume on top. */
+export function MixerList({ a, change }: { a: AudioState; change: (c: Parameters<typeof setAudio>[0]) => void }) {
+  return (
+    <div className="mixer-list">
+      <div className="mixer-row main"><button className="mixer-mute" aria-pressed={a.muted} onClick={() => change({ muted: !a.muted })} aria-label={a.muted ? 'Unmute the PC' : 'Mute the PC'}>{a.muted ? <IconMute size={20} /> : <IconVolUp size={20} />}</button><span className="nm">PC volume</span><Slider label="PC volume" value={a.volume} onChange={(v) => change({ volume: v })} /><b>{Math.round(a.volume * 100)}</b></div>
+      {a.sessions.map((s) => (
+        <div className="mixer-row" key={s.pid}><span className="av" style={{ ['--hue' as string]: hue(s.name) }} aria-hidden="true">{s.name.slice(0, 1).toUpperCase()}</span><span className="nm">{s.name}</span><Slider label={`${s.name} volume`} value={s.volume} onChange={(v) => change({ session: { pid: s.pid, volume: v } })} /><b>{Math.round(s.volume * 100)}</b></div>
+      ))}
+      {!a.sessions.length && <p className="dim note">No app is playing sound right now.</p>}
+    </div>
+  );
+}
+function useMixer(onToast: (t: string, bad?: boolean) => void) {
+  const visible = useVisible();
+  const [a, setA] = useState<AudioState | null>(null);
+  const read = useCallback(() => void getAudio().then((s) => { if (s) setA(s); }).catch(() => {}), []);
+  useEffect(() => { if (!visible) return; read(); const id = window.setInterval(read, 3000); return () => window.clearInterval(id); }, [visible, read]);
+  const change = (c: Parameters<typeof setAudio>[0]) => {
+    setA((p) => (!p ? p : 'session' in c ? { ...p, sessions: p.sessions.map((s) => (s.pid === c.session.pid ? { ...s, volume: c.session.volume } : s)) } : { ...p, ...c }));
+    void setAudio(c).then((ok) => { if (!ok) onToast('The PC would not change the sound', true); });
+  };
+  return { a, change };
+}
+export function MixerSheet({ onClose, onToast }: { onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
+  const { a, change } = useMixer(onToast);
+  return (
+    <Dialog title="Volume mixer" onClose={onClose} className="sheet mixersheet">
+      {a ? <MixerList a={a} change={change} /> : <p className="dim note">Reading the sound…</p>}
+      <div className="foot"><button className="btn" onClick={onClose}><IconClose /> Close</button></div>
+    </Dialog>
+  );
+}
+
 export function CameraAccessTile({ className = '', onToast }: { className?: string; onToast: (t: string, bad?: boolean) => void }) {
   const visible = useVisible();
   const [acc, setAcc] = useState<'allowed' | 'blocked' | null | undefined>(undefined);
@@ -239,6 +277,167 @@ export function CameraTile({ cam, className = '', onOpen }: { cam: { id: string;
     <Tile label={cam.name} className={`camtile ${className}`} live={false}>
       <CameraView id={cam.id} name={cam.name} onOpen={onOpen} />
     </Tile>
+  );
+}
+
+/**
+ * Touch becomes the mouse on the second display: tap = click, press and hold = right-click, drag = drag,
+ * two fingers = scroll. Events go out in small batches (about 30 per second), moves merged so only the last counts.
+ */
+function useScreenTouch(img: React.RefObject<HTMLCanvasElement | null>, on: boolean) {
+  const queue = useRef<ScreenEvent[]>([]);
+  const busy = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+  const flush = useCallback(() => {
+    timer.current = undefined;
+    if (busy.current || !queue.current.length) return;
+    const batch = queue.current.splice(0, 60);
+    busy.current = true;
+    void sendScreenInput(batch).catch(() => 0).finally(() => {
+      busy.current = false;
+      if (queue.current.length) timer.current = window.setTimeout(flush, 30);
+    });
+  }, []);
+  const push = useCallback((e: ScreenEvent) => {
+    const q = queue.current, last = q[q.length - 1];
+    if (e.t === 'move' && last?.t === 'move') q[q.length - 1] = e; else q.push(e);
+    if (timer.current === undefined && !busy.current) timer.current = window.setTimeout(flush, 30);
+  }, [flush]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // where on the PC display a finger is, inside the picture (object-fit: contain leaves bars when the shapes differ)
+  const at = (cx: number, cy: number) => {
+    const el = img.current;
+    if (!el) return { x: 0, y: 0 };
+    const r = el.getBoundingClientRect();
+    const nw = el.width || r.width, nh = el.height || r.height;
+    const s = Math.min(r.width / nw, r.height / nh);
+    const w = nw * s, h = nh * s, left = r.left + (r.width - w) / 2, top = r.top + (r.height - h) / 2;
+    const c = (v: number) => Math.max(0, Math.min(1, v));
+    return { x: c((cx - left) / w), y: c((cy - top) / h) };
+  };
+
+  const g = useRef<{ pts: Map<number, { x: number; y: number }>; sx: number; sy: number; mode: 'wait' | 'drag' | 'scroll' | 'done'; hold?: number; my?: number }>({ pts: new Map(), sx: 0, sy: 0, mode: 'done' });
+  if (!on) return {};
+  const midY = () => { let s = 0; for (const p of g.current.pts.values()) s += p.y; return s / g.current.pts.size; };
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      const s = g.current;
+      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+      s.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (s.pts.size === 1) {
+        s.sx = e.clientX; s.sy = e.clientY; s.mode = 'wait';
+        const p = at(e.clientX, e.clientY);
+        push({ t: 'move', ...p });
+        window.clearTimeout(s.hold);
+        s.hold = window.setTimeout(() => {
+          if (s.mode !== 'wait') return;
+          s.mode = 'done';
+          navigator.vibrate?.(15);
+          push({ t: 'down', ...p, b: 'right' }); push({ t: 'up', ...p, b: 'right' });
+        }, 500);
+      } else {
+        window.clearTimeout(s.hold);
+        if (s.mode === 'drag') { const f = s.pts.values().next().value!; push({ t: 'up', ...at(f.x, f.y), b: 'left' }); }
+        s.mode = 'scroll'; s.my = midY();
+      }
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const s = g.current;
+      if (!s.pts.has(e.pointerId)) return;
+      s.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (s.mode === 'scroll') {
+        const y = midY(), dy = y - (s.my ?? y);
+        if (Math.abs(dy) >= 6) { s.my = y; push({ t: 'wheel', ...at(e.clientX, e.clientY), dy: Math.round(dy * 4) }); }
+        return;
+      }
+      if (s.mode === 'wait' && Math.hypot(e.clientX - s.sx, e.clientY - s.sy) > 10) {
+        window.clearTimeout(s.hold);
+        s.mode = 'drag';
+        push({ t: 'down', ...at(s.sx, s.sy), b: 'left' });
+      }
+      if (s.mode === 'drag') push({ t: 'move', ...at(e.clientX, e.clientY) });
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const s = g.current;
+      if (!s.pts.delete(e.pointerId)) return;
+      const p = at(e.clientX, e.clientY);
+      if (s.mode === 'drag') push({ t: 'up', ...p, b: 'left' });
+      else if (s.mode === 'wait') { window.clearTimeout(s.hold); push({ t: 'down', ...p, b: 'left' }); push({ t: 'up', ...p, b: 'left' }); }
+      if (s.mode !== 'scroll' || s.pts.size === 0) s.mode = 'done';
+      else s.my = midY();
+    },
+    onPointerCancel: (e: React.PointerEvent) => {
+      const s = g.current;
+      if (!s.pts.delete(e.pointerId)) return;
+      window.clearTimeout(s.hold);
+      if (s.mode === 'drag') push({ t: 'up', ...at(e.clientX, e.clientY), b: 'left' });
+      s.mode = 'done';
+    },
+  };
+}
+
+/** The phone as a second monitor: the PC's second display, live, filling the whole page. With touch on, it drives the mouse there. */
+export function ScreenPage({ touch = false, onLeave }: { touch?: boolean; onLeave?: () => void }) {
+  const imgRef = useRef<HTMLCanvasElement>(null);
+  const hands = useScreenTouch(imgRef, touch);
+  // newest frame waiting to be drawn; while one is decoding, any newer one replaces it, so the picture never lags behind
+  const pending = useRef<Blob | null>(null);
+  const drawing = useRef(false);
+  const draw = useCallback(() => {
+    const jpeg = pending.current;
+    if (drawing.current || !jpeg) return;
+    pending.current = null;
+    drawing.current = true;
+    void createImageBitmap(jpeg).then((bmp) => new Promise<void>((done) => requestAnimationFrame(() => {
+      const c = imgRef.current;
+      if (c) {
+        if (c.width !== bmp.width || c.height !== bmp.height) { c.width = bmp.width; c.height = bmp.height; }
+        c.getContext('2d')?.drawImage(bmp, 0, 0);
+      }
+      bmp.close();
+      done();
+    }))).catch(() => {}).finally(() => { drawing.current = false; if (pending.current) draw(); });
+  }, []);
+  const visible = useVisible();
+  const [src, setSrc] = useState('');
+  const [state, setStateMsg] = useState<'connecting' | 'live' | 'down'>('connecting');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!visible) return;
+    const ac = new AbortController();
+    let timer: number | undefined;
+    void watchCamera('@screen', () => {}, ac.signal, (jpeg) => { pending.current = jpeg; setSrc('on'); setStateMsg('live'); draw(); }).then((why) => {
+      if (ac.signal.aborted) return;
+      setStateMsg(why === 'ended' ? 'connecting' : 'down');
+      timer = window.setTimeout(() => setAttempt((n) => n + 1), why === 'ended' ? 1500 : 6000);
+    });
+    return () => { ac.abort(); window.clearTimeout(timer); };
+  }, [visible, attempt]);
+  return (
+    <div className="screen-page" data-touch={touch || undefined}>
+      {src && <canvas ref={imgRef} hidden={state !== 'live'} role="img" aria-label="The PC's second screen" onContextMenu={(e) => e.preventDefault()} {...hands} />}
+      {touch && onLeave && <button className="screen-leave" onClick={onLeave} aria-label="Back to your other pages"><IconChevronLeft size={18} /></button>}
+      {state !== 'live' && <p className="screen-msg">{state === 'down' ? 'No picture from the PC. Check that screen sharing is on and the second display is connected.' : 'Connecting to the PC screen…'}</p>}
+    </div>
+  );
+}
+
+/** Mirror: this PC's screen, live. Tap to fill the phone with it. */
+export function ScreenTile({ className = '', onOpen }: { className?: string; onOpen: () => void }) {
+  return (
+    <Tile label="PC screen" className={`camtile screentile ${className}`} live={false}>
+      <CameraView id="@screen" name="PC screen" onOpen={onOpen} />
+    </Tile>
+  );
+}
+/** The PC's screen filling the phone, with one way back. */
+export function ScreenSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog title="PC screen" onClose={onClose} className="sheet screensheet" labelClass="sr">
+      <CameraView id="@screen" name="PC screen" big />
+      <button className="btn screen-close" onClick={onClose} aria-label="Close the PC screen"><IconClose /></button>
+    </Dialog>
   );
 }
 

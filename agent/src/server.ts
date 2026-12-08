@@ -1,3 +1,5 @@
+import { buttonKeys, gameExtras, hasAntiCheat, type GamesConfig, type PlayHistory } from './games.ts';
+import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
 import type { Steam } from './steam.ts';
@@ -5,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
-import { extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { describeChanges, Problems, validateDisplay, validateLayout, type AppConfig, type ConfigStore, type DisplayConfig, type LayoutConfig } from './config.ts';
 import type { PcControls } from './controls.ts';
@@ -50,12 +52,20 @@ export interface AgentOptions {
   controls?: PcControls;
   /** Steam games, when the owner turned them on (controls.steam) */
   steam?: Steam;
+  /** what the owner set for games, and the play history */
+  games?: { config: GamesConfig; history: PlayHistory };
   /** FPS for the game page, when the owner turned it on (controls.fps) */
   fps?: FpsReader;
   /** achievements and friends from Steam's Web API, when the owner set a key (feeds.steam.key) */
   steamWeb?: SteamWeb;
   /** live video from cameras on the local network (optional) */
   cameras?: CameraHub;
+  /** Mirror: this PC's screen as a picture stream, present only while controls.screen is on */
+  screen?: CameraHub;
+  /** false when there is no second display to show; asked before each viewing */
+  screenReady?: () => Promise<boolean | 'main'>;
+  /** touch on the Screen page, present only while controls.screen and controls.screenInput are both on */
+  screenInput?: { send: (events: InputEvent[]) => void };
   /**
    * The settings page's API. Reachable only on the loopback listener and only with the admin key or a
    * settings session, never over Wi-Fi. Absent = the endpoints do not exist.
@@ -74,9 +84,11 @@ export interface AgentOptions {
     /** lists programs for the shortcut picker (tests pass a fake) */
     apps?: () => Promise<AppEntry[]> | AppEntry[];
     /** the USB tunnel: whether adb was found and which phones are plugged in (null = tunnel turned off) */
-    usb?: () => { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[] } | null;
+    usb?: () => { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[]; sight?: string; app?: string } | null;
     /** fetches adb (winget, or Google's zip) and starts the USB tunnel; absent = no button */
     installAdb?: () => Promise<{ via: 'winget' | 'download' }>;
+    /** Windows' own file and folder pickers on this PC, and the look through a folder for games */
+    gameTools?: { pick: (kind: 'folder' | 'program') => Promise<string | null>; scan: (folder: string) => { name: string; path: string }[] };
     /** the FPS helper: is it here, may this account read frame timing, get it, allow it */
     fpsSetup?: { status: () => Promise<{ installed: boolean; allowed: boolean }>; install: () => Promise<void>; allow: () => Promise<void> };
     /** the Windows Firewall rule for the Wi-Fi port: read it, or add it (Windows asks for admin rights) */
@@ -150,6 +162,9 @@ export function createAgent(opts: AgentOptions): Agent {
   const values = new Map<string, string>();
   const notices = opts.notifications ?? new Notifications();
   let layoutSaves: number[] = [];
+  let inputHits: number[] = [];
+  let lastInputAudit = 0;
+  let lastLayoutSave = 0; // when a phone last saved the layout, for backing up once per arranging session
   let layoutCache: { at: number; layout: LayoutConfig | undefined; display: DisplayConfig | undefined; wake: boolean } | null = null;
   let lastPhone: { at: number; via: 'usb' | 'wifi' } | null = null;
   // pairing codes handed to a plugged-in phone; only a hash is kept, each works once
@@ -165,6 +180,7 @@ export function createAgent(opts: AgentOptions): Agent {
   const codeHash = (c: string) => createHash('sha256').update(c).digest('hex');
   // Wi-Fi codes for the Android app: made by the owner in Settings, swapped once over the USB tunnel for a Wi-Fi
   // certificate that the app keeps itself (so nothing has to be installed in Android's settings)
+  let picking = false; // one Windows picker at a time
   const wifiCodes = new Map<string, { name: string; exp: number }>();
   function newWifiCode(name: string): string {
     const now = Date.now();
@@ -273,8 +289,9 @@ export function createAgent(opts: AgentOptions): Agent {
       const layout = currentLayout();
       const display = currentDisplay();
       const game = opts.steam ? await opts.steam.now() : null;
-      const fps = opts.fps ? await opts.fps.reading(!!game).catch(() => null) : null;
-      return [200, { ...s, ...(game ? { game: { ...game, ...(fps ? { fps } : {}) } } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
+      const fps = opts.fps ? await opts.fps.reading(!!game, !!game && opts.games?.config.per?.[String(game.id)]?.fps === true).catch(() => null) : null;
+      const extra = game && opts.games ? gameExtras(opts.games.config, game, { keys: !!opts.controls?.info.gameKeys }) : null;
+      return [200, { ...s, ...(game ? { game: { ...game, ...(fps ? { fps } : {}), ...(extra ?? {}) } } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
     }
     if (m === 'GET' && path === '/api/wake') {
       // only when the owner turned on "Let phones wake this PC" in Settings; the phone itself sends the wake packet
@@ -282,17 +299,29 @@ export function createAgent(opts: AgentOptions): Agent {
       if (!opts.settings || !liveConfig().wake) throw new HttpError(404, 'waking this PC is turned off in Settings');
       return [200, { targets: wakeTargets() }];
     }
-    if (m === 'POST' && path === '/api/game/key') {
+    if (path === '/api/game/key' || path === '/api/game/shot' || path === '/api/games/history') {
       need(p, 'admin', 'device');
-      if (!opts.controls) throw new HttpError(404, 'not found');
-      const body = await readJson(req);
-      const r = await opts.controls.gameKey(body.action);
-      if (r === 'disabled') throw new HttpError(404, 'game buttons are turned off in Settings');
-      if (r === 'bad-action') throw new HttpError(400, 'bad request');
-      if (r === 'rate-limited') throw new HttpError(429, 'slow down');
-      if (r !== 'ok') throw new HttpError(502, 'the PC could not do that');
-      audit.record(p.id, 'game.key', String(body.action));
-      return [200, { ok: true }];
+      if (!opts.steam || !opts.games) throw new HttpError(404, 'Steam games are turned off in Settings');
+      if (m === 'GET' && path === '/api/games/history') return [200, opts.games.history.summary()];
+      const game = await opts.steam.now();
+      if (!game) throw new HttpError(409, 'no game is running');
+      if (!opts.controls?.info.gameKeys) throw new HttpError(404, 'game buttons are turned off in Settings');
+      // off in every game until the owner ticks it on the PC: online games have anti-cheat
+      if (opts.games.config.per?.[String(game.id)]?.input !== true) throw new HttpError(403, 'turned off for this game in Settings');
+      if (m === 'GET' && path === '/api/game/shot') return [200, await opts.steam.latestShot(game.id, Number(url.searchParams.get('since')) || 0)];
+      if (m === 'POST' && path === '/api/game/key') {
+        const body = await readJson(req);
+        const target = opts.steam.target(game.id);
+        if (!target) throw new HttpError(409, 'the game was not found on this PC');
+        const at = Date.now();
+        const r = await opts.controls.gameKey(buttonKeys(opts.games.config, body.action), target);
+        if (r === 'bad-action') throw new HttpError(400, 'that button does not exist');
+        if (r === 'rate-limited') throw new HttpError(429, 'slow down');
+        if (r === 'not-in-front') throw new HttpError(409, 'the game is not in front on the PC');
+        if (r !== 'ok') throw new HttpError(502, 'the PC could not do that');
+        audit.record(p.id, 'game.key', `${String(body.action)} in game ${game.id}`);
+        return [200, { ok: true, at }];
+      }
     }
     if (m === 'GET' && path === '/api/steam/web') {
       need(p, 'admin', 'device');
@@ -305,18 +334,18 @@ export function createAgent(opts: AgentOptions): Agent {
       need(p, 'admin', 'device');
       if (!opts.steam) throw new HttpError(404, 'Steam games are turned off in Settings');
       const body = await readJson(req);
-      const r = await opts.steam.quit(body.confirm);
+      const r = await opts.steam.quit(body.mode, body.confirm);
       if (r.result === 'needs-confirm') return [202, { confirm: r.confirm }];
       if (r.result === 'not-running') throw new HttpError(409, 'no game is running');
       if (r.result === 'bad-confirm') throw new HttpError(403, 'hold the button to confirm');
       if (r.result !== 'ok') throw new HttpError(502, 'the PC could not quit the game');
-      audit.record(p.id, 'steam.quit', 'quit the running game');
+      audit.record(p.id, 'steam.quit', body.mode === 'force' ? 'force quit the running game' : 'asked the running game to close');
       return [200, { ok: true }];
     }
     if (path === '/api/steam' || path === '/api/steam/cover' || path === '/api/steam/art' || path === '/api/steam/launch') {
       need(p, 'admin', 'device');
       if (!opts.steam) throw new HttpError(404, 'Steam games are turned off in Settings');
-      if (m === 'GET' && path === '/api/steam') return [200, await opts.steam.state()];
+      if (m === 'GET' && path === '/api/steam') return [200, await opts.steam.state(url.searchParams.get('all') === '1' ? 500 : 12)];
       if (m === 'GET' && path === '/api/steam/cover') {
         const cover = await opts.steam.cover(url.searchParams.get('id'));
         if (!cover) throw new HttpError(404, 'no cover');
@@ -441,7 +470,16 @@ export function createAgent(opts: AgentOptions): Agent {
         const l = validateLayout(body.layout, pr);
         if (!l || pr.errors.length) return [400, { errors: pr.errors }];
         const S = opts.settings;
-        S.store.save({ ...S.store.load().config, layout: l }, { backup: false });
+        const cur = S.store.load().config;
+        // A phone saves after every edit while it arranges, and only ten backups are kept, so not every save is backed up:
+        // one at the start of an arranging session (no layout save for 5 minutes) captures the layout as it was before,
+        // and a big drop (a reset, or most tiles gone) is always backed up so it can be undone from History.
+        const visible = (x: typeof l | undefined) => Object.values(x?.pages ?? {}).reduce((n, list) => n + (list ?? []).filter((i) => !i.hidden).length, 0);
+        const changed = JSON.stringify(cur.layout ?? null) !== JSON.stringify(l);
+        const sessionStart = nowMs - lastLayoutSave > 5 * 60_000;
+        const bigDrop = visible(cur.layout) > 0 && (Object.keys(l.pages).length === 0 || visible(l) < visible(cur.layout) / 2);
+        S.store.save({ ...cur, layout: l }, { backup: changed && (sessionStart || bigDrop) });
+        lastLayoutSave = nowMs;
         layoutCache = null;
         layoutSaves.push(nowMs);
         audit.record(p.id, 'layout.save', Object.keys(l.pages).map((pg) => `${pg} ${(l.pages[pg] ?? []).filter((i) => !i.hidden).length}`).join(', ').slice(0, 300));
@@ -462,6 +500,8 @@ export function createAgent(opts: AgentOptions): Agent {
         const dsp = validateDisplay(body.display, pr);
         if (!dsp || pr.errors.length) return [400, { errors: pr.errors }];
         delete dsp.game; // what the game page shows is chosen in Settings on the PC, not from a phone
+        delete dsp.pills; // so is the pill row
+        delete dsp.shortcutLook; // and how shortcut buttons look
         const S = opts.settings;
         const cfg = S.store.load().config;
         const merged = { ...(cfg.display ?? {}), ...dsp };
@@ -532,6 +572,21 @@ export function createAgent(opts: AgentOptions): Agent {
       if (kind === 'panic') audit.record(p.id, 'audio.panic', body.panic ? 'muted everything' : 'restored');
       else if (nowMs - (auditThrottle.get(`audio.${kind}`) ?? 0) > 5_000) { auditThrottle.set(`audio.${kind}`, nowMs); audit.record(p.id, 'audio', kind); }
       return [200, { ok: true }];
+    }
+    if (m === 'POST' && path === '/api/screen/input') {
+      need(p, 'admin', 'device');
+      if (!opts.screenInput || !opts.screen) throw new HttpError(404, 'touch control is off on this PC');
+      const body = await readJson(req, 16 * 1024);
+      const events = cleanEvents(body.events);
+      const nowMs = Date.now();
+      inputHits = inputHits.filter((t) => nowMs - t < 1000);
+      if (inputHits.length >= 60) throw new HttpError(429, 'slow down');
+      inputHits.push(nowMs);
+      opts.screenInput.send(events);
+      // logged once per stretch of use, not for every touch
+      if (nowMs - lastInputAudit > 2 * 60_000) audit.record(p.id, 'screen.input', 'touch control on the second display');
+      lastInputAudit = nowMs;
+      return [200, { ok: true, n: events.length }];
     }
     if (m === 'GET' && path === '/api/camera-access') {
       need(p, 'admin', 'device');
@@ -793,6 +848,29 @@ export function createAgent(opts: AgentOptions): Agent {
       audit.record(p.id, 'wifi.app.code', `Wi-Fi code for the Phone Deck app on ${name.slice(0, 40)}`);
       return [200, { code, expiresIn: 300 }];
     }
+    if (m === 'POST' && path === '/api/settings/games/pick') {
+      if (!S.gameTools) throw new HttpError(404, 'not available');
+      if (picking) throw new HttpError(409, 'a window is already open on this PC');
+      const body = await readJson(req);
+      const kind = body.kind === 'folder' ? 'folder' : 'program';
+      picking = true;
+      try {
+        const chosen = await S.gameTools.pick(kind);
+        return [200, { path: chosen, ...(chosen && kind === 'folder' ? { games: S.gameTools.scan(chosen) } : {}) }];
+      } catch (e) { throw new HttpError(502, (e as Error).message); } finally { picking = false; }
+    }
+    if (path === '/api/settings/games' || path === '/api/settings/games/history') {
+      if (!opts.steam || !opts.games) throw new HttpError(404, 'turn on Steam games, then save');
+      if (m === 'DELETE' && path === '/api/settings/games/history') {
+        opts.games.history.clear();
+        audit.record(p.id, 'games.history.clear', 'cleared the play history');
+        return [200, { ok: true }];
+      }
+      if (m === 'GET' && path === '/api/settings/games') {
+        const st = await opts.steam.state(500);
+        return [200, { games: st.games.filter((g) => g.installed).map((g) => { const t = opts.steam!.target(g.id); return { id: g.id, name: g.name, antiCheat: hasAntiCheat(g.id, t?.exact ? dirname(t.path) : t?.path) }; }) }];
+      }
+    }
     if (path === '/api/settings/fps' || path === '/api/settings/fps/install' || path === '/api/settings/fps/allow') {
       if (!S.fpsSetup) throw new HttpError(404, 'not available');
       if (m === 'GET' && path === '/api/settings/fps') return [200, await S.fpsSetup.status()];
@@ -999,7 +1077,8 @@ export function createAgent(opts: AgentOptions): Agent {
         // a live settings session counts as admin (loopback only: this whole branch is skipped for Wi-Fi)
         if (!principal && token && opts.settings?.sessions.authenticate(token)) principal = { role: 'admin', id: 'settings' };
         if (!principal) {
-          limiter.fail();
+          // no key at all is not a guess
+          if (token) limiter.fail(Date.now(), token);
           audit.record('anonymous', 'auth.fail', `${req.method} ${(req.url ?? '').split('?')[0]}`);
           throw new HttpError(401, 'authentication required');
         }
@@ -1008,17 +1087,22 @@ export function createAgent(opts: AgentOptions): Agent {
       if (principal.role === 'device') lastPhone = { at: Date.now(), via: transport === 'lan' ? 'wifi' : 'usb' };
 
       // Live camera video: a long-lived response, so it is answered here instead of through route().
-      const cam = req.method === 'GET' ? /^\/api\/camera\/([a-z0-9-]{1,24})\/stream$/.exec(pathname) : null;
+      // The PC's own screen (Mirror) uses the same stream as a camera, from its own hub.
+      const isScreen = req.method === 'GET' && pathname === '/api/screen/stream';
+      const cam = isScreen ? (['', 'screen'] as RegExpExecArray) : req.method === 'GET' ? /^\/api\/camera\/([a-z0-9-]{1,24})\/stream$/.exec(pathname) : null;
       if (cam) {
         need(principal, 'admin', 'device');
-        if (!opts.cameras?.size) throw new HttpError(404, 'not found');
+        const hub = isScreen ? opts.screen : opts.cameras;
+        if (!hub?.size) throw new HttpError(404, isScreen ? 'screen sharing is off on this PC' : 'not found');
+        const ready = isScreen && opts.screenReady ? await opts.screenReady() : true;
+        if (!ready) throw new HttpError(404, 'this PC has no second display');
         const BOUNDARY = 'pbframe';
         let timer: NodeJS.Timeout | undefined;
         let ended = false;
         const finish = () => { if (ended) return; ended = true; if (timer) clearTimeout(timer); sub?.unsubscribe(); try { res.end(); } catch { /* closed */ } };
         const sub = (() => {
-          const r = opts.cameras!.subscribe(cam[1]!, (frame) => {
-            if (ended || res.writableLength > 1_000_000) return; // a slow phone just skips frames
+          const r = hub.subscribe(cam[1]!, (frame) => {
+            if (ended || res.writableLength > Math.max(300_000, frame.length * 2)) return; // a slow phone skips frames instead of falling behind
             if (!res.headersSent) {
               res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
             }
@@ -1029,12 +1113,12 @@ export function createAgent(opts: AgentOptions): Agent {
           return r.ok ? r : null;
         })();
         if (!sub) {
-          const busy = opts.cameras.list().some((c) => c.id === cam[1]);
+          const busy = hub.list().some((c) => c.id === cam[1]);
           throw new HttpError(busy ? 503 : 404, busy ? 'too many cameras are being watched, try again in a moment' : 'unknown camera');
         }
         if (!res.headersSent) res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         res.flushHeaders();
-        audit.record(principal.id, 'camera.view', cam[1]!);
+        audit.record(principal.id, isScreen ? 'screen.view' : 'camera.view', ready === 'main' ? 'main screen' : cam[1]!);
         req.on('close', finish);
         timer = setTimeout(finish, 10 * 60_000); // the phone reconnects if it is still watching
         timer.unref();

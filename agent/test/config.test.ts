@@ -266,3 +266,11 @@ describe('SettingsSessions', () => {
     assert.equal(s.exchange(pending), null);
   });
 });
+
+it('the Glass wallpaper is one of the named ones', async () => {
+  const { validateDisplay } = await import('../src/config.ts');
+  const run = (v: unknown) => { const errs: string[] = []; const p = { err: (at: string, m: string) => errs.push(`${at} ${m}`), warn: () => {} }; return { out: validateDisplay({ wallpaper: v }, p as never), errs }; };
+  assert.equal(run('ocean').out?.wallpaper, 'ocean');
+  assert.equal(run('neon').errs.length, 1);
+  assert.equal(run('url(x)').out?.wallpaper, undefined);
+});

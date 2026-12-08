@@ -16,7 +16,7 @@ export const certMode = () => location.protocol === 'https:';
 
 export interface State {
   /** how clocks look, the same on every phone (set on the PC or from any phone's settings sheet) */
-  display?: { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; game?: Partial<Record<'art' | 'perf' | 'highlights' | 'keys' | 'sound' | 'friends' | 'library', boolean>> };
+  display?: { shortcutLook?: 'icon' | 'label'; clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; game?: Partial<Record<'art' | 'perf' | 'highlights' | 'keys' | 'sound' | 'friends' | 'library', boolean>> & { playing?: string[]; idle?: string[] } };
   metrics: { cpuPercent: number; memUsedPercent: number; uptimeSec: number; cores?: number[] };
   disks?: { name: string; usedPercent: number; freeGB: number; totalGB: number }[];
   net?: { rxBps: number; txBps: number } | null;
@@ -36,9 +36,9 @@ export interface State {
   prayer?: { name: string; tz: string; date: string; method: string; times: { fajr: string; sunrise: string; dhuhr: string; asr: string; maghrib: string; isha: string } };
   wifi?: { percent: number; ssid: string | null };
   /** the Steam game running on the PC, when Steam games are turned on */
-  game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number; fps?: { status: 'off' | 'missing' | 'no-permission' | 'waiting' | 'live'; fps?: number; low1?: number; frameMs?: number } };
+  game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number; input?: boolean; buttons?: { id: string; label: string }[]; alerts?: { temp?: number; fps?: number }; fps?: { status: 'off' | 'blocked' | 'missing' | 'no-permission' | 'waiting' | 'live'; fps?: number; low1?: number; frameMs?: number } };
   /** which actions on the PC the agent has been configured to allow */
-  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
+  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; screen?: boolean; screenInput?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
   /** battery levels of connected Bluetooth devices (headphones, mouse, ...) */
   deviceBatteries?: { name: string; percent: number }[];
   /** live cameras the agent can show; names only */
@@ -61,10 +61,11 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
   const key = getKey();
   if (!cert && !key) throw new Error('not paired');
   if (PREVIEW && (init.method ?? 'GET') !== 'GET') return { status: 409, data: {} as T }; // the preview only looks
-  // The Settings page's preview signs in with the page's session, which ends when the agent restarts. After the first
-  // refusal it stops asking: a fast poller (the sound meter asks 5 times a second) would otherwise trip the agent's
-  // lockout within a second and lock the real phones out with it.
-  if (PREVIEW && previewSignedOut) throw new Error('unauthorized');
+  // A key this PC refuses (the preview's session has ended; the phone was paired with another PC, or removed) is not sent
+  // again and again: a fast poller (the sound meter asks 5 times a second) would trip the agent's lockout within a second,
+  // and then nobody could connect, not even with a fresh pairing code.
+  if (refused && refused.key === key && Date.now() - refused.at < (PREVIEW ? 10_000 : 20_000)) throw new Error('unauthorized');
+  if (refused) refused = { key, at: Date.now() }; // one careful try every 10 seconds, or at once with a new sign-in
   const res = await fetch(BASE + path, {
     method: init.method ?? 'GET',
     headers: {
@@ -78,10 +79,10 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
     // There are no cookies, so same-origin sends nothing extra.
     credentials: cert ? 'same-origin' : 'omit',
   });
-  if (PREVIEW && res.status === 401) previewSignedOut = true;
+  refused = res.status === 401 ? { key, at: Date.now() } : refused && res.ok ? null : refused;
   return { status: res.status, data: (await res.json().catch(() => ({}))) as T };
 }
-let previewSignedOut = false;
+let refused: { key: string | null; at: number } | null = null;
 
 /** Throws when the agent cannot be reached or refuses this phone, so the panel can say so instead of showing old numbers as if live. */
 export interface WakeTarget { name: string; mac: string; ip: string; netmask: string }
@@ -99,16 +100,26 @@ export async function getState(): Promise<State> {
 }
 /** Swaps the one-time code the PC put in the address (when it opened this page over USB) for this phone's own key. */
 export async function exchangePairCode(code: string): Promise<string | null> {
-  try {
-    const r = await fetch(BASE + '/api/pair/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }), cache: 'no-store', credentials: 'omit' });
-    if (r.status !== 200) return null;
-    return ((await r.json()) as { secret?: string }).secret ?? null;
-  } catch { return null; }
+  // a locked-out PC answers 429 without using the code up, and a cable can drop for a moment: the code is good for five minutes
+  for (let i = 0; i < 6; i++) {
+    try {
+      const r = await fetch(BASE + '/api/pair/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }), cache: 'no-store', credentials: 'omit' });
+      if (r.status === 200) return ((await r.json()) as { secret?: string }).secret ?? null;
+      if (r.status !== 429) return null;
+    } catch { /* not reachable right now */ }
+    await new Promise((f) => window.setTimeout(f, 15_000));
+  }
+  return null;
 }
 export async function saveDisplay(display: Record<string, unknown>): Promise<boolean> {
   try { return (await call('/api/display', { method: 'POST', body: { display } })).status === 200; } catch { return false; }
 }
-export const getShortcuts = async () => (await call<{ shortcuts: Shortcut[]; iconsPending?: boolean }>('/api/shortcuts')).data;
+/** Throws when the PC refuses, so a refusal is never taken for a list. */
+export const getShortcuts = async () => {
+  const r = await call<{ shortcuts: Shortcut[]; iconsPending?: boolean }>('/api/shortcuts');
+  if (r.status !== 200 || !Array.isArray(r.data.shortcuts)) throw new Error('unavailable');
+  return r.data;
+};
 
 export type MediaAction = 'playpause' | 'next' | 'prev' | 'volup' | 'voldown' | 'mute';
 
@@ -164,6 +175,15 @@ export async function getLevel(): Promise<[number, number] | null> {
   return r.status === 200 && r.data.level ? r.data.level : null;
 }
 export type AudioChange = { volume: number } | { muted: boolean } | { micMuted: boolean } | { panic: boolean } | { session: { pid: number; volume: number } };
+/** Touch on the Screen page: positions are fractions (0..1) of the PC's second display. */
+export type ScreenEvent =
+  | { t: 'move'; x: number; y: number }
+  | { t: 'down' | 'up'; x: number; y: number; b: 'left' | 'right' }
+  | { t: 'wheel'; x: number; y: number; dy: number };
+export async function sendScreenInput(events: ScreenEvent[]): Promise<number> {
+  return (await call('/api/screen/input', { method: 'POST', body: { events } })).status;
+}
+
 export async function setAudio(change: AudioChange): Promise<boolean> {
   return (await call('/api/audio', { method: 'POST', body: change })).status === 200;
 }
@@ -186,15 +206,15 @@ export async function nowControl(body: { action: 'toggle' | 'next' | 'prev' } | 
 }
 export interface SteamGame { id: number; name: string; lastPlayed: number; installed: boolean; download?: number; playtime?: number }
 export interface SteamState { found: boolean; running: number | null; games: SteamGame[] }
-export async function getSteam(): Promise<SteamState | null> {
-  const r = await call<SteamState>('/api/steam');
+export async function getSteam(all = false): Promise<SteamState | null> {
+  const r = await call<SteamState>(all ? '/api/steam?all=1' : '/api/steam');
   return r.status === 200 && Array.isArray(r.data.games) ? r.data : null;
 }
 /** A game's cover as a data: address, checked to be a plain JPEG. */
 export async function getSteamCover(id: number): Promise<string | null> {
   const r = await call<{ cover?: string }>(`/api/steam/cover?id=${id}`).catch(() => null);
   const c = r?.status === 200 ? r.data.cover : null;
-  return typeof c === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(c) ? c : null;
+  return typeof c === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(c) ? c : null;
 }
 /** A game's hero picture, logo or icon from Steam's cache, checked to be a plain JPEG or PNG. */
 export async function getSteamArt(id: number, kind: 'hero' | 'logo' | 'icon'): Promise<string | null> {
@@ -202,18 +222,28 @@ export async function getSteamArt(id: number, kind: 'hero' | 'logo' | 'icon'): P
   const a = r?.status === 200 ? r.data.art : null;
   return typeof a === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
 }
-export type GameKeyName = 'screenshot' | 'clip' | 'record' | 'overlay' | 'discordMute' | 'discordDeafen';
-/** Presses one of the PC's fixed game shortcuts. */
-export async function gameKey(action: GameKeyName): Promise<string> {
-  const r = await call<{ error?: string }>('/api/game/key', { method: 'POST', body: { action } }).catch(() => ({ status: 0, data: {} as { error?: string } }));
-  return r.status === 200 ? 'ok' : r.data.error ?? 'failed';
+/** Presses one of the game page's buttons on the PC; `at` is when, by the PC's clock. */
+export async function gameKey(action: string): Promise<{ ok: boolean; at: number; error: string }> {
+  const r = await call<{ error?: string; at?: number }>('/api/game/key', { method: 'POST', body: { action } }).catch(() => ({ status: 0, data: {} as { error?: string; at?: number } }));
+  return { ok: r.status === 200, at: r.data.at ?? 0, error: r.data.error ?? 'the PC did not answer' };
 }
-/** Quits the running game: the agent asks for a hold first, like the power buttons. */
-export async function quitGame(hold: () => Promise<boolean>): Promise<string> {
-  const first = await call<{ confirm?: string; error?: string }>('/api/steam/quit', { method: 'POST', body: {} });
+/** Has a screenshot been saved since then? With its picture when there is one. */
+export async function getShot(since: number): Promise<{ found: boolean; art?: string }> {
+  const r = await call<{ found?: boolean; art?: string }>(`/api/game/shot?since=${since}`).catch(() => null);
+  const a = r?.status === 200 ? r.data.art : undefined;
+  return { found: r?.status === 200 && !!r.data.found, ...(typeof a === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? { art: a } : {}) };
+}
+export interface GameHistory { days: { day: string; minutes: number }[]; week: { name: string; minutes: number }[]; recent: { id: number; name: string; start: number; end: number }[] }
+export async function getGameHistory(): Promise<GameHistory | null> {
+  const r = await call<GameHistory>('/api/games/history').catch(() => null);
+  return r?.status === 200 && Array.isArray(r.data.days) ? r.data : null;
+}
+/** Asks the running game to close ("force" ends it at once). The agent wants a hold first, like the power buttons. */
+export async function quitGame(mode: 'close' | 'force', hold: () => Promise<boolean>): Promise<string> {
+  const first = await call<{ confirm?: string; error?: string }>('/api/steam/quit', { method: 'POST', body: { mode } });
   if (first.status === 202 && first.data.confirm) {
     if (!(await hold())) return 'cancelled';
-    const second = await call<{ error?: string }>('/api/steam/quit', { method: 'POST', body: { confirm: first.data.confirm } });
+    const second = await call<{ error?: string }>('/api/steam/quit', { method: 'POST', body: { mode, confirm: first.data.confirm } });
     return second.status === 200 ? 'done' : (second.data.error ?? 'failed');
   }
   return first.data.error ?? 'failed';
@@ -292,13 +322,13 @@ export async function dockerAction(name: string, action: 'start' | 'stop' | 'res
  * The agent sends a multipart stream of JPEGs; they are cut out by their start and end markers.
  * Resolves with why it stopped.
  */
-export async function watchCamera(id: string, onFrame: (url: string) => void, signal: AbortSignal): Promise<'ended' | 'busy' | 'unavailable' | 'stopped'> {
+export async function watchCamera(id: string, onFrame: (url: string) => void, signal: AbortSignal, onJpeg?: (jpeg: Blob) => void): Promise<'ended' | 'busy' | 'unavailable' | 'stopped'> {
   const cert = certMode();
   const key = getKey();
   if (!cert && !key) return 'unavailable';
   let res: Response;
   try {
-    res = await fetch(`${BASE}/api/camera/${encodeURIComponent(id)}/stream`, {
+    res = await fetch(id === '@screen' ? `${BASE}/api/screen/stream` : `${BASE}/api/camera/${encodeURIComponent(id)}/stream`, {
       headers: !cert && key ? { Authorization: `Bearer ${key}` } : {},
       cache: 'no-store',
       credentials: cert ? 'same-origin' : 'omit',
@@ -310,6 +340,11 @@ export async function watchCamera(id: string, onFrame: (url: string) => void, si
   const reader = res.body.getReader();
   let buf = new Uint8Array(0);
   let last = '';
+  let scanned = 0; // how far the end marker has been searched for, so a big frame arriving in pieces isn't searched again
+  const find = (second: number, from: number) => {
+    for (let i = buf.indexOf(0xff, from); i >= 0 && i + 1 < buf.length; i = buf.indexOf(0xff, i + 1)) if (buf[i + 1] === second) return i;
+    return -1;
+  };
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -318,17 +353,19 @@ export async function watchCamera(id: string, onFrame: (url: string) => void, si
       merged.set(buf); merged.set(value, buf.length);
       buf = merged;
       for (;;) {
-        let a = -1;
-        for (let i = 0; i + 1 < buf.length; i++) if (buf[i] === 0xff && buf[i + 1] === 0xd8) { a = i; break; }
-        if (a < 0) { buf = buf.length > 1 ? buf.slice(buf.length - 1) : buf; break; }
-        let b = -1;
-        for (let i = a + 2; i + 1 < buf.length; i++) if (buf[i] === 0xff && buf[i + 1] === 0xd9) { b = i; break; }
-        if (b < 0) { buf = buf.slice(a); if (buf.length > 3_000_000) buf = new Uint8Array(0); break; }
-        const url = URL.createObjectURL(new Blob([buf.slice(a, b + 2)], { type: 'image/jpeg' }));
+        const a = find(0xd8, 0);
+        if (a < 0) { buf = buf.length > 1 ? buf.slice(buf.length - 1) : buf; scanned = 0; break; }
+        if (a > 0) { buf = buf.slice(a); scanned = Math.max(0, scanned - a); }
+        const b = find(0xd9, Math.max(2, scanned));
+        if (b < 0) { scanned = Math.max(2, buf.length - 1); if (buf.length > 3_000_000) { buf = new Uint8Array(0); scanned = 0; } break; }
+        const jpeg = new Blob([buf.subarray(0, b + 2)], { type: 'image/jpeg' });
+        buf = buf.slice(b + 2);
+        scanned = 0;
+        if (onJpeg) { onJpeg(jpeg); continue; }
+        const url = URL.createObjectURL(jpeg);
         onFrame(url);
         if (last) URL.revokeObjectURL(last);
         last = url;
-        buf = buf.slice(b + 2);
       }
     }
   } catch { return signal.aborted ? 'stopped' : 'ended'; }

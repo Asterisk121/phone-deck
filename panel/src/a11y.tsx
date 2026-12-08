@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { fadeOutCopy } from './motion';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -16,6 +18,12 @@ export function Dialog({
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+
+  // the cleanup of a layout effect runs while the dialog is still on the page
+  useLayoutEffect(() => {
+    const overlay = box.current?.parentElement;
+    return () => { if (overlay?.isConnected) fadeOutCopy(overlay); };
+  }, []);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -40,12 +48,14 @@ export function Dialog({
     };
   }, []);
 
-  return (
+  // drawn on the page itself, never inside the tile that opened it (a tile clips and traps what it holds)
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => { if (dismissOnBackdrop && e.target === e.currentTarget) onClose(); }}>
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className={className}>
         <h2 id={id} className={labelClass}>{title}</h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

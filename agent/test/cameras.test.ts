@@ -183,3 +183,19 @@ describe('camera stream route', () => {
     assert.ok(!st.includes('topsecret'));
   });
 });
+
+describe('the PC screen (Mirror)', () => {
+  it('builds fixed ffmpeg arguments from numbers only, kept in range', async () => {
+    const { screenArgs } = await import('../src/cameras.ts');
+    const a = screenArgs(0);
+    assert.ok(a.includes('ddagrab=output_idx=0:framerate=12,hwdownload,format=bgra,scale=1280:-2'));
+    assert.deepEqual(a.slice(-5), ['-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1']);
+    assert.ok(screenArgs(99, 99999, 999).includes('ddagrab=output_idx=7:framerate=30,hwdownload,format=bgra,scale=2560:-2'));
+    assert.ok(screenArgs(-3, 10, 0).includes('ddagrab=output_idx=0:framerate=2,hwdownload,format=bgra,scale=320:-2'));
+  });
+  it('is off unless turned on in the config, and turning it on needs confirming', async () => {
+    assert.equal(validateConfig({ controls: { screen: true } }, { mainPort: 8765 }).config.controls?.screen, true);
+    assert.equal(validateConfig({ controls: { screen: 'yes' } }, { mainPort: 8765 }).errors.length, 1);
+    assert.ok(describeChanges({}, { controls: { screen: true } }).some((c) => c.danger));
+  });
+});

@@ -18,7 +18,7 @@ interface Ask { title: string; body: string; label: string; run: () => Promise<v
 
 const TOKEN_KEY = 'phonebox.settingsToken';
 
-async function api<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
   const token = sessionStorage.getItem(TOKEN_KEY);
   const res = await fetch(path, {
     method,
@@ -84,7 +84,7 @@ function widgetFor(path: string): string {
     [/^feeds\.crypto\b/, 'crypto'], [/^feeds\.news\b/, 'news'], [/^feeds\.calendar\b/, 'events'], [/^stats\.ping\b/, 'ping'], [/^(stats|controls)\.docker\b/, 'containers'],
     [/^stats\.(disks|diskPaths)\b/, 'disks'], [/^(stats\.processes|controls\.kill)\b/, 'top-cpu'], [/^stats\.gpu\b/, 'gpu'], [/^stats\.battery\b/, 'battery'], [/^stats\.(wifi|wifiName)\b/, 'wifi'],
     [/^stats\.network\b/, 'network'], [/^stats\.deviceBatteries\b/, 'device-batteries'], [/^controls\.power\b/, 'power'], [/^controls\.media\b/, 'media'], [/^controls\.audio\b/, 'sound'],
-    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'], [/^controls\.steam\b/, 'steam'], [/^controls\.gameKeys\b/, 'steam'], [/^controls\.fps\b/, 'steam'], [/^feeds\.steam\b/, 'steam'],
+    [/^controls\.nowPlaying\b/, 'now-playing'], [/^controls\.audioDevices\b/, 'audio-devices'], [/^controls\.cameraAccess\b/, 'camera-access'], [/^controls\.screen\b/, 'screen'], [/^controls\.steam\b/, 'steam'], [/^controls\.gameKeys\b/, 'steam'], [/^controls\.fps\b/, 'steam'], [/^feeds\.steam\b/, 'steam'], [/^games\b/, 'steam'],
   ];
   return rules.find(([re]) => re.test(path))?.[1] ?? '';
 }
@@ -225,7 +225,7 @@ function Dot({ tone }: { tone: 'good' | 'warn' | 'off' }) {
 type SectionProps = { d: Cfg; set: (path: string, value: unknown) => void };
 
 // ----------------------------------------------------------------------------------------------- Home
-interface Status { phone: { secondsAgo: number; via: 'usb' | 'wifi' } | null; usb: { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[] } | null; wifi: { setUp: boolean; listening: boolean; enrolled: number } }
+interface Status { phone: { secondsAgo: number; via: 'usb' | 'wifi' } | null; usb: { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[]; sight?: 'ready' | 'driver' | 'no-debugging' | 'none' | 'unknown'; app?: string } | null; wifi: { setUp: boolean; listening: boolean; enrolled: number } }
 
 function useStatus(): Status | null {
   const [s, setS] = useState<Status | null>(null);
@@ -246,7 +246,7 @@ function Home({ d, meta, go, addShortcut, onSetup }: { d: Cfg; meta: Meta; go: (
     : phoneNow ? `Your phone is connected ${st.phone!.via === 'usb' ? 'by USB cable' : 'over Wi-Fi'}`
     : st.phone ? `Your phone was last connected ${ago(st.phone.secondsAgo)}, ${st.phone.via === 'usb' ? 'by USB cable' : 'over Wi-Fi'}`
     : 'No phone has connected since the PC started';
-  const usbLine = !st?.usb ? 'The USB connection is turned off (Settings, System).'
+  const cable = !st?.usb ? 'The USB connection is turned off (Settings, System).'
     : !st.usb.found ? 'The USB tool (adb) was not found on this PC, so the cable connection cannot work yet.'
     : st.usb.phones.length ? `${st.usb.phones.length === 1 ? 'A phone is' : `${st.usb.phones.length} phones are`} plugged in by USB.`
     : 'No phone is plugged in by USB right now.';
@@ -267,7 +267,7 @@ function Home({ d, meta, go, addShortcut, onSetup }: { d: Cfg; meta: Meta; go: (
           <Dot tone={phoneNow ? 'good' : st?.phone ? 'warn' : 'off'} />
           <div>
             <h2>{phoneLine}</h2>
-            <p className="help">{usbLine}{st?.wifi.setUp ? ` Wi-Fi: ${st.wifi.listening ? 'on' : 'set up, not on'}, ${st.wifi.enrolled === 1 ? '1 phone' : `${st.wifi.enrolled} phones`} added.` : ''}</p>
+            <p className="help">{cable}{st?.wifi.setUp ? ` Wi-Fi: ${st.wifi.listening ? 'on' : 'set up, not on'}, ${st.wifi.enrolled === 1 ? '1 phone' : `${st.wifi.enrolled} phones`} added.` : ''}</p>
           </div>
         </div>
         <button className="btn" onClick={() => go('settings', 'usb')}>Connect a phone</button>
@@ -309,6 +309,82 @@ function Home({ d, meta, go, addShortcut, onSetup }: { d: Cfg; meta: Meta; go: (
 }
 
 
+const PILL_CHOICES: [string, string][] = [['weather', 'Weather'], ['prayer', 'Next prayer'], ['system', 'CPU and memory'], ['now-playing', 'Now playing'], ['sound', 'Sound'], ['shortcuts', 'Shortcuts']];
+function PillPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <div className="pill-picks">
+      {PILL_CHOICES.map(([id, name]) => (
+        <label key={id}><input type="checkbox" checked={value.includes(id)} onChange={(e) => onChange(PILL_CHOICES.map(([x]) => x).filter((x) => (x === id ? e.target.checked : value.includes(x))))} />{name}</label>
+      ))}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------------------------- the Glass wallpaper
+const WALLPAPERS: [string, string, string][] = [
+  ['drift', 'Drift (moving)', 'radial-gradient(55% 80% at 20% 30%, #7060e6, transparent 70%), radial-gradient(55% 75% at 78% 72%, #2496aa, transparent 70%), radial-gradient(45% 65% at 74% 20%, #be5aa0, transparent 72%), #07080d'],
+  ['dusk', 'Dusk', 'radial-gradient(60% 80% at 15% 20%, #5e348c, transparent 70%), radial-gradient(60% 80% at 90% 10%, #1c4078, transparent 70%), radial-gradient(55% 70% at 70% 100%, #aa5218, transparent 72%), #0b0b10'],
+  ['ocean', 'Ocean', 'radial-gradient(60% 80% at 15% 20%, #145a96, transparent 70%), radial-gradient(60% 80% at 90% 15%, #14828c, transparent 70%), radial-gradient(60% 70% at 60% 100%, #283c8c, transparent 72%), #070b12'],
+  ['ember', 'Ember', 'radial-gradient(60% 80% at 18% 25%, #aa3c14, transparent 70%), radial-gradient(60% 80% at 85% 10%, #c8781e, transparent 70%), radial-gradient(60% 70% at 60% 100%, #781e32, transparent 72%), #0f0907'],
+  ['forest', 'Forest', 'radial-gradient(60% 80% at 15% 20%, #1e6e46, transparent 70%), radial-gradient(60% 80% at 88% 15%, #5a8228, transparent 70%), radial-gradient(60% 70% at 60% 100%, #14505a, transparent 72%), #070c09'],
+  ['rose', 'Rose', 'radial-gradient(60% 80% at 15% 20%, #a03264, transparent 70%), radial-gradient(60% 80% at 88% 15%, #6e3ca0, transparent 70%), radial-gradient(60% 70% at 60% 100%, #be5a46, transparent 72%), #0f080c'],
+  ['graphite', 'Graphite', 'radial-gradient(70% 80% at 20% 20%, #4a4a52, transparent 70%), radial-gradient(60% 70% at 85% 90%, #3a3a40, transparent 72%), #0c0c0e'],
+];
+/** The wallpaper behind the Frosted Glass style. Saved on the PC, so every phone shows the same one. */
+function WallpaperPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="wallpapers">
+      <h3 className="gh">Glass wallpaper</h3>
+      <p className="help">The backdrop behind the frosted tiles, when a phone uses the Glass style. Every phone shows the same one.</p>
+      <div className="wp-row" role="radiogroup" aria-label="Glass wallpaper">
+        {WALLPAPERS.map(([id, name, bg]) => (
+          <button key={id} role="radio" aria-checked={value === id} className="wp" onClick={() => onChange(id)}>
+            <span className="wp-swatch" style={{ background: bg }} aria-hidden="true" />{name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------------------------- the cable, in words
+type UsbLine = { tone: 'good' | 'warn' | 'off'; text: string };
+function usbLine(st: Status | null): UsbLine {
+  const u = st?.usb;
+  if (!u) return { tone: 'off', text: 'The USB connection is turned off under Advanced.' };
+  if (!u.found) return { tone: 'warn', text: 'One thing is missing on this PC: the USB tool (adb, part of Android platform-tools). Get it below.' };
+  if (u.phones.length && u.app === 'other-signature') return { tone: 'warn', text: 'A phone is connected, but its Phone Deck app came from a different build, so this PC cannot update it. Uninstall Phone Deck on the phone once and install the APK from the same release as this PC.' };
+  if (u.phones.length) return { tone: 'good', text: 'A phone is plugged in and connected.' };
+  const is = (s: string) => u.waiting?.some((w) => w.state === s);
+  if (is('unauthorized')) return { tone: 'warn', text: 'A phone is plugged in but has not allowed this PC yet. On the phone, tick Always allow and tap Allow. No prompt? Unplug it, turn USB debugging off and on, and plug it in again.' };
+  if (is('no permissions')) return { tone: 'warn', text: 'Windows sees a phone but cannot talk to it. Install the phone maker’s USB driver (for Samsung: Samsung USB Driver for Mobile Phones), then plug it in again.' };
+  if (u.waiting?.length) return { tone: 'warn', text: 'A phone is plugged in but not ready yet (offline). Unplug it and plug it in again.' };
+  if (u.sight === 'no-debugging') return { tone: 'warn', text: 'A phone is plugged in, but USB debugging is off on it. Turn it on in Settings › Developer options on the phone.' };
+  if (u.sight === 'driver') return { tone: 'warn', text: 'Windows sees the phone but has no working driver for it. Install the phone maker’s USB driver, then plug it in again.' };
+  if (u.sight === 'ready') return { tone: 'warn', text: 'Windows sees the phone, but the USB tool does not answer. Phone Deck is starting the tool again; give it half a minute.' };
+  if (u.problem) return { tone: 'warn', text: `The USB tool reported a problem: ${u.problem}` };
+  if (u.sight === 'none') return { tone: 'off', text: 'No phone found on USB. Plugged in already? Try another cable (some only charge) or another USB port.' };
+  return { tone: 'off', text: 'Waiting for a phone to be plugged in.' };
+}
+/** Google's adb, which can't be bundled: one button fetches it. */
+function GetUsbTool() {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  const get = async () => {
+    setBusy(true); setSaid('');
+    const r = await api<Cfg>('POST', '/api/settings/usb/install', {});
+    setBusy(false);
+    setSaid(r.status === 200 ? 'The USB tool is ready. Plug in the phone.' : `Could not get the USB tool: ${r.data?.error ?? 'no answer'}.`);
+  };
+  return (
+    <div className="getadb">
+      <p className="help">Phone Deck needs Google’s free Android platform-tools to talk to the phone over the cable. It is about 7 MB. Phone Deck uses winget if this PC has it, otherwise it downloads the tools from Google. By continuing you accept <a href="https://developer.android.com/studio/releases/platform-tools" target="_blank" rel="noreferrer">Google’s terms</a>.</p>
+      <div className="row-btns"><button className="btn primary" disabled={busy} onClick={() => void get()}>{busy ? 'Getting the USB tool… (up to a minute)' : 'Get the USB tool'}</button></div>
+      {said && <p className="help" role="status">{said}</p>}
+    </div>
+  );
+}
+
 // ----------------------------------------------------------------------------------------------- first-run setup
 /** Four steps for a PC that has never been set up: connect the phone, choose the town, pick a style, save. */
 function SetupFlow({ d, set, theme, setTheme, onSave, onDone }: SectionProps & { theme: string; setTheme: (t: string) => void; onSave: () => void; onDone: () => void }) {
@@ -317,6 +393,7 @@ function SetupFlow({ d, set, theme, setTheme, onSave, onDone }: SectionProps & {
   const w: Cfg = d.feeds?.weather ?? {};
   const steps = ['Connect your phone', 'Your town', 'Style', 'Save'];
   const phoneOk = !!st?.phone || !!st?.usb?.phones.length;
+  const usb = usbLine(st);
   return (
     <section className="card wide setup" data-card="setup" tabIndex={-1}>
       <ol className="setup-steps" aria-label="Setup steps">
@@ -325,7 +402,8 @@ function SetupFlow({ d, set, theme, setTheme, onSave, onDone }: SectionProps & {
       {step === 0 && (
         <div className="setup-body">
           <h2>Connect your phone</h2>
-          <div className="status-line"><Dot tone={phoneOk ? 'good' : 'off'} /><span>{phoneOk ? 'Your phone is connected. It paired itself.' : 'Waiting for a phone to be plugged in by USB.'}</span></div>
+          <div className="status-line"><Dot tone={phoneOk ? 'good' : usb.tone} /><span>{phoneOk ? 'Your phone is connected. It paired itself.' : usb.text}</span></div>
+          {st?.usb && !st.usb.found && <GetUsbTool />}
           <ol className="howto">
             <li>On the phone, open <b>Settings › About phone</b> and tap <b>Build number</b> seven times.</li>
             <li>In <b>Settings › Developer options</b>, turn on <b>USB debugging</b>.</li>
@@ -371,7 +449,12 @@ function SetupFlow({ d, set, theme, setTheme, onSave, onDone }: SectionProps & {
 // ----------------------------------------------------------------------------------------------- choosing an app for a shortcut
 interface AppEntry { name: string; path: string }
 
-function AppPicker({ onPick, onClose }: { onPick: (a: AppEntry) => void; onClose: () => void }) {
+function AppPicker({ onPick, onClose, many }: { onPick: (a: AppEntry) => void; onClose: () => void; /** tick several: what is already a button, and what to do with the ticks */ many?: { has: Set<string>; onDone: (add: AppEntry[], remove: Set<string>) => void } }) {
+  // only what the person changed; everything else keeps the tick it came with
+  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  const ticked = (a: AppEntry) => ticks[a.path] ?? !!many?.has.has(appKey(fromApp(a)));
+  const add = (apps0: AppEntry[]) => apps0.filter((a) => ticked(a) && !many?.has.has(appKey(fromApp(a))));
+  const drop = (apps0: AppEntry[]) => apps0.filter((a) => !ticked(a) && many?.has.has(appKey(fromApp(a))));
   const [apps, setApps] = useState<AppEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState('');
@@ -389,7 +472,7 @@ function AppPicker({ onPick, onClose }: { onPick: (a: AppEntry) => void; onClose
     <Dialog title="Choose an app" className="modal picker" onClose={onClose}>
       {!manual ? (
         <>
-          <p className="help">The apps from this PC’s Start menu and desktop. The phone gets a button that opens it.</p>
+          <p className="help">The apps from this PC’s Start menu and desktop. {many ? 'Tick the ones to have as buttons on the phone; untick to remove.' : 'The phone gets a button that opens it.'}</p>
           <input type="search" className="pick-search" placeholder="Search apps" aria-label="Search apps" value={q} autoFocus onChange={(e) => setQ(e.target.value)} />
           {!apps && !failed && <div className="help pad">Reading the Start menu…</div>}
           {failed && <div className="ferr block">Could not read the app list. You can still enter a program yourself.</div>}
@@ -397,7 +480,9 @@ function AppPicker({ onPick, onClose }: { onPick: (a: AppEntry) => void; onClose
             <ul className="pick-list">
               {shown.map((a) => (
                 <li key={a.path}>
-                  <button onClick={() => onPick(a)}><b>{a.name}</b><small>{a.path.startsWith('shell:') ? 'Start menu app' : a.path.replace(/^.*\\(Desktop|Start Menu)\\?/i, '$1 · ').slice(0, 70)}</small></button>
+                  {many ? (
+                    <label className="pick-tick"><input type="checkbox" checked={ticked(a)} onChange={(e) => setTicks((x) => ({ ...x, [a.path]: e.target.checked }))} /><span><b>{a.name}</b><small>{appPlace(a)}</small></span></label>
+                  ) : <button onClick={() => onPick(a)}><b>{a.name}</b><small>{appPlace(a)}</small></button>}
                 </li>
               ))}
               {!shown.length && <li className="none">No app called “{q}”. Try part of the name, or enter it yourself below.</li>}
@@ -406,6 +491,10 @@ function AppPicker({ onPick, onClose }: { onPick: (a: AppEntry) => void; onClose
           <div className="foot">
             <button className="btn quiet" onClick={() => setManual(true)}>Enter a program myself…</button>
             <button className="btn" onClick={onClose}>Cancel</button>
+            {many && (() => {
+              const plus = add(apps ?? []), minus = drop(apps ?? []);
+              return <button className="btn primary" disabled={!plus.length && !minus.length} onClick={() => many.onDone(plus, new Set(minus.map((a) => appKey(fromApp(a)))))}>{plus.length || minus.length ? [plus.length && `Add ${plus.length}`, minus.length && `Remove ${minus.length}`].filter(Boolean).join(', ') : 'No changes'}</button>;
+            })()}
           </div>
         </>
       ) : (
@@ -424,6 +513,9 @@ function AppPicker({ onPick, onClose }: { onPick: (a: AppEntry) => void; onClose
 }
 /** What a picked app becomes in the config: Start-menu apps open the way Start opens them. */
 const fromApp = (a: AppEntry): Cfg => (a.path.startsWith('shell:') ? { file: 'C:\\Windows\\explorer.exe', args: [a.path] } : { file: a.path, args: undefined });
+/** What makes two shortcuts open the same thing. */
+const appKey = (s: Cfg): string => `${String(s.file ?? '').toLowerCase()}|${(s.args ?? []).join(' ').toLowerCase()}`;
+const appPlace = (a: AppEntry) => (a.path.startsWith('shell:') ? 'Start menu app' : a.path.replace(/^.*\\(Desktop|Start Menu)\\?/i, '$1 · ').slice(0, 70));
 /** A short, human description of what a shortcut opens. */
 function opens(s: Cfg): string {
   if (/explorer(\.exe)?$/i.test(s.file ?? '') && /^shell:AppsFolder\\/i.test(s.args?.[0] ?? '')) return 'a Start menu app';
@@ -484,9 +576,27 @@ function Shortcuts({ d, set, pickFor, setPickFor }: SectionProps & { pickFor: nu
           })}
         </ul>
       )}
+      {list.length > 0 && (
+        <Field label="What the phone's buttons show" help="An app without an icon of its own always keeps its name.">
+          <select value={d.display?.shortcutLook ?? ''} onChange={(e) => set('display.shortcutLook', e.target.value || undefined)}>
+            <option value="">Icon and name</option>
+            <option value="icon">Icon only</option>
+            <option value="label">Name only</option>
+          </select>
+        </Field>
+      )}
       {!list.length && <p className="empty">No shortcuts yet. Add one and a button appears on the phone.</p>}
-      <div className="row-btns"><button className="btn primary" onClick={() => setPickFor('new')}>Add a shortcut</button></div>
-      {pickFor !== null && <AppPicker onPick={picked} onClose={() => setPickFor(null)} />}
+      <div className="row-btns"><button className="btn primary" onClick={() => setPickFor('new')}>Add or remove apps</button></div>
+      {pickFor !== null && <AppPicker onPick={picked} onClose={() => setPickFor(null)} many={pickFor !== 'new' ? undefined : {
+        has: new Set(list.map(appKey)),
+        onDone: (add, remove) => {
+          const next = list.filter((s) => !remove.has(appKey(s)));
+          for (const a of add) next.push(tidy({ id: makeId(a.name, next.map((s) => s.id)), label: a.name.slice(0, 40), danger: 'safe', ...fromApp(a) }));
+          put(next);
+          setOpen(null);
+          setPickFor(null);
+        },
+      }} />}
     </Card>
   );
 }
@@ -793,7 +903,6 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
   const [push, setPush] = useState(true);
   const [enrolled, setEnrolled] = useState<Enrolment | null>(null);
   const [busy, setBusy] = useState('');
-  const [adbDone, setAdbDone] = useState('');
   const [firewall, setFirewall] = useState<'allowed' | 'missing' | 'unknown' | null>(null);
   const load = useCallback(async () => {
     const [a, c, w] = await Promise.all([api<PhoneAddresses>('GET', '/api/settings/addresses'), api<Cfg>('GET', '/api/credentials'), api<Cfg>('GET', '/api/settings/wifi/devices')]);
@@ -815,14 +924,6 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
     await load();
     if (!d.wifi?.enabled) set('wifi.enabled', true);
     notify('Wi-Fi is set up. Save your changes to turn it on.');
-  };
-  const getAdb = async () => {
-    setBusy('adb');
-    const r = await api<Cfg>('POST', '/api/settings/usb/install', {});
-    setBusy('');
-    if (r.status !== 200) return notify(`Could not get the USB tool: ${r.data?.error ?? 'no answer'}.`);
-    setAdbDone(r.data.via === 'winget' ? 'Installed with winget.' : 'Downloaded from Google.');
-    notify('The USB tool is ready. Plug in the phone.');
   };
   const wifiSaved = !!addr?.wifi.on;
   useEffect(() => {
@@ -849,26 +950,13 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
     run: async () => { await api('DELETE', wifi ? `/api/settings/wifi/devices/${id}` : `/api/credentials/${id}`); await load(); notify(`Removed ${label}.`); },
   });
   const phones = creds.filter((c) => c.role === 'device');
-  const usbState = !st?.usb ? { tone: 'off' as const, text: 'The USB connection is turned off under Advanced.' }
-    : !st.usb.found ? { tone: 'warn' as const, text: 'The USB tool (adb, part of Android platform-tools) is not on this PC yet.' }
-    : st.usb.phones.length ? { tone: 'good' as const, text: 'A phone is plugged in and connected.' }
-    : st.usb.waiting?.some((w) => w.state === 'unauthorized') ? { tone: 'warn' as const, text: 'A phone is plugged in but has not allowed this PC yet. On the phone, tick Always allow and tap Allow. No prompt? Unplug it, turn USB debugging off and on, and plug it in again.' }
-    : st.usb.waiting?.some((w) => w.state === 'no permissions') ? { tone: 'warn' as const, text: 'Windows sees a phone but cannot talk to it. Install the phone maker’s USB driver (for Samsung: Samsung USB Driver for Mobile Phones), then plug it in again.' }
-    : st.usb.waiting?.length ? { tone: 'warn' as const, text: 'A phone is plugged in but not ready yet (offline). Unplug it and plug it in again.' }
-    : st.usb.problem ? { tone: 'warn' as const, text: `The USB tool reported a problem: ${st.usb.problem}` }
-    : { tone: 'off' as const, text: 'Waiting for a phone to be plugged in.' };
+  const usbState = usbLine(st);
   const wifiOn = !!d.wifi?.enabled;
   return (
     <>
       <Card wide id="usb" title="With a USB cable" help="The simplest way: the phone stays charged and nothing goes over your network.">
         <div className="status-line"><Dot tone={usbState.tone} /><span>{usbState.text}</span></div>
-        {st?.usb && !st.usb.found && (
-          <div className="getadb">
-            <p className="help">Phone Deck needs Google’s free Android platform-tools to talk to the phone over the cable. It is about 7 MB. Phone Deck uses winget if this PC has it, otherwise it downloads the tools from Google. By continuing you accept <a href="https://developer.android.com/studio/releases/platform-tools" target="_blank" rel="noreferrer">Google’s terms</a>.</p>
-            <div className="row-btns"><button className="btn primary" disabled={busy === 'adb'} onClick={() => void getAdb()}>{busy === 'adb' ? 'Getting the USB tool… (up to a minute)' : 'Get the USB tool'}</button></div>
-          </div>
-        )}
-        {adbDone && st?.usb?.found && <p className="help">{adbDone}</p>}
+        {st?.usb && !st.usb.found && <GetUsbTool />}
         {st?.usb?.found && !st.usb.phones.length && !st.usb.waiting?.length && (
           <More label="The phone is plugged in but nothing happens">
             <ol className="howto">
@@ -1168,7 +1256,7 @@ function History({ d, meta, onRestore }: { d: Cfg; meta: Meta; onRestore: (name:
 function controlsFrom(d: Cfg) {
   const c: Cfg = d.controls ?? {};
   const all = ['shutdown', 'restart', 'sleep', 'lock'];
-  return { media: !!c.media, kill: !!c.kill?.enabled, audio: !!c.audio, nowPlaying: !!c.nowPlaying, audioDevices: !!c.audioDevices, cameraAccess: !!c.cameraAccess, docker: !!c.docker?.enabled, steam: !!c.steam, gameKeys: !!c.gameKeys, fps: !!c.fps, power: c.power?.enabled ? (c.power.actions?.length ? c.power.actions : all) : undefined };
+  return { media: !!c.media, kill: !!c.kill?.enabled, audio: !!c.audio, nowPlaying: !!c.nowPlaying, audioDevices: !!c.audioDevices, cameraAccess: !!c.cameraAccess, docker: !!c.docker?.enabled, steam: !!c.steam, gameKeys: !!c.gameKeys, fps: !!c.fps, screen: !!c.screen, power: c.power?.enabled ? (c.power.actions?.length ? c.power.actions : all) : undefined };
 }
 
 /** The real phone panel, in a frame, at the phone's own size: it shows the unsaved settings and nothing in it can be pressed. */
@@ -1189,7 +1277,7 @@ function PhonePreview({ d, page, wide, theme, layout, maxW }: { d: Cfg; page: Pa
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const msg = { type: 'pb-preview', layout: layout ?? d.layout ?? null, page, display: d.display, controls: controlsFrom(d), theme };
+  const msg = { type: 'pb-preview', layout: layout ?? d.layout ?? null, page, display: d.display, controls: controlsFrom(d), theme, games: d.games ?? {} };
   const key = JSON.stringify(msg);
   useEffect(() => { if (ready) frame.current?.contentWindow?.postMessage(msg, location.origin); }, [ready, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const scale = Math.min(1, width / W, wide ? 1 : 520 / H, maxW ? maxW / W : 1);
@@ -1287,7 +1375,7 @@ const GROUPS: [string, string[]][] = [
   ['This PC', ['cpu', 'memory', 'cores', 'trends', 'gauge', 'stat', 'gpu', 'drive', 'disks', 'network', 'wifi', 'uptime', 'battery', 'top-cpu', 'top-memory', 'ping', 'containers', 'phone-battery', 'device-batteries']],
   ['Internet', ['weather', 'forecast', 'air', 'prayer', 'currency', 'crypto', 'news']],
   ['Sound and media', ['media', 'sound', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk']],
-  ['Buttons and controls', ['shortcuts', 'power', 'camera-access', 'steam']],
+  ['Buttons and controls', ['shortcuts', 'power', 'camera-access', 'steam', 'game-now', 'play-history', 'steam-friends']],
   ['Tools', ['pomodoro', 'timer', 'stopwatch', 'breathing', 'notes', 'checklist', 'counter', 'messages', 'pushed', 'stack']],
 ];
 /** Settings that several widgets share, so the page can say so. */
@@ -1436,6 +1524,7 @@ function widgetBlocks(id: string, p: SectionProps & { notify: (m: string) => voi
       <Field label="Steam Web API key (optional)" help="For achievements and friends online on the game page. Get your own key at steamcommunity.com/dev/apikey (any domain name works). With a key, this PC asks Steam’s servers for that data; leave it empty to keep the game page fully on this PC. The key stays in this PC’s settings and is hidden in the change list." path="feeds.steam.key">
         <Text type="password" value={d.feeds?.steam?.key} onChange={(v) => set('feeds.steam', v ? { key: v } : undefined)} placeholder="32 letters and numbers" />
       </Field></>;
+    case 'screen': return sw('controls.screen', 'Let the phone see this PC’s screen', 'Mirror: the screen as a live picture on the phone, only while it is open there. Everything on screen is visible, so turn it on only for phones you trust. Needs ffmpeg (the same as cameras).');
     case 'camera-access': return sw('controls.cameraAccess', 'Let the phone turn the camera on and off', 'The Windows camera privacy switch. Turning it back on needs a hold.');
     default: return null;
   }
@@ -1542,7 +1631,20 @@ function SettingsPage(p: SectionProps & { notify: (m: string) => void; ask: (a: 
       <Connect d={p.d} set={p.set} notify={p.notify} ask={p.ask} />
       <Card wide id="style" title="Style" help="How this page and the phone look on this device. Each device keeps its own choice.">
         <StylePicker value={p.theme} onChange={p.setTheme} />
+        <WallpaperPicker value={(p.d.display as { wallpaper?: string } | undefined)?.wallpaper ?? 'drift'} onChange={(v) => p.set('display.wallpaper', v === 'drift' ? undefined : v)} />
       </Card>
+      <section className="card wide" data-card="pills" tabIndex={-1}>
+        <h2>Pill row</h2>
+        <p className="help">A thin row of small capsules above every page on the phone, each showing one live thing. Tap one to open it. A pill appears only when its feature is set up. None ticked means no row.</p>
+        <PillPicker value={(p.d.display as { pills?: string[] } | undefined)?.pills ?? []} onChange={(v) => p.set('display.pills', v.length ? v : undefined)} />
+      </section>
+      <section className="card wide" data-card="screen" tabIndex={-1}>
+        <h2>Phone as a second monitor</h2>
+        <p className="help">The phone shows this PC’s second display, so you can drag windows onto it (Windows + P, Extend). It needs a virtual display driver; the phone gets a Screen page. Everything on that display is visible on the phone, so turn this on only for phones you trust.</p>
+        <Sw d={p.d} set={p.set} path="controls.screen" label="Show the second display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
+        <Sw d={p.d} set={p.set} path="controls.screenInput" label="Let the phone use the mouse on that display" help="Tap to click, press and hold to right-click, drag to move windows, two fingers to scroll. Only on what the phone is shown; no typing. Each stretch of use is logged. Save and restart after turning it on." />
+        <Sw d={p.d} set={p.set} path="controls.screenMain" label="Also show your main screen when there is only one display" help="For Duplicate and Second screen only. It also applies to PC screen only and to a missing second display. The phone then sees everything on your desktop, and can click anywhere on it if the mouse is on. Save and restart after turning it on." />
+      </section>
       <Advanced d={p.d} set={p.set} notify={p.notify} only={['rules', 'webhooks']} />
       <section className="card wide" data-card="system" tabIndex={-1}>
         <h2>System</h2>
@@ -1591,7 +1693,7 @@ const INDEX: Hit[] = [
   { tab: 'settings', card: 'usb', label: 'Connect with a USB cable', words: 'cable usb debugging adb platform-tools install plug android connect phone' },
   { tab: 'settings', card: 'wifi', label: 'Connect over Wi-Fi', words: 'wifi wireless certificate network lan' },
   { tab: 'settings', card: 'phones', label: 'Your phones (remove a lost phone)', words: 'devices remove revoke lost phone keys pair' },
-  { tab: 'settings', card: 'style', label: 'Style', words: 'theme look colours graphite glazed ink dot matrix midnight' },
+  { tab: 'settings', card: 'style', label: 'Style', words: 'theme look colours graphite glazed ink dot matrix midnight glass frosted drift' },
   { tab: 'settings', card: 'rules', label: 'Automation rules', words: 'webhook trigger automation' },
   { tab: 'settings', card: 'webhooks', label: 'Webhook keys', words: 'webhook token outside service push' },
   { tab: 'settings', card: 'cameras', label: 'Security cameras', words: 'camera video stream rtsp cctv ffmpeg' },

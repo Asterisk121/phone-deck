@@ -124,10 +124,6 @@ button.np-src i { flex: none; width: 6px; height: 6px; margin-top: -3px; border-
 :root[data-theme="matrix"] .np-t { font-family: "JetBrains Mono", ui-monospace, monospace; letter-spacing: -.02em; }
 /* Glazed Tile: a tile-like corner; Ink Wash: the picture sits in the paper, no shine */
 :root[data-theme="glaze"] .np-art, :root[data-theme="glaze"] .dev, :root[data-theme="glaze"] .big-key { border-radius: 3px; }
-:root[data-theme="ink"] .np-art { border-radius: 2px; }
-:root[data-theme="ink"] .np-art img { filter: saturate(.55) sepia(.12); }
-:root[data-theme="ink"] .big-key, :root[data-theme="ink"] .dev { border-radius: 3px; }
-:root[data-theme="ink"] .np-keys .np-play { background: var(--tile-fg); color: var(--tile-bg); }
 
 @media (prefers-reduced-motion: reduce) { .np-keys button, .big-key { transition: none; } }
 
@@ -156,4 +152,3 @@ button.np-src i { flex: none; width: 6px; height: 6px; margin-top: -3px; border-
 .tile.devs:is([data-sw="xxs"], [data-sw="xs"]) .dev { padding-inline: 5px; gap: 3px; font-size: 13px; }
 .tile.devs:is([data-sw="xxs"], [data-sw="xs"]) .dev-n small { display: none; }
 .tile.devs:is([data-sw="xxs"], [data-sw="xs"]) .dev svg { width: 14px; height: 14px; }
-:root[data-theme="ink"] .np-t { padding-inline-end: 3px; box-sizing: border-box; word-break: break-word; }

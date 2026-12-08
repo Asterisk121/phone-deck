@@ -1,5 +1,6 @@
 package app.phonedeck
 
+import android.view.MotionEvent
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.net.Uri
@@ -13,11 +14,10 @@ import android.os.Handler
 import android.os.Looper
 import android.security.KeyChain
 import android.util.Log
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.net.http.SslError
+import android.webkit.JavascriptInterface
 import android.webkit.ClientCertRequest
 import android.webkit.SslErrorHandler
 import android.webkit.RenderProcessGoneDetail
@@ -26,12 +26,17 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
+import android.webkit.WebResourceResponse
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextClock
-import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -45,17 +50,28 @@ import kotlin.math.min
  * One full-screen WebView showing the Phone Deck panel from the PC, and nothing else.
  * - It opens only the PC address it was set up with: other links are refused, downloads and file access are off,
  *   and there is no JavaScript bridge.
- * - When the PC is away it shows a quiet reconnecting screen and tries again with a growing wait.
+ * - The disconnected screen is native Compose (AwayScreen.kt).
+ * - When the PC is away it shows a quiet clock screen and tries again with a growing wait.
  * - Over Wi-Fi it answers the PC's certificate request with the phone certificate the owner installed.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     private lateinit var web: WebView
-    private lateinit var away: LinearLayout
-    private lateinit var awayText: TextView
-    private lateinit var battery: TextView
-    private lateinit var wakeButton: Button
+    private lateinit var away: ComposeView
+    private var awayState by mutableStateOf(AwayState())
+    private var awayVisible by mutableStateOf(false)
     private lateinit var dimmer: DarkRoomDimmer
+    private lateinit var home: ComposeView
+    private var homeView by mutableStateOf(HomeView())
+    private var homeCache: HomeCache? = null
+    private lateinit var options: ComposeView
+    /** what the panel last said the settings are (NativeSettings.kt), or nothing while they are closed */
+    private var optionsData by mutableStateOf<org.json.JSONObject?>(null)
+    private var homeZones = emptyList<String>()
+    private var homeKept = emptyMap<String, String>()
+    private var homeKey: String? = null
+    private var homeWanted = false
+    private var resumed = false
     // its own handler, so the reconnect logic (which clears `main`) never stops the panel-settings check
     private val ticker = Handler(Looper.getMainLooper())
     private val readPrefs = object : Runnable { override fun run() { readPanelPrefs(); ticker.postDelayed(this, 30_000L) } }
@@ -65,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var retryMs = 2_000L
     private var failed = false
+    private var refused = false // the PC no longer accepts this phone over Wi-Fi
 
     private val scan = registerForActivityResult(ScanContract()) { result ->
         val text = result.contents
@@ -73,14 +90,14 @@ class MainActivity : ComponentActivity() {
         val pairing = Prefs.parsePairing(text)
         Log.i(TAG, if (pairing == null) "scan: not a Phone Deck code" else "scan: pairing with ${pairing.url} (code ${if (pairing.code != null) "present" else "absent"})")
         if (pairing == null) {
-            showAway("That code is not a Phone Deck pairing code. Open Settings on the PC, then Phone connection.")
+            showAway("That code isn't a Phone Deck pairing code. Open Settings on the PC, then Phone connection.", "problem")
             return@registerForActivityResult
         }
         prefs.url = pairing.url
         prefs.caPin = pairing.ca
         prefs.certAlias = null
         if (pairing.ca != null && !Pinning.caInstalled(pairing.ca)) {
-            showAway("Install the Phone Deck certificate first: Settings › Security › Encryption & credentials › Install a certificate › CA certificate, then pick phonebox-ca.crt.")
+            showAway("Install the Phone Deck certificate first: Settings › Security › Encryption & credentials › Install a certificate › CA certificate, then pick phonebox-ca.crt.", "problem")
             return@registerForActivityResult
         }
         retryMs = 2_000L
@@ -100,8 +117,23 @@ class MainActivity : ComponentActivity() {
         away = buildAwayScreen()
         dimmer = DarkRoomDimmer(this, window)
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        home = ComposeView(this).apply { visibility = View.GONE }
+        root.addView(home, FrameLayout.LayoutParams(-1, -1)) // under the away screen
+        options = ComposeView(this).apply {
+            visibility = View.GONE
+            setContent {
+                optionsData?.let { data ->
+                    if (data.optString("sheet") == "pages") NativePages(data) { askPanel(it) }
+                    else if (data.optString("sheet") == "pair") NativePair(data, { startScan() }) { askPanel(it) }
+                    else if (data.optString("sheet") == "notice") NativeNotice(data, { startScan() }) { askPanel(it) }
+                    else NativeSettings(data) { askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
+                }
+            }
+        }
+        root.addView(options, FrameLayout.LayoutParams(-1, -1))
         root.addView(away, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
+        // Compose is the outer frame; screens move into it one at a time and the web pages sit inside it until then
+        setContent { AndroidView(factory = { root }, modifier = Modifier.fillMaxSize()) }
         hideBars()
         open(pairFrom(intent) ?: prefs.url)
     }
@@ -124,6 +156,8 @@ class MainActivity : ComponentActivity() {
         return "${Prefs.USB_URL}?paired=${System.currentTimeMillis()}#pair=$code"
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = dimmer.onTouch(ev.actionMasked) || super.dispatchTouchEvent(ev)
+
     // Also a daily phone, not only a desk panel: in the background nothing runs (no retries, no page timers),
     // and the screen is kept on only while the phone is charging.
     override fun onResume() {
@@ -136,9 +170,13 @@ class MainActivity : ComponentActivity() {
         dimmer.enable(prefs.darkDim)
         ticker.postDelayed(readPrefs, 5_000L)
         ticker.postDelayed(watchPc, 5_000L)
+        resumed = true
+        showHome()
     }
 
     override fun onPause() {
+        resumed = false
+        showHome()
         main.removeCallbacksAndMessages(null)
         ticker.removeCallbacksAndMessages(null)
         dimmer.enable(false)
@@ -153,9 +191,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun keepOnWhileCharging(battery: Intent) {
-        val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-        if (level >= 0 && scale > 0) this.battery.text = "Phone ${level * 100 / scale}%" + if (battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) ", charging" else ""
         if (battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -171,6 +206,10 @@ class MainActivity : ComponentActivity() {
 
     private fun open(url: String) {
         failed = false
+        refused = false
+        homeWanted = false // the page that loads says so again
+        showSettings(null)
+        showHome()
         web.loadUrl(url)
     }
 
@@ -194,6 +233,7 @@ class MainActivity : ComponentActivity() {
         isHapticFeedbackEnabled = true
         overScrollMode = View.OVER_SCROLL_NEVER
         webViewClient = PanelClient()
+        addJavascriptInterface(HomeBridge(), "PhoneDeckHome")
     }
 
     private inner class PanelClient : WebViewClient() {
@@ -203,8 +243,11 @@ class MainActivity : ComponentActivity() {
             return !sameOrigin(request.url)
         }
 
+        // a page that reloads itself (after pairing or unpairing) says again what should cover it
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { showSettings(if (refused) refusedNotice() else null) }
+
         override fun onPageFinished(view: WebView, url: String) {
-            if (!failed) { away.visibility = View.GONE; retryMs = 2_000L; ticker.postDelayed({ readPanelPrefs() }, 3_000L) }
+            if (!failed) { hideAway(); retryMs = 2_000L; prefs.lastOk = System.currentTimeMillis(); ticker.postDelayed({ readPanelPrefs() }, 3_000L) }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -212,13 +255,25 @@ class MainActivity : ComponentActivity() {
             failed = true
             val usb = prefs.url.startsWith("http://127.0.0.1")
             showAway(
-                if (usb) "Waiting for the PC. Plug the phone in with USB debugging on, and make sure Phone Deck is running on the PC."
-                else "Waiting for the PC on Wi-Fi. Check that both are on the same network and that Phone Deck is running.",
+                if (usb) "Can't reach the PC over USB."
+                else "Can't reach the PC over Wi-Fi.",
             )
             main.removeCallbacksAndMessages(null)
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return // tried again on resume
             main.postDelayed({ open(prefs.url) }, retryMs)
             retryMs = min(retryMs * 2, 30_000L)
+        }
+
+        // a removed phone is refused the page itself over Wi-Fi, so the panel can't ask for this screen: the app shows it.
+        // Android may report this before or after the page starts, so both show it.
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (!request.isForMainFrame || response.statusCode != 403 || !prefs.url.startsWith("https://")) return
+            Log.i(TAG, "wifi: the PC no longer accepts this phone")
+            refused = true
+            failed = true // tried again on resume
+            hideAway()
+            showHome()
+            showSettings(refusedNotice())
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -265,12 +320,14 @@ class MainActivity : ComponentActivity() {
             val problem = WifiCert.claim(prefs, setup)
             Log.i(TAG, if (problem == null) "wifi: got this phone's own certificate for ${setup.url}" else "wifi: setup failed: $problem")
             main.post {
-                if (problem != null) { showAway(problem); return@post }
+                if (problem != null) { showAway(problem, "problem"); return@post }
                 prefs.url = setup.url
                 prefs.caPin = setup.ca
+                homeKey = null // a new certificate: the native pages must connect afresh with it
                 prefs.certAlias = null
                 retryMs = 2_000L
-                open(setup.url)
+                // the web view remembers the certificate it sent before; without this it offers the removed one again
+                WebView.clearClientCertPreferences { open(setup.url) }
             }
         }
     }
@@ -284,9 +341,142 @@ class MainActivity : ComponentActivity() {
         return u.scheme == home.scheme && u.host == home.host && u.port == home.port
     }
 
-    private fun showAway(text: String) {
-        awayText.text = text
-        wakeButton.visibility = if (Wol.targets(prefs.wakeTargets).isEmpty()) View.GONE else View.VISIBLE
+    /** The panel says what the native Home page should do. It carries no keys and can start nothing on the PC. */
+    private inner class HomeBridge {
+        /** Says this app can draw any of the owner's pages, not only Home. */
+        @JavascriptInterface
+        fun layoutPages() = true
+
+        /** Says this app draws the page overview too; it arrives through settings() like the settings screen. */
+        @JavascriptInterface
+        fun overview() = true
+
+        /** Says this app draws the pairing screen too. */
+        @JavascriptInterface
+        fun pairing() = true
+
+        /** Says this app draws the pills, pushed messages and every clock face. */
+        @JavascriptInterface
+        fun extras() = true
+
+        /** Says this app draws every side part of the game page. */
+        @JavascriptInterface
+        fun gameSides() = true
+
+        /** Says this app draws the night screen itself. */
+        @JavascriptInterface
+        fun night() = true
+
+        /** Says this app draws the connecting and "no longer paired" screens. */
+        @JavascriptInterface
+        fun banners() = true
+
+        /** Says this app draws the second-monitor page itself. */
+        @JavascriptInterface
+        fun screen() = true
+
+        /** Says this app draws its pages over Wi-Fi too. */
+        @JavascriptInterface
+        fun wifi() = true
+
+        /** Says this app draws empty pages and device batteries. */
+        @JavascriptInterface
+        fun rest() = true
+
+        /** The panel lost the PC, or has it back. */
+        @JavascriptInterface
+        fun away(gone: Boolean) {
+            main.post { if (!failed && sameOrigin(Uri.parse(web.url ?: return@post))) pcGone(gone) }
+        }
+
+        /** The panel opens the app's settings screen with the current values, and closes it. */
+        @JavascriptInterface
+        fun settings(json: String) {
+            main.post {
+                if (!sameOrigin(Uri.parse(web.url ?: return@post))) return@post
+                val j = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return@post
+                showSettings(j.takeIf { it.optBoolean("open") })
+            }
+        }
+
+        @JavascriptInterface
+        fun view(json: String) {
+            main.post {
+                if (!sameOrigin(Uri.parse(web.url ?: return@post))) return@post
+                val j = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return@post
+                val wanted = j.optBoolean("show")
+                homeView = HomeView(
+                    j.optInt("pages", 1), j.optBoolean("haptics", true), j.optBoolean("burn"),
+                    j.optString("toast"), j.optBoolean("bad"), j.optInt("slide"),
+                    j.optString("theme", "signal"), j.optString("page", "home"), j.optInt("breakEvery"), samples(j.optJSONObject("samples")), j.optBoolean("gameDot"),
+                    j.optJSONArray("favs")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty(),
+                    j.optInt("at"),
+                    j.optJSONArray("items")?.let { placedFrom(it, false) } ?: homeView.items,
+                    j.optDouble("night", 0.0).toFloat(),
+                    j.optBoolean("screenDot"),
+                )
+                j.optJSONArray("zones")?.let { a -> homeZones = (0 until a.length()).map { a.optString(it) } }
+                homeCache?.zones = homeZones
+                j.optJSONObject("kept")?.let { k -> homeKept = listOf("notes", "checklist", "counter").associateWith { k.optString(it) } }
+                homeCache?.kept = homeKept
+                if (!wanted) { homeWanted = false; showHome(); return@post }
+                if (homeWanted) return@post
+                homeWanted = true
+                web.evaluateJavascript("localStorage.getItem('phonebox.deviceKey')") { raw ->
+                    val key = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
+                    // over the cable the page's key opens the PC; over Wi-Fi this phone's certificate does
+                    val usb = prefs.url.startsWith("http://127.0.0.1")
+                    val tls = if (usb) null else WifiTls.factory(this@MainActivity, prefs) ?: return@evaluateJavascript
+                    val way = if (usb) key ?: return@evaluateJavascript else prefs.url
+                    if (way != homeKey) { homeKey = way; homeCache = HomeCache(PcClient(prefs.url, if (usb) way else null, tls)).also { it.zones = homeZones; it.kept = homeKept; it.store = ::store } }
+                    showHome()
+                }
+            }
+        }
+    }
+
+    /** writes one of the phone's own widgets back into the panel's storage, and tells the panel's tiles */
+    private fun store(name: String, value: String) {
+        if (!sameOrigin(Uri.parse(web.url ?: return))) return
+        homeKept = homeKept + (name to value)
+        val key = org.json.JSONObject.quote("phonebox.$name")
+        web.evaluateJavascript("localStorage.setItem($key,${org.json.JSONObject.quote(value)});dispatchEvent(new StorageEvent('storage',{key:$key}))", null)
+    }
+
+    private fun samples(j: org.json.JSONObject?): Samples {
+        fun list(k: String) = j?.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optDouble(it).toFloat() } }.orEmpty()
+        return Samples(list("cpu"), list("gpu"), list("temp"), list("fps"))
+    }
+
+    /** The native page (NativeHome.kt) is composed only while it is on screen, so it asks the PC nothing otherwise. */
+    private fun showHome() {
+        val cache = homeCache
+        if (!homeWanted || !resumed || failed || cache == null) {
+            if (home.visibility != View.GONE) { home.visibility = View.GONE; home.disposeComposition() }
+            return
+        }
+        if (home.visibility == View.VISIBLE) return
+        val now = lookNow("", "away")
+        home.setContent {
+            NativeHome(homeView.theme, now.clock24, cache, homeView) { askPanel(it) }
+            NightCover(homeView, cache.state?.clock24 ?: now.clock24) { askPanel(it) }
+        }
+        home.visibility = View.VISIBLE
+    }
+
+    private fun askPanel(what: String) = web.evaluateJavascript("window.dispatchEvent(new CustomEvent('phonedeck',{detail:${org.json.JSONObject.quote(what)}}))", null)
+
+    private fun showSettings(data: org.json.JSONObject?) {
+        optionsData = data
+        options.visibility = if (data == null) View.GONE else View.VISIBLE
+    }
+
+    private fun refusedNotice() = org.json.JSONObject().put("sheet", "notice").put("scan", true)
+        .put("text", "This phone is no longer paired with the PC.").put("theme", lookNow("", "away").theme)
+
+    private fun showAway(text: String, kind: String = "away") {
+        awayState = lookNow(text, kind)
+        awayVisible = true
         away.visibility = View.VISIBLE
     }
 
@@ -294,13 +484,13 @@ class MainActivity : ComponentActivity() {
     private fun wakePc() {
         val targets = Wol.targets(prefs.wakeTargets)
         if (targets.isEmpty()) return
-        wakeButton.isEnabled = false
+        showAway("Waking the PC…", "waking")
         thread {
             val sent = Wol.send(targets)
             Log.i(TAG, "wake: ${if (sent) "sent the wake packet" else "could not send the wake packet"}")
             main.post {
-                wakeButton.isEnabled = true
-                awayText.text = if (sent) "Wake packet sent. The PC usually takes 10 to 30 seconds to start; the panel comes back by itself." else "Couldn't send the wake packet. Is the phone on your home Wi-Fi?"
+                if (sent) showAway("Waking the PC. It usually takes 10 to 30 seconds; the panel comes back by itself.", "waking")
+                else showAway("Couldn't send the wake signal. Is the phone on your home Wi-Fi?", "problem")
                 retryMs = 2_000L
                 main.postDelayed({ open(prefs.url) }, 8_000L)
             }
@@ -309,85 +499,83 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Reads two things from the panel's own storage on this phone: the "Dim in a dark room" switch and the PC's wake
-     * addresses. The app reads; the page can never call into the app.
+     * addresses. The page's only way into the app is HomeBridge.
      */
+    private fun pcGone(gone: Boolean) {
+        if (gone && !awayFromPanel) { awayFromPanel = true; showAway("The PC is asleep, off or out of reach.") }
+        else if (!gone && awayFromPanel) { awayFromPanel = false; hideAway() }
+    }
+
     private fun checkPcAway() {
         if (failed || !sameOrigin(Uri.parse(web.url ?: return))) return
         web.evaluateJavascript("document.documentElement.dataset.pcAway || ''") { raw ->
             val gone = raw == "\"1\""
-            if (gone && !awayFromPanel) { awayFromPanel = true; showAway("The PC is asleep, off or out of reach. The panel comes back by itself when it's on.") }
-            else if (!gone && awayFromPanel) { awayFromPanel = false; away.visibility = View.GONE }
+            pcGone(gone)
+            if (!gone) prefs.lastOk = System.currentTimeMillis()
         }
     }
 
     private fun readPanelPrefs() {
         if (failed || !sameOrigin(Uri.parse(web.url ?: return))) return
-        web.evaluateJavascript("JSON.stringify([localStorage.getItem('phonebox.settings'), localStorage.getItem('phonebox.wake')])") { raw ->
+        web.evaluateJavascript("JSON.stringify([localStorage.getItem('phonebox.settings'), localStorage.getItem('phonebox.wake'), localStorage.getItem('phonebox.theme'), document.documentElement.dataset.clock24 || ''])") { raw ->
             runCatching {
                 val arr = org.json.JSONArray(org.json.JSONTokener(raw).nextValue() as String)
                 val settings = arr.optString(0).takeIf { it != "null" && it.isNotEmpty() }?.let { org.json.JSONObject(it) }
                 prefs.darkDim = settings?.optBoolean("darkDim", false) ?: false
                 prefs.wakeTargets = arr.optString(1).takeIf { it != "null" && it.isNotEmpty() }
+                // the clock, night hours and style, so the away screen looks and behaves like the panel while the PC is gone
+                prefs.panelLook = org.json.JSONObject().apply {
+                    put("theme", arr.optString(2).takeIf { it != "null" } ?: "graphite")
+                    put("clock24", when (arr.optString(3)) { "1" -> true; "0" -> false; else -> settings?.optBoolean("clock24", false) ?: false })
+                    put("night", org.json.JSONObject().apply {
+                        put("on", settings?.optBoolean("nightOn", false) ?: false)
+                        put("start", settings?.optString("nightStart", "") ?: "")
+                        put("end", settings?.optString("nightEnd", "") ?: "")
+                        put("level", settings?.optDouble("nightLevel", 0.4) ?: 0.4)
+                    })
+                }.toString()
                 dimmer.enable(prefs.darkDim)
             }
         }
     }
 
-    private fun buildAwayScreen(): LinearLayout {
-        val pad = dp(32)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(pad * 2, pad, pad * 2, pad)
-            setBackgroundColor(GRAPHITE)
-            visibility = View.GONE
-            isClickable = true
-            // while the PC is away the desk phone is still a clock: time, date and the phone's own battery
-            addView(TextClock(context).apply {
-                format12Hour = "h:mm"; format24Hour = "HH:mm"
-                setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 96f)
-                typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
-                includeFontPadding = false
-            })
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(TextClock(context).apply {
-                    format12Hour = "EEEE, d MMMM"; format24Hour = "EEEE, d MMMM"
-                    setTextColor(INK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-                })
-                battery = TextView(context).apply { setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); setPadding(dp(16), 0, 0, 0) }
-                addView(battery)
-            })
-            awayText = TextView(context).apply {
-                setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setPadding(0, dp(20), 0, dp(16)); maxWidth = dp(640)
-            }
-            addView(awayText)
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            wakeButton = button("Wake the PC") { wakePc() }
-            row.addView(wakeButton)
-            row.addView(button("Try again") { retryMs = 2_000L; open(prefs.url) })
-            row.addView(button("Scan pairing code") { startScan() })
-            row.addView(button("Use USB") { prefs.url = Prefs.USB_URL; prefs.certAlias = null; prefs.caPin = null; retryMs = 2_000L; open(prefs.url) })
-            addView(row)
-        }
+    /**
+     * The screen while the PC can't be reached (AwayScreen.kt): native, a desk clock in the style the panel last used,
+     * with one plain line about the PC and the way to wake it.
+     */
+    private fun buildAwayScreen(): ComposeView = ComposeView(this).apply {
+        visibility = View.GONE
+        val actions = AwayActions(
+            wake = { wakePc() },
+            retry = { retryMs = 2_000L; open(prefs.url) },
+            scan = { startScan() },
+            useUsb = { prefs.url = Prefs.USB_URL; prefs.certAlias = null; prefs.caPin = null; retryMs = 2_000L; open(prefs.url) },
+        )
+        setContent { AwayScreen(awayState, awayVisible, actions) }
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label
-        isAllCaps = false
-        setTextColor(INK)
-        setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(12) }
+    private fun hideAway() {
+        awayVisible = false
+        away.visibility = View.GONE
+    }
+
+    /** What the away screen shows: the message, and the clock, night hours and style the panel last used. */
+    private fun lookNow(text: String, kind: String): AwayState {
+        val look = runCatching { org.json.JSONObject(prefs.panelLook ?: "{}") }.getOrDefault(org.json.JSONObject())
+        val night = look.optJSONObject("night") ?: org.json.JSONObject()
+        return AwayState(
+            kind = kind, text = text, canWake = Wol.targets(prefs.wakeTargets).isNotEmpty(),
+            theme = look.optString("theme", "graphite"), clock24 = look.optBoolean("clock24", false),
+            nightOn = night.optBoolean("on", false), nightStart = night.optString("start"), nightEnd = night.optString("end"),
+            nightLevel = night.optDouble("level", 0.4).toFloat(), lastOk = prefs.lastOk,
+        )
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val TAG = "PhoneDeck"
-        private val GRAPHITE = Color.parseColor("#161412")
-        private val INK = Color.parseColor("#F3EEE6")
-        private val MUTED = Color.parseColor("#A39A8E")
+        private val GRAPHITE = Color.parseColor("#100F0E")
     }
 }
 

@@ -150,3 +150,19 @@
 
 /* the one-line reason a widget with nothing to show gives: small, and never taller than three lines */
 .tile .empty-note { font-size: .875rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* the mixer: a button next to the main slider, and the list it opens (also a widget of its own) */
+.mx-vol { display: flex; align-items: center; gap: 10px; }
+.mx-vol .slider { flex: 1; min-width: 0; }
+.mx-open { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-btn); background: var(--tile-key); color: var(--tile-key-fg); font: inherit; font-size: 13px; }
+.mixer:is([data-sw="xxs"], [data-sw="xs"], [data-sw="s"]) .mx-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mixersheet { width: min(92vw, 640px); }
+.mixer-list { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; overflow-y: auto; min-height: 0; }
+.mixer-row { display: grid; grid-template-columns: 44px minmax(80px, 1fr) minmax(0, 2fr) 36px; align-items: center; gap: 10px; min-height: 48px; }
+.mixer-row .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.mixer-row b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+.mixer-row .av { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0 6px; border-radius: 8px; background: hsl(var(--hue) 30% 32%); color: #fff; }
+.mixer-mute { width: 44px; height: 44px; border: 0; background: none; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
+/* on the game page the slider always shows: the moving bars give way */
+.gp-side > .game-sound { flex: 0 0 auto; min-height: 0; }
+.gp-side > .game-sound .mx-viz, .gp-side > .game-sound .mx-apps { display: none; }

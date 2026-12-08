@@ -1,5 +1,8 @@
-import { GameDot, GamePage, GAME_PAGE, recordSession } from './gamepage';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { loadFavs, toggleFav } from './gameextras';
+import { appCanDraw, appCanDrawGame, appHome, SIZE_PAGES } from './nativehome';
+import { GameDot, GamePage, GAME_PAGE, recordSession, type GamesDraft, sessionSamples } from './gamepage';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { slideIn, stillOf } from './motion';
 import { Dialog } from './a11y';
 import { exchangePairCode, getWake, PREVIEW, saveDisplay } from './api';
 import { withSamples } from './preview';
@@ -7,17 +10,18 @@ import { applyTheme } from './theme';
 import { certMode, clearKey, saveLayout, dockerAction, powerAction, type PowerAction, clearNotices, dismissNotice, getKey, getShortcuts, getState, killProcess, media, run, setKey, type MediaAction, type Shortcut, type State } from './api';
 import { PageActive } from './active';
 import { Dashboard, type Ctx } from './dashboard';
-import { DevicesPage, hasDevices } from './devices';
+import { PillRow } from './pills';
+import { DevicesPage, hasDevices, ScreenPage } from './devices';
 import { HoldButton } from './HoldButton';
-import { IconCheck, IconClose, IconCloud, IconDevices, IconGauge, IconHome, IconSliders, IconTimer, IconWarning } from './icons';
+import { IconCheck, IconClose, IconCloud, IconDevices, IconGauge, IconHome, IconMonitor, IconSliders, IconTimer, IconWarning } from './icons';
 import { PageOverview } from './pack';
 
 /** true inside the Phone Deck Android app (its WebView adds PhoneDeckApp to the user agent) */
 const inApp = /\bPhoneDeckApp\//.test(navigator.userAgent);
-import { IDLE_CHOICES, inNightWindow, NIGHT_MAX, NIGHT_MIN, useSettings, validZone, type Settings } from './settings';
+import { IDLE_CHOICES, inNightWindow, NIGHT_MAX, NIGHT_MIN, useSettings, validZone, CITY_ZONES, zoneCity, type Settings } from './settings';
 import { Breathing, Notes, Pomodoro, Stopwatch, Timer } from './tools';
 import { useFullscreen, useFullscreenGate, useWakeLock } from './wakelock';
-import { canVibrate, setHaptics, tick } from './haptics';
+import { canVibrate, confirmed, setHaptics, tick } from './haptics';
 import { evenRows, FitRows, HomePage, InfoPage, SystemPage, useFit } from './widgets';
 import { StylePicker, useTheme } from './theme';
 import './themes.css';
@@ -32,7 +36,7 @@ import './compact.css';
 import './nowplaying.css';
 import './polish.css';
 
-import { pageTitle, resolveFull, type Layout, type PageId } from './catalog';
+import { metaFor, pageTitle, resolveFull, spanOf, type Layout, type PageId } from './catalog';
 const PAGES: { id: PageId; label: string; icon: ReactNode }[] = [
   { id: 'home', label: 'Home', icon: <IconHome /> },
   { id: 'system', label: 'System', icon: <IconGauge /> },
@@ -42,7 +46,7 @@ const PAGES: { id: PageId; label: string; icon: ReactNode }[] = [
 ];
 
 /** Dims the whole screen at night (black overlay, dim clock). A tap wakes it for 30 s and is swallowed, so it can never press a button underneath. */
-function Night({ s, wakeUntil }: { s: Settings; wakeUntil: number }) {
+function Night({ s, wakeUntil, onWake }: { s: Settings; wakeUntil: number; onWake: () => void }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 5000);
@@ -57,7 +61,7 @@ function Night({ s, wakeUntil }: { s: Settings; wakeUntil: number }) {
   if (!active) return null;
   const shade = Math.round(s.nightLevel * 255);
   return (
-    <div className="night" style={{ color: `rgb(${shade},${shade},${shade})` }} role="img" aria-label="Screen dimmed. Tap to wake.">
+    <div className="night" onPointerUp={() => window.setTimeout(onWake, 350)} style={{ color: `rgb(${shade},${shade},${shade})` }} role="img" aria-label="Screen dimmed. Tap to wake.">
       <div className="t">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !s.clock24 })}</div>
     </div>
   );
@@ -120,7 +124,7 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
   s: Settings; set: (p: Partial<Settings>) => void; wake: ReturnType<typeof useWakeLock>; fs: ReturnType<typeof useFullscreen>; onUnpair?: () => void; onArrange?: () => void; onClose: () => void;
 }) {
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return [] as string[]; } }, []);
-  const label = (z: string) => (z.split('/').pop() ?? z).replace(/_/g, ' ');
+  const label = zoneCity;
   const [theme, setTheme] = useTheme();
   const [confirmUnpair, setConfirmUnpair] = useState(false);
   useEffect(() => {
@@ -150,6 +154,8 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
           {canVibrate && <Switch label="Vibrate on touch" help="A short tick on each press, and a double pulse when a held action goes through." checked={s.haptics} onChange={(v) => set({ haptics: v })} />}
           {inApp && <Switch label="Dim in a dark room" help="Uses the phone's light sensor: the screen dims when the lights go off and comes back when they're on." checked={s.darkDim} onChange={(v) => set({ darkDim: v })} />}
           <Switch label="Burn-in shift" help="Moves the panel a pixel or two every 2 minutes." checked={s.burnShift} onChange={(v) => set({ burnShift: v })} />
+          {appHome && <Switch label="Smoother pages" help="The app draws the pages itself." checked={s.nativeHome} onChange={(v) => set({ nativeHome: v })} />}
+          {appHome && <Switch label="Widget size pages" help="Extra pages showing each widget at every size." checked={s.sizePages} onChange={(v) => set({ sizePages: v })} />}
           {games && pages.length > 1 && (
             <label className="field-row"><span>During a game</span>
               <select value={s.gamePage} onChange={(e) => set({ gamePage: e.target.value })}>
@@ -205,7 +211,7 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
                 onChange={(e) => { const z = e.target.value; if (validZone(z) && !s.worldClocks.includes(z)) set({ worldClocks: [...s.worldClocks, z] }); }}
               >
                 <option value="">Add a city…</option>
-                {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
+                {[...CITY_ZONES, ...zones].map((z) => <option key={z} value={z}>{z.replace(/^(.*)@(.*)$/, '$2 ($1)').replace(/_/g, ' ')}</option>)}
               </select>
             )}
           </div>
@@ -229,20 +235,12 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
   );
 }
 
-/** How the page slide feels in each style: out/in seconds, distance in %, a little tilt, and the arrival curve. */
-const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
-
-function slideFeel(): { out: number; inn: number; dist: number; tilt: number; ease: string } {
-  switch (document.documentElement.dataset.theme) {
-    case 'ink': return { out: .3, inn: .5, dist: 18, tilt: 0, ease: 'cubic-bezier(.4,0,.2,1)' };
-    case 'matrix': return { out: .12, inn: .2, dist: 30, tilt: 0, ease: EASE_OUT };
-    default: return { out: .16, inn: .26, dist: 60, tilt: 0, ease: 'cubic-bezier(.2,.8,.2,1)' };
-  }
-}
+/** Arranging widgets on the phone is switched off for now (the owner's choice): pages are set up in Settings on the PC. */
+const PHONE_ARRANGE: boolean = false;
 
 export function App() {
   const fit = useFit();
-  // A few seconds after the panel opens it is "settled": styles that paint things on arrival (Ink Wash's brushed titles,
+  // A few seconds after the panel opens it is "settled": styles that paint things on arrival (brushed titles,
   // pulled lines, rising bars) do it once, not again on every page swipe, where it cost the phone ~4 s of half frame rate.
   useEffect(() => {
     const id = window.setTimeout(() => { document.documentElement.dataset.settled = ''; }, 6000);
@@ -250,14 +248,17 @@ export function App() {
   }, []);
   const [paired, setPaired] = useState(certMode() || !!getKey()); // Wi-Fi: the certificate is the pairing
   // Plugged in over USB, the PC opens this page with a one-time pairing code: an unpaired phone pairs itself with it.
-  // The code is removed from the address at once; a phone that already has a key simply ignores it.
+  // The code is removed from the address at once. A phone whose key this PC still accepts ignores it; one that was paired
+  // with another PC (or with this one before it was set up again) takes the new key.
   useEffect(() => {
     const m = /pair=([A-Za-z0-9_-]{16,80})/.exec(location.hash);
     if (!m || PREVIEW) return;
     history.replaceState(null, '', location.pathname + location.search);
-    if (getKey() || certMode()) return;
+    if (certMode()) return;
     // a fresh start once paired: the paired panel sets up more than the pairing screen does
-    void exchangePairCode(m[1]!).then((k) => { if (k) { setKey(k); location.replace(location.pathname + location.search); } });
+    const take = () => void exchangePairCode(m[1]!).then((k) => { if (k) { setKey(k); location.replace(location.pathname + location.search); } });
+    if (!getKey()) return take();
+    void getState().catch((e: Error) => { if (e.message === 'unauthorized') take(); });
   }, []);
   const [state, setState] = useState<State | null>(null);
   const [lastOk, setLastOk] = useState<number | null>(null);
@@ -267,6 +268,10 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
   const [input, setInput] = useState('');
   const [showSettings, setShowSettings] = useState(false);
+  const [theme, setTheme] = useTheme();
+  // a newer app draws the settings itself; an older one, a browser and the PC's preview use the sheet below
+  const [appSheet, setAppSheet] = useState(() => !!appHome?.settings && !PREVIEW);
+  const sentSheet = useRef('{"open":false}');
   const [killTarget, setKillTarget] = useState<string | null>(null);
   const [boxTarget, setBoxTarget] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -275,7 +280,7 @@ export function App() {
   const [wakeUntil, setWakeUntil] = useState(0);
   const [settings, setSettings] = useSettings();
   // the live preview on the Settings page: the unsaved layout, page and display choices arrive as messages
-  const [pv, setPv] = useState<{ layout?: Layout | null; page?: PageId; display?: State['display']; controls?: State['controls']; theme?: string } | null>(null);
+  const [pv, setPv] = useState<{ layout?: Layout | null; page?: PageId; display?: State['display']; controls?: State['controls']; theme?: string; games?: GamesDraft } | null>(null);
   useEffect(() => {
     if (!PREVIEW) return;
     document.documentElement.dataset.preview = '';
@@ -291,6 +296,9 @@ export function App() {
   }, []);
   // clock style and world clocks are shared by every phone and kept on the PC; this phone's own copy is the fallback
   const shared = (PREVIEW ? pv?.display : undefined) ?? state?.display;
+  // the wallpaper behind the Frosted Glass style, chosen on the PC for every phone
+  const wallpaper = (shared as { wallpaper?: string } | undefined)?.wallpaper;
+  useEffect(() => { if (wallpaper) document.documentElement.dataset.wallpaper = wallpaper; else delete document.documentElement.dataset.wallpaper; }, [wallpaper]);
   const view = {
     ...settings,
     ...(shared?.clock24 !== undefined ? { clock24: shared.clock24 } : {}),
@@ -331,7 +339,11 @@ export function App() {
   const fs = useFullscreen();
   const fsGate = useFullscreenGate();
   const toastTimer = useRef<number | undefined>(undefined);
+  const lastToast = useRef<{ text: string; bad: boolean } | null>(null); // what a leaving toast still says
+  if (toast) lastToast.current = toast;
+  const said = toast ?? lastToast.current;
   const [overview, setOverview] = useState(false);
+  const [, setFavTick] = useState(0); // redraws, so a new favourite reaches the app's game list
   const idleGo = useRef<() => void>(() => {});
   const gameGo = useRef<(playing: boolean) => void>(() => {});
   const beforeGame = useRef<string | null>(null);
@@ -376,8 +388,6 @@ export function App() {
         if (!alive) return;
         if ((e as Error).message === 'unauthorized') {
           setAuthLost(true);
-          // the Settings page's preview with an expired sign-in: stop, so it never trips the agent's lockout
-          if (PREVIEW) { alive = false; window.clearInterval(id); }
         }
         setFails((n) => n + 1);
       }
@@ -404,7 +414,8 @@ export function App() {
 
   // any touch wakes the night screen for 30 s
   useEffect(() => {
-    const onDown = () => setWakeUntil(Date.now() + 30_000);
+    // a touch on the dim screen itself wakes it when it ends (see Night); anywhere else this keeps it awake
+    const onDown = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.night')) setWakeUntil(Date.now() + 30_000); };
     window.addEventListener('pointerdown', onDown);
     return () => window.removeEventListener('pointerdown', onDown);
   }, []);
@@ -443,10 +454,25 @@ export function App() {
   useEffect(() => {
     if (fails >= 3 && !authLost) document.documentElement.dataset.pcAway = '1';
     else delete document.documentElement.dataset.pcAway;
+    appHome?.away?.(fails >= 3 && !authLost); // the app's clock screen comes at once, before this page changes
   }, [fails >= 3, authLost]);
   const playing = !!state?.game;
-  useEffect(() => { recordSession(state); }, [state]);
+  useEffect(() => { const a = recordSession(state); if (a && !PREVIEW) { confirmed(); notify(a, true); } }, [state]);
   useEffect(() => { if (!PREVIEW) gameGo.current(playing); }, [playing]);
+  // a newer app draws the pairing screen itself, over the web one below (which stays for browsers and older apps)
+  useEffect(() => {
+    if (paired || PREVIEW || !appHome?.pairing || !appHome.settings) return;
+    appHome.settings(JSON.stringify({ open: true, sheet: 'pair', theme: document.documentElement.dataset.theme }));
+    const on = (e: Event) => {
+      const what = String((e as CustomEvent).detail);
+      if (!what.startsWith('key:')) return;
+      setKey(what.slice(4));
+      appHome!.settings!('{"open":false}');
+      location.replace(location.pathname + location.search);
+    };
+    window.addEventListener('phonedeck', on);
+    return () => window.removeEventListener('phonedeck', on);
+  }, [paired]);
   if (!paired) {
     return (
       <main className="pair">
@@ -475,7 +501,7 @@ export function App() {
   const stale = fails >= 3;
   const lastSeen = lastOk ? new Date(lastOk).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !view.clock24 }) : null;
   const banner = authLost
-    ? { warn: true, text: 'This phone is no longer paired with the PC.', action: !certMode() ? { label: 'Pair again', run: () => { clearKey(); setPaired(false); setAuthLost(false); } } : null }
+    ? { warn: true, text: 'This phone is no longer paired with the PC.', action: !certMode() ? { label: 'Pair again', run: () => { clearKey(); location.replace(location.pathname + location.search); } } : null }
     : stale
       ? { warn: true, text: lastSeen ? `PC unreachable · last seen ${lastSeen}` : 'PC unreachable', action: null }
       : !state ? { warn: false, text: 'Connecting to your PC…', action: null } : null;
@@ -487,64 +513,140 @@ export function App() {
   const shown = PREVIEW && state ? { ...withSamples(state, pv?.controls), ...(pv?.display ? { display: pv.display } : {}) } : state;
   const owned = (draft ?? liveLayout) ? resolveFull(draft ?? liveLayout, state?.cameras) : null;
   const basePages: { id: PageId }[] = owned ? owned.order.map((id) => ({ id })) : PAGES.filter((p) => p.id !== 'devices' || hasDevices(state));
-  // the game page comes last, whenever Steam games are turned on in Settings
-  const pages: { id: PageId }[] = state?.controls?.steam ? [...basePages, { id: GAME_PAGE }] : basePages;
+  // then the game page (Steam games on in Settings) and, last of all, the second-monitor page
+  const sizePages = appHome && !PREVIEW && (!certMode() || !!appHome.wifi) && settings.nativeHome && settings.sizePages ? SIZE_PAGES.map((id) => ({ id })) : [];
+  const pages: { id: PageId }[] = [...basePages, ...sizePages, ...(state?.controls?.steam ? [{ id: GAME_PAGE }] : []), ...(state?.controls?.screen ? [{ id: 'screen' as PageId }] : [])];
   // the Settings preview can ask for the game page as it looks while playing ('game') or with nothing playing ('game:idle')
   const previewAs: 'playing' | 'idle' | undefined = PREVIEW && pv?.page?.startsWith('game') ? (pv.page === 'game:idle' ? 'idle' : 'playing') : undefined;
   const want = PREVIEW && pv?.page ? (previewAs ? GAME_PAGE : pv.page) : settings.page;
   const page: PageId = pages.some((p) => p.id === want) ? want : (pages[0]?.id ?? 'home');
-  const go = (p: PageId) => setSettings({ page: p });
+  // a picture of the page as it was when a change was asked for: the next page's widgets slide in over it
+  const leaving = useRef<ReturnType<typeof stillOf>>(null);
+  const go = (p: PageId) => { if (p !== page) leaving.current = stillOf(slideRef.current); setSettings({ page: p }); };
+  const turned = useRef(false); // the page was changed for the owner, not by them
   // game mode: jump to the chosen page while a Steam game runs, and back to where the phone was when it closes
   gameGo.current = (playing: boolean) => {
     if (playing) {
       if (!settings.gamePage || settings.gamePage === page || !pages.some((p) => p.id === settings.gamePage)) return;
       beforeGame.current = page;
+      turned.current = true;
       go(settings.gamePage as PageId);
     } else if (beforeGame.current) {
       const back = beforeGame.current;
       beforeGame.current = null;
-      if (page === settings.gamePage && pages.some((p) => p.id === back)) go(back as PageId);
+      if (page === settings.gamePage && pages.some((p) => p.id === back)) { turned.current = true; go(back as PageId); }
     }
     window.scrollTo({ top: 0 });
   };
   idleGo.current = () => {
     const typing = document.activeElement?.matches('input, textarea, select');
-    if (editing || typing || document.querySelector('.overlay')) return; // never pull the page away from something in progress
+    if (editing || typing || showSettings || overview || document.querySelector('.overlay')) return; // never pull the page away from something in progress
     const first = pages[0]?.id;
     if (first && first !== page) { go(first); window.scrollTo({ top: 0 }); }
   };
   const slideRef = useRef<HTMLDivElement>(null);
+  // (its settings and page overview are opaque, so the page under it stays and nothing swaps when settings close)
+  // the app's own page may cover this one only when it would show the same thing; older apps draw Home alone
+  // a phone with no saved layout shows the built-in arrangement, which the app can draw too
+  const layout = owned?.pages[page] ?? (appHome?.layoutPages ? resolveFull(undefined, state?.cameras).pages[page] : undefined);
+  const laid = appHome?.layoutPages ? (appHome.rest ? !!layout : !!layout?.length) : !!owned && page === 'home' && pages[0]?.id === 'home';
+  const nativeFits = !!appHome && !PREVIEW && (!certMode() || !!appHome.wifi) && settings.nativeHome
+    && !editing && !(showSettings && !appSheet) && !(overview && !(appSheet && appHome?.overview)) && !killTarget && !boxTarget && !banner && !fsGate.open
+    && (!!appHome.extras || (!(shared as { pills?: string[] } | undefined)?.pills?.length && !state?.notifications?.length))
+    && ((laid && appCanDraw(layout ?? owned?.pages[page] ?? [], view.clockFace, state?.controls))
+      || (page === GAME_PAGE && appCanDrawGame(state))
+      || (page === 'screen' && !!appHome.screen)
+      || page.startsWith('size:'));
+  const sent = useRef({ json: '', page });
+  useEffect(() => {
+    if (!appHome) return;
+    const dark = !!document.querySelector('.night');
+    const show = nativeFits && !document.querySelector('.overlay') && (!dark || !!appHome.night);
+    const came = sent.current.page !== page;
+    const order = pages.map((p) => p.id);
+    const dir = order.indexOf(page) < order.indexOf(sent.current.page) ? -1 : 1;
+    sent.current.page = page;
+    const msg = { show, theme: document.documentElement.dataset.theme ?? 'graphite', gameDot: pages.some((p) => p.id === GAME_PAGE), screenDot: pages.some((p) => p.id === 'screen'), page: page === GAME_PAGE ? 'game' : page === 'screen' || page.startsWith('size:') || (laid && appHome.layoutPages) ? page : 'home', items: laid && appHome.layoutPages ? layout : undefined, at: pages.findIndex((p) => p.id === page), breakEvery: settings.breakEvery, samples: sessionSamples(state?.game?.id), pages: pages.length, haptics: settings.haptics, burn: settings.burnShift, favs: loadFavs(), zones: settings.worldClocks, kept: Object.fromEntries(['notes', 'checklist', 'counter'].map((k) => [k, localStorage.getItem(`phonebox.${k}`) ?? ''])), toast: toast?.text ?? '', bad: !!toast?.bad, night: dark ? settings.nightLevel : 0 };
+    const json = JSON.stringify(msg);
+    if (json === sent.current.json) return;
+    sent.current.json = json;
+    try {
+      appHome.view(JSON.stringify({ ...msg, slide: show && came ? dir : 0 }));
+      if (show) document.documentElement.dataset.covered = ''; else delete document.documentElement.dataset.covered;
+    } catch { delete document.documentElement.dataset.covered; } // an app that doesn't match this panel: stay a web page
+  });
+  useEffect(() => {
+    if (!appSheet) return;
+    const over = overview && !!appHome!.overview;
+    const json = JSON.stringify(over ? {
+      open: true, sheet: 'pages', theme, page,
+      pages: pages.map(({ id }) => ({
+        id,
+        title: id === GAME_PAGE ? 'Game' : id === 'screen' ? 'Screen' : id.startsWith('size:') ? metaFor(id.slice(5), state?.cameras ?? [])?.title ?? id.slice(5)
+          : owned ? pageTitle(owned, id) : PAGES.find((x) => x.id === id)?.label ?? id,
+        tiles: (owned?.pages[id] ?? []).flatMap((x) => { const m = x.hidden ? undefined : metaFor(x.w, state?.cameras ?? []); if (!m) return []; const s = spanOf(x, m); return [[s.cols, s.rows]]; }),
+      })),
+    } : showSettings ? {
+      open: true, theme, s: view, games: !!state?.controls?.steam, pages: pages.map((p) => p.id),
+      wake: wake.supported, awake: wake.wanted, unpair: !certMode(),
+    // connecting, and a key the PC no longer accepts; an unreachable PC has the app's own clock screen
+    } : appHome!.banners && (!certMode() || !!appHome!.wifi) && settings.nativeHome && banner && (authLost || (!stale && !state)) ? {
+      open: true, sheet: 'notice', theme: document.documentElement.dataset.theme ?? 'graphite', text: banner.text, again: authLost && !certMode(), scan: authLost && certMode(),
+    } : { open: false });
+    if (json === sentSheet.current) return;
+    sentSheet.current = json;
+    try { appHome!.settings!(json); } catch { setAppSheet(false); }
+  });
+  // a fresh load: the pairing screen returns early, so it cannot take over this page's state
+  const unpair = () => { clearKey(); if (appSheet) appHome?.settings?.('{"open":false}'); location.replace(location.pathname + location.search); };
+  const fromApp = useRef<(what: string) => void>(() => {});
+  fromApp.current = (what) => {
+    const to = pages[pages.findIndex((p) => p.id === page) + (what === 'next' ? 1 : -1)];
+    if ((what === 'next' || what === 'prev') && to) go(to.id);
+    else if (what.startsWith('fav:')) { toggleFav(Number(what.slice(4))); setFavTick((n) => n + 1); }
+    else if (what === 'settings') setShowSettings(true);
+    else if (what === 'settings-closed') setShowSettings(false);
+    else if (what === 'overview-closed') setOverview(false);
+    else if (what.startsWith('page:')) { go(what.slice(5) as PageId); setOverview(false); }
+    else if (what.startsWith('set:')) { setWakeUntil(Date.now() + 30_000); changeSettings(JSON.parse(what.slice(4))); }
+    else if (what.startsWith('theme:')) setTheme(what.slice(6));
+    else if (what === 'wake') void wake.toggle();
+    else if (what === 'unpair' && !certMode()) unpair();
+    else if (what === 'overview') setOverview(true);
+    else if (what === 'home' && pages[0]) go(pages[0].id);
+    else if (what === 'edit' && state) startEdit();
+    else if (what === 'touch') setWakeUntil(Date.now() + 30_000);
+  };
+  useEffect(() => {
+    const on = (e: Event) => fromApp.current(String((e as CustomEvent).detail));
+    window.addEventListener('phonedeck', on);
+    return () => window.removeEventListener('phonedeck', on);
+  }, []);
+  // every page change, however it happened, builds the new page in (not the first one shown)
+  const lastPage = useRef(page);
+  useLayoutEffect(() => {
+    turned.current = false;
+    if (lastPage.current === page) return;
+    const ids = pages.map((p) => p.id);
+    const dir = ids.indexOf(page) < ids.indexOf(lastPage.current) ? -1 : 1;
+    lastPage.current = page;
+    const el = slideRef.current;
+    if (!el || nativeFits) { leaving.current = null; return; } // the app slides its own page in
+    slideIn(el, leaving.current, dir);
+    leaving.current = null;
+  }, [page]);
   const drag = useRef<{ x: number; y: number; on: boolean } | null>(null);
-  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const nextPage = (dx: number): PageId | null => {
     const ids = pages.map((p) => p.id);
     const i = ids.indexOf(page) + (dx < 0 ? 1 : -1);
     return i >= 0 && i < ids.length ? ids[i]! : null;
   };
-  /** Follows the finger, then either slides the page away and the next one in, or springs back. */
+  /** The page stays put under the finger; on release the next one's widgets slide in over it. */
   const settle = (dx: number) => {
-    const el = slideRef.current;
-    if (!el) return;
     const next = Math.abs(dx) > 70 ? nextPage(dx) : null;
-    const quick = reduceMotion();
-    if (!next) { el.style.transition = quick ? 'none' : `transform 200ms ${EASE_OUT}, opacity 200ms ${EASE_OUT}`; el.style.transform = ''; el.style.opacity = ''; return; }
-    const dir = dx < 0 ? -1 : 1;
-    const m = slideFeel();
-    el.style.transition = quick ? 'none' : `transform ${m.out}s ${EASE_OUT}, opacity ${m.out}s ${EASE_OUT}`;
-    el.style.transform = `translateX(${dir * m.dist}%)${m.tilt ? ` rotate(${dir * m.tilt}deg)` : ''}`;
-    el.style.opacity = '0';
-    window.setTimeout(() => {
-      go(next);
-      window.scrollTo({ top: 0 });
-      el.style.transition = 'none';
-      el.style.transform = quick ? '' : `translateX(${-dir * m.dist * .66}%)${m.tilt ? ` rotate(${-dir * m.tilt}deg)` : ''}`;
-      void el.offsetWidth; // apply the start position before animating from it
-      window.setTimeout(() => {
-        el.style.transition = quick ? 'none' : `transform ${m.inn}s ${m.ease}, opacity ${m.inn}s ease-out`;
-        el.style.transform = '';
-        el.style.opacity = '';
-      }, 20);
-    }, quick ? 0 : m.out * 1000);
+    if (!next) return;
+    go(next);
+    window.scrollTo({ top: 0 });
   };
 
   const onRun = async (sc: Shortcut, hold: () => Promise<boolean>) => {
@@ -567,7 +669,7 @@ export function App() {
     return r;
   };
 
-  const startEdit = () => { { const r = resolveFull(draft ?? state?.layout, state?.cameras); setDraft({ v: 2, pages: r.pages, order: r.order, ...(Object.keys(r.names).length ? { names: r.names } : {}) }); } setEditing(true); setShowSettings(false); };
+  const startEdit = () => { if (!PHONE_ARRANGE) return; { const r = resolveFull(draft ?? state?.layout, state?.cameras); setDraft({ v: 2, pages: r.pages, order: r.order, ...(Object.keys(r.names).length ? { names: r.names } : {}) }); } setEditing(true); setShowSettings(false); };
   const changeLayout = (next: Layout) => {
     setDraft(next);
     window.clearTimeout(saveTimer.current);
@@ -586,34 +688,39 @@ export function App() {
   };
   // arranging: a local draft is shown at once and saved to the PC a moment after the last change
   const arranged = !!(draft ?? liveLayout);
+  // the pill row sits above every page, except the second monitor (it has the whole screen) and while arranging
+  const shortcutLook = (shared as { shortcutLook?: string } | undefined)?.shortcutLook;
+  useEffect(() => {
+    if (shortcutLook) document.documentElement.dataset.sclook = shortcutLook;
+    else delete document.documentElement.dataset.sclook;
+  }, [shortcutLook]);
+  // the app reads this for its disconnected screen
+  useEffect(() => { document.documentElement.dataset.clock24 = view.clock24 ? '1' : '0'; }, [view.clock24]);
+  const pills = (!editing && page !== 'screen' && (shared as { pills?: string[] } | undefined)?.pills) || [];
 
   return (
-    <div className="shell">
+    <div className="shell" data-pills={pills.length ? '' : undefined}>
+      {pills.length > 0 && <PillRow ids={pills} ctx={ctx} />}
       <main
         className="page"
         data-stale={stale || authLost}
         onTouchStart={(e) => {
           const t = e.touches[0]!;
-          drag.current = editing || (e.target as HTMLElement).closest('textarea, input, select, .cam, .ptt-key') ? null : { x: t.clientX, y: t.clientY, on: false };
+          drag.current = editing || (e.target as HTMLElement).closest('textarea, input, select, .cam, .ptt-key, .screen-page[data-touch]') ? null : { x: t.clientX, y: t.clientY, on: false };
         }}
         onTouchMove={(e) => {
-          const a = drag.current, el = slideRef.current;
-          if (!a || !el) return;
+          const a = drag.current;
+          if (!a) return;
           const t = e.touches[0]!;
           const dx = t.clientX - a.x, dy = t.clientY - a.y;
-          if (!a.on) { if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) a.on = true; else return; }
-          // a page with nothing beyond it only gives a little
-          const shown = nextPage(dx) ? dx : dx / 4;
-          el.style.transition = 'none';
-          el.style.transform = `translateX(${shown}px)`;
-          el.style.opacity = String(1 - Math.min(0.5, Math.abs(shown) / 500));
+          if (!a.on && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) a.on = true;
         }}
         onTouchEnd={(e) => {
           const a = drag.current;
           drag.current = null;
           if (a?.on) settle(e.changedTouches[0]!.clientX - a.x);
         }}
-        onTouchCancel={() => { if (drag.current?.on) settle(0); drag.current = null; }}
+        onTouchCancel={() => { drag.current = null; }}
       >
         <div className="slide" ref={slideRef}>
         {banner && (
@@ -624,7 +731,7 @@ export function App() {
           </div>
         )}
         {arranged && editing && <Dashboard page={page} layout={draft ?? state?.layout} ctx={ctx} editing onChange={changeLayout} onDone={() => void doneEditing()} onLongPress={startEdit} />}
-        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} />}
+        {arranged && !editing && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} draft={PREVIEW ? pv?.games ?? {} : undefined} ctx={ctx} />}
         {arranged && !editing && basePages.map((p) => (
           // every page stays built so a swipe only reveals it; the hidden ones are skipped by the renderer and cannot be reached
           <PageActive.Provider key={p.id} value={p.id === page}>
@@ -633,7 +740,8 @@ export function App() {
             </div>
           </PageActive.Provider>
         ))}
-        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} />}
+        {page === 'screen' && !(nativeFits && appHome?.screen) && <ScreenPage touch={!!state?.controls?.screenInput} onLeave={() => { if (pages[0]) go(pages[0].id); }} />}
+        {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} draft={PREVIEW ? pv?.games ?? {} : undefined} ctx={ctx} />}
         {!arranged && page === 'home' && <HomePage state={shown} updatedAt={lastOk} face={view.clockFace} onDismissNotice={onDismissNotice} clock24={view.clock24} clocks={view.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
         {!arranged && page === 'system' && <SystemPage state={shown} onEnd={setKillTarget} onContainer={setBoxTarget} />}
         {!arranged && page === 'info' && <InfoPage state={shown} clock24={view.clock24} clocks={view.worldClocks} onDismissNotice={onDismissNotice} onClearNotices={onClearNotices} />}
@@ -652,25 +760,25 @@ export function App() {
         </div>
       </main>
 
-      <button className="pager" aria-label="Show all pages" aria-haspopup="dialog" onClick={() => setOverview(true)}>{pages.map((p, i) => (p.id === GAME_PAGE ? <span key={p.id} className="pg-icon pg-game" data-on={p.id === page}><GameDot state={state} /></span> : i === 0 ? <span key={p.id} className="pg-icon pg-home" data-on={p.id === page}><IconHome size={15} /></span> : <i key={p.id} data-on={p.id === page} />))}</button>
+      <button className="pager" aria-label="Show all pages" aria-haspopup="dialog" onClick={() => setOverview(true)}>{pages.map((p, i) => (p.id === GAME_PAGE ? <span key={p.id} className="pg-icon pg-game" data-on={p.id === page}><GameDot state={state} /></span> : p.id === 'screen' ? <span key={p.id} className="pg-icon" data-on={p.id === page}><IconMonitor size={15} /></span> : i === 0 ? <span key={p.id} className="pg-icon pg-home" data-on={p.id === page}><IconHome size={15} /></span> : <i key={p.id} data-on={p.id === page} />))}</button>
       <button className="gear" aria-label="Settings" aria-haspopup="dialog" onClick={() => setShowSettings(true)}><IconSliders /></button>
 
       {fsGate.open && !PREVIEW && <button className="fs-gate" onClick={() => void fsGate.enter()}><span>Touch the screen for full screen</span></button>}
 
-      <div className={toast?.bad ? 'toast bad' : 'toast'} role={toast?.bad ? 'alert' : 'status'} aria-live="polite" hidden={!toast}>
-        {toast && (toast.bad ? <IconWarning /> : <IconCheck />)}
-        <span>{toast?.text}</span>
+      <div className={said?.bad ? 'toast bad' : 'toast'} role={said?.bad ? 'alert' : 'status'} aria-live="polite" hidden={!toast}>
+        {said && (said.bad ? <IconWarning /> : <IconCheck />)}
+        <span>{said?.text}</span>
       </div>
 
-      {showSettings && (
+      {showSettings && !appSheet && (
         <SettingsSheet
           s={view} set={changeSettings} wake={wake} fs={fs} pages={pages.map((p) => p.id)} games={!!state?.controls?.steam}
-          onArrange={state ? startEdit : undefined}
-          onUnpair={!certMode() ? () => { clearKey(); setShowSettings(false); setPaired(false); } : undefined}
+          onArrange={PHONE_ARRANGE && state ? startEdit : undefined}
+          onUnpair={!certMode() ? unpair : undefined}
           onClose={() => setShowSettings(false)}
         />
       )}
-      {overview && (
+      {overview && !(appSheet && appHome?.overview) && (
         <PageOverview
           order={pages.map((p) => p.id)} page={page} cameras={state?.cameras ?? []}
           title={(p) => (owned ? pageTitle(owned, p) : PAGES.find((x) => x.id === p)?.label ?? p)}
@@ -681,7 +789,7 @@ export function App() {
       )}
       {boxTarget && <ContainerSheet name={boxTarget} running={state?.containers?.find((c) => c.name === boxTarget)?.running} onClose={() => setBoxTarget(null)} />}
       {killTarget && <KillSheet name={killTarget} onClose={() => setKillTarget(null)} />}
-      {!PREVIEW && <Night s={settings} wakeUntil={wakeUntil} />}
+      {!PREVIEW && <Night s={settings} wakeUntil={wakeUntil} onWake={() => setWakeUntil(Date.now() + 30_000)} />}
     </div>
   );
 }

@@ -1,15 +1,16 @@
 import { SteamTile } from './steam';
+import { FriendsTile, GameNowTile, HistoryTile } from './gameextras';
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
 import type { MediaAction, PowerAction, Shortcut, State } from './api';
 import { metaFor, pageTitle, resolveFull, SIZE_ORDER, SIZE_SPAN, spanLabel, spanOf, WIDGETS, withSpan, type Item, type Layout, type OptionValue, type PageId, type Span } from './catalog';
-import { BatteriesTile, CameraAccessTile, CameraSheet, CameraTile, SoundTile } from './devices';
+import { BatteriesTile, CameraAccessTile, CameraSheet, CameraTile, ScreenSheet, ScreenTile, SoundTile } from './devices';
 import { MessagesTile, PhoneBatteryTile, ProgressTile, TrendsTile } from './extras';
 import { PageActive } from './active';
 import { HoldButton } from './HoldButton';
 import { NowPlayingTile, PanicTile, SoundDevicesTile, TalkTile } from './nowplaying';
 import { ChecklistTile, CountdownTile, CounterTile, ForecastTile, GaugeTile, MonthTile, MoonTile, StatChartTile, SunTile } from './pack';
-import { IconArrowDown, IconArrowUp, IconCheck, IconDrive, IconPause, IconPlay, IconMore, IconPower, IconWarning } from './icons';
+import { IconArrowDown, IconArrowUp, IconCheck, IconChevronLeft, IconChevronRight, IconClose, IconDrive, IconPause, IconPlay, IconMore, IconPower, IconWarning } from './icons';
 import { level, Meter, Tile, TileTitle } from './tiles';
 import { Breathing, Notes, Pomodoro, Stopwatch, Timer } from './tools';
 import { Alerts, Clock, CoresTile, Events, formatMem, formatRate, formatUptime, MediaTile, money, PowerTile, PrayerTile, prayerShows, ProcRow, Pushed, Stat, useFit, useViewportHeight, vitalSpecs, WeatherTile, WorldClocks } from './widgets';
@@ -160,7 +161,7 @@ const REGISTRY: Record<string, Render> = {
       {c.state.crypto.coins.slice(0, rowsOf(o)).map((x) => (
         <div className="row" key={x.id}>
           <span className="name">{x.id}</span>
-          <span>{money(x.price)} {x.change24h !== null && <span className={x.change24h >= 0 ? 'up' : 'down'}>{x.change24h >= 0 ? '↑' : '↓'}{Math.abs(x.change24h)}%</span>}</span>
+          <span>{money(x.price)} {x.change24h !== null && <span className={x.change24h >= 0 ? 'up' : 'down'}>{x.change24h >= 0 ? <IconArrowUp size={14} label="Up" /> : <IconArrowDown size={14} label="Down" />}{Math.abs(x.change24h)}%</span>}</span>
         </div>
       ))}
     </Tile>
@@ -179,7 +180,11 @@ const REGISTRY: Record<string, Render> = {
   notes: (_c, cls) => <Notes className={cls} />,
 
   sound: (c, cls) => (c.state?.controls?.audio ? <SoundTile className={cls} apps={5} onToast={c.onToast} /> : null),
+  'game-now': (c, cls) => (c.state?.controls?.steam ? <GameNowTile className={cls} state={c.state} /> : null),
+  'play-history': (c, cls) => (c.state?.controls?.steam ? <HistoryTile className={cls} /> : null),
+  'steam-friends': (c, cls) => (c.state?.controls?.steam ? <FriendsTile className={cls} /> : null),
   steam: (c, cls) => (c.state?.controls?.steam ? <SteamTile className={cls} onToast={c.onToast} /> : null),
+  screen: (c, cls) => (c.state?.controls?.screen ? <ScreenTile className={cls} onOpen={() => c.openCamera({ id: '@screen', name: 'PC screen' })} /> : null),
   'camera-access': (c, cls) => (c.state?.controls?.cameraAccess ? <CameraAccessTile className={cls} onToast={c.onToast} /> : null),
   'device-batteries': (c, cls) => (c.state?.deviceBatteries?.length ? <BatteriesTile items={c.state.deviceBatteries} className={cls} cap={c.fit ? 3 : 8} /> : null),
 
@@ -230,8 +235,12 @@ const EMPTY: Record<string, [label: string, message: string]> = {
   crypto: ['Crypto', 'No prices yet. Set it up in Settings.'],
   news: ['Hacker News', 'No stories yet. Set it up in Settings.'],
   sound: ['Sound', 'Sound controls are off. Turn them on in Settings.'],
+  'game-now': ['Current game', 'Steam games are turned off in Settings on the PC.'],
+  'play-history': ['Play history', 'Steam games are turned off in Settings on the PC.'],
+  'steam-friends': ['Friends online', 'Add a Steam Web API key in Settings on the PC.'],
   steam: ['Steam games', 'Steam games are turned off in Settings on the PC.'],
   'camera-access': ['Camera access', 'Camera access controls are not available on this PC.'],
+  screen: ['PC screen', 'Screen sharing is off. Turn it on in Settings on the PC.'],
   'device-batteries': ['Device batteries', 'No Bluetooth device batteries found.'],
   'now-playing': ['Now playing', 'Turn on Now playing in Settings, PC actions.'],
   'audio-devices': ['Audio devices', 'Turn on Switch sound devices in Settings, PC actions.'],
@@ -292,6 +301,14 @@ type Pages = Record<PageId, Item[]>;
  * grid fills the screen (rows share the height) and scrolls only if there are more rows than fit comfortably.
  * While `editing`, every tile gets move, resize and hide buttons, and a sheet adds widgets back.
  */
+/** One widget by its name, anywhere (the game page's own column). */
+export function WidgetNode({ id, ctx }: { id: string; ctx: Ctx }) {
+  const node = Object.hasOwn(REGISTRY, id) ? REGISTRY[id]!(ctx, '', {}) : null;
+  if (node) return <>{node}</>;
+  const e = EMPTY[id];
+  return e ? <section className="tile"><h3>{e[0]}</h3><p className="dim note">{e[1]}</p></section> : null;
+}
+
 export function Dashboard({ page, layout, ctx, editing = false, active = true, onChange, onDone, onLongPress }: { page: PageId; layout: Layout | undefined; ctx: Ctx; editing?: boolean; active?: boolean; onChange?: (next: Layout) => void; onDone?: () => void; onLongPress?: () => void }) {
   const [cam, setCam] = useState<{ id: string; name: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -375,10 +392,10 @@ export function Dashboard({ page, layout, ctx, editing = false, active = true, o
         {node}
         <div className="econ" role="group" aria-label={m.title}>
           <b>{m.title}</b>
-          <button aria-label={`Move ${m.title} earlier`} onClick={() => nudge(it.w, -1)}>◀</button>
-          <button aria-label={`Move ${m.title} later`} onClick={() => nudge(it.w, 1)}>▶</button>
+          <button aria-label={`Move ${m.title} earlier`} onClick={() => nudge(it.w, -1)}><IconChevronLeft size={18} /></button>
+          <button aria-label={`Move ${m.title} later`} onClick={() => nudge(it.w, 1)}><IconChevronRight size={18} /></button>
           <button aria-label={`Resize ${m.title}, now ${spanLabel(span)}`} onClick={() => patch(it.w, (x) => { const at = SIZE_ORDER.findIndex((z) => SIZE_SPAN[z].cols === span.cols && SIZE_SPAN[z].rows === span.rows); return withSpan(x, m, SIZE_SPAN[SIZE_ORDER[(at + 1) % SIZE_ORDER.length]!]); })}>{span.cols}×{span.rows}</button>
-          <button aria-label={`Hide ${m.title}`} onClick={() => patch(it.w, (x) => ({ ...x, hidden: true }))}>✕</button>
+          <button aria-label={`Hide ${m.title}`} onClick={() => patch(it.w, (x) => ({ ...x, hidden: true }))}><IconClose size={18} /></button>
         </div>
       </div>
     ) : <Fragment key={it.w}>{node}</Fragment>);
@@ -456,8 +473,8 @@ export function Dashboard({ page, layout, ctx, editing = false, active = true, o
       {page === 'home' && !editing && <Alerts state={ctx.state} onDismissNotice={ctx.onDismissNotice} />}
       {nodes.length
         ? <div ref={gridRef} className={`${fit ? 'fit-rows lay' : 'bento lay'}${editing ? ' editing' : ''}`}>{nodes}</div>
-        : <div className="empty"><h2>Nothing here yet</h2>{editing ? 'Tap Add widget to put something on this page.' : 'Press and hold anywhere to arrange widgets, or arrange them on your PC (Settings, Layout).'}</div>}
-      {cam && <CameraSheet cam={cam} onClose={() => setCam(null)} />}
+        : <div className="empty"><h2>Nothing here yet</h2>{editing ? 'Tap Add widget to put something on this page.' : 'Arrange widgets on your PC (Settings, Layout).'}</div>}
+      {cam && (cam.id === '@screen' ? <ScreenSheet onClose={() => setCam(null)} /> : <CameraSheet cam={cam} onClose={() => setCam(null)} />)}
       {adding && (
         <Dialog title="Add a widget" onClose={() => setAdding(false)} className="sheet">
           <p className="help">Widgets that are hidden or on another page. One with no data yet stays empty until you set it up on your PC.</p>

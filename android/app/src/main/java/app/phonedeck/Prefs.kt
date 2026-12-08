@@ -36,6 +36,16 @@ class Prefs(context: Context) {
         get() = p.getBoolean("darkDim", false)
         set(v) = p.edit().putBoolean("darkDim", v).apply()
 
+    /** how the panel looks (style, 24-hour clock, night hours), kept for the away screen while the PC is gone */
+    var panelLook: String?
+        get() = p.getString("look", null)
+        set(v) = p.edit().putString("look", v).apply()
+
+    /** when the panel last had the PC (ms since 1970), for "Last connected" on the away screen */
+    var lastOk: Long
+        get() = p.getLong("lastOk", 0L)
+        set(v) = p.edit().putLong("lastOk", v).apply()
+
     var startOnBoot: Boolean
         get() = p.getBoolean("boot", true)
         set(v) = p.edit().putBoolean("boot", v).apply()

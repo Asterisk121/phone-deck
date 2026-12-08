@@ -83,6 +83,8 @@ export class Credentials {
 export class FailureLimiter {
   private fails: number[] = [];
   private lockedUntil = 0;
+  /** Digests of the wrong keys already counted, newest last. */
+  private readonly tried = new Set<string>();
   private readonly max: number;
   private readonly windowMs: number;
   private readonly lockMs: number;
@@ -92,7 +94,17 @@ export class FailureLimiter {
     this.lockMs = lockMs;
   }
   locked(now = Date.now()): boolean { return now < this.lockedUntil; }
-  fail(now = Date.now()): void {
+  /**
+   * `guess` is the key that was wrong. The same one again tells whoever sent it nothing new, so it counts once:
+   * a stale browser tab repeating its old key must not lock the paired phones out.
+   */
+  fail(now = Date.now(), guess?: string): void {
+    if (guess !== undefined) {
+      const digest = sha(guess).toString('hex');
+      if (this.tried.has(digest)) return;
+      this.tried.add(digest);
+      if (this.tried.size > 64) this.tried.delete(this.tried.values().next().value!);
+    }
     this.fails = this.fails.filter((t) => now - t < this.windowMs);
     this.fails.push(now);
     if (this.fails.length >= this.max) { this.lockedUntil = now + this.lockMs; this.fails = []; }

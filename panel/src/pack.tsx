@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { PageActive } from './active';
 import { Dialog } from './a11y';
+import { leave } from './motion';
 import type { State } from './api';
 import { metaFor, spanOf, type Item, type PageId } from './catalog';
 import { Spark } from './extras';
@@ -221,11 +222,22 @@ interface Todo { id: number; text: string; done: boolean }
 const LIST_KEY = 'phonebox.checklist';
 const COUNT_KEY = 'phonebox.counter';
 
+/** the app writes these too when it draws the tile itself */
+function useStored(key: string, read: () => void) {
+  useEffect(() => {
+    const on = (e: StorageEvent) => { if (e.key === key) read(); };
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
+  });
+}
+
 export function ChecklistTile({ className = '' }: { className?: string }) {
-  const [items, setItems] = useState<Todo[]>(() => {
+  const stored = () => {
     const raw = loadJson<unknown>(LIST_KEY, []);
     return Array.isArray(raw) ? (raw as Todo[]).filter((x) => x && typeof x.text === 'string').slice(0, 40) : [];
-  });
+  };
+  const [items, setItems] = useState<Todo[]>(stored);
+  useStored(LIST_KEY, () => setItems(stored()));
   const [draft, setDraft] = useState('');
   useEffect(() => { localStorage.setItem(LIST_KEY, JSON.stringify(items)); }, [items]);
   const add = () => {
@@ -241,7 +253,7 @@ export function ChecklistTile({ className = '' }: { className?: string }) {
         {items.map((x) => (
           <li key={x.id} data-done={x.done ? '' : undefined}>
             <button className="todo-t" aria-pressed={x.done} onClick={() => setItems(items.map((y) => (y.id === x.id ? { ...y, done: !y.done } : y)))}><i aria-hidden="true">{x.done && <IconCheck size={14} />}</i><span>{x.text}</span></button>
-            {x.done && <button className="todo-x" aria-label={`Remove ${x.text}`} onClick={() => setItems(items.filter((y) => y.id !== x.id))}><IconClose size={15} /></button>}
+            {x.done && <button className="todo-x" aria-label={`Remove ${x.text}`} onClick={(e) => leave([e.currentTarget.closest('li')], () => setItems((l) => l.filter((y) => y.id !== x.id)))}><IconClose size={15} /></button>}
           </li>
         ))}
       </ul>
@@ -254,7 +266,9 @@ export function ChecklistTile({ className = '' }: { className?: string }) {
 }
 
 export function CounterTile({ name, step, className = '' }: { name: unknown; step: unknown; className?: string }) {
-  const [n, setN] = useState(() => { const v = loadJson<unknown>(COUNT_KEY, 0); return typeof v === 'number' && Number.isFinite(v) ? v : 0; });
+  const stored = () => { const v = loadJson<unknown>(COUNT_KEY, 0); return typeof v === 'number' && Number.isFinite(v) ? v : 0; };
+  const [n, setN] = useState(stored);
+  useStored(COUNT_KEY, () => setN(stored()));
   const [sure, setSure] = useState(false);
   const by = typeof step === 'number' && step > 0 ? step : 1;
   useEffect(() => { localStorage.setItem(COUNT_KEY, JSON.stringify(n)); }, [n]);

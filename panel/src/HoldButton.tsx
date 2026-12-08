@@ -14,6 +14,7 @@ export const HOLD_MS = 1500;
 export function HoldButton({ s, onRun, icon }: { s: Shortcut; onRun: (s: Shortcut, hold: () => Promise<boolean>) => void | Promise<void>; icon?: ReactNode }) {
   const sym = icon ?? (s.icon ? <img className="sc-icon" src={s.icon} alt="" draggable={false} /> : s.danger === 'confirm' ? <IconHold size={18} /> : <IconBolt size={18} />);
   const app = !icon && !!s.icon;
+  const own = icon ? '' : ' own'; // a shortcut of the owner's, which the icons-only / names-only choice applies to
   const [pct, setPct] = useState(0);
   const timer = useRef<number | undefined>(undefined);
   const held = useRef(false);
@@ -48,11 +49,11 @@ export function HoldButton({ s, onRun, icon }: { s: Shortcut; onRun: (s: Shortcu
   };
 
   if (s.danger === 'safe') {
-    return <button className={app ? 'shortcut has-app' : 'shortcut'} onClick={() => void onRun(s, async () => true)}><span className="sc-main">{sym}<span>{s.label}</span></span></button>;
+    return <button className={`${app ? 'shortcut has-app' : 'shortcut'}${own}`} onClick={() => void onRun(s, async () => true)}><span className="sc-main">{sym}<span>{s.label}</span></span></button>;
   }
   return (
     <button
-      className={`${s.id === 'sleep' ? 'shortcut danger calm' : 'shortcut danger'}${app ? ' has-app' : ''}`}
+      className={`${s.id === 'sleep' ? 'shortcut danger calm' : 'shortcut danger'}${app ? ' has-app' : ''}${own}`}
       data-holding={pct > 0 && pct < 100 ? '' : undefined}
       aria-label={`${s.label}. Press and hold for 1.5 seconds to confirm.`}
       onPointerDown={press}

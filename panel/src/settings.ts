@@ -25,20 +25,56 @@ export interface Settings {
   gamePage: string;
   /** minutes of play before a gentle break reminder on the game page (0 = never) */
   breakEvery: number;
+  /** in the Phone Deck app: the app draws the Home page itself (smoother), when it can */
+  nativeHome: boolean;
+  /** extra pages in the app showing each native widget at every size, for checking them */
+  sizePages: boolean;
 }
 
-const ZONE_RE = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/;
+// "Asia/Kolkata", or "Asia/Kolkata@Chennai" for a city that has no zone of its own
+const ZONE_RE = /^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+){0,2}(@[A-Za-z][A-Za-z .'\-]{0,23})?$/;
+export const zoneId = (z: string) => z.split('@')[0]!;
+export const zoneCity = (z: string) => z.split('@')[1] ?? (z.split('/').pop() ?? z).replace(/_/g, ' ');
+export const CITY_ZONES = [
+  'Asia/Kolkata@Chennai',
+  'Asia/Kolkata@Mumbai',
+  'Asia/Kolkata@Delhi',
+  'Asia/Kolkata@Bengaluru',
+  'Asia/Kolkata@Hyderabad',
+  'Asia/Kolkata@Kochi',
+  'Asia/Kolkata@Pune',
+  'Asia/Dubai@Abu Dhabi',
+  'Asia/Dubai@Sharjah',
+  'Asia/Riyadh@Jeddah',
+  'Asia/Riyadh@Mecca',
+  'Asia/Riyadh@Medina',
+  'Asia/Qatar@Doha',
+  'Asia/Karachi@Lahore',
+  'Asia/Karachi@Islamabad',
+  'Asia/Shanghai@Beijing',
+  'Asia/Shanghai@Shenzhen',
+  'America/Los_Angeles@San Francisco',
+  'America/Los_Angeles@Seattle',
+  'America/New_York@Washington',
+  'America/New_York@Boston',
+  'America/New_York@Miami',
+  'America/Toronto@Ottawa',
+  'America/Toronto@Montreal',
+  'Europe/Berlin@Munich',
+  'Europe/Berlin@Frankfurt',
+  'Europe/Zurich@Geneva',
+];
 /** A time zone this browser can actually format. */
 export function validZone(z: unknown): z is string {
   if (typeof z !== 'string' || !ZONE_RE.test(z)) return false;
-  try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; }
+  try { new Intl.DateTimeFormat('en', { timeZone: zoneId(z) }); return true; } catch { return false; }
 }
 
 const KEY = 'phonebox.settings';
 /** Dimmest allowed clock: below about 0.35 the digits drop under 3:1 contrast against black and become unreadable. */
 export const NIGHT_MIN = 0.3;
 export const NIGHT_MAX = 0.6;
-const DEFAULTS: Settings = { clock24: true, clockFace: 'digital', nightOn: false, nightStart: '00:30', nightEnd: '07:30', nightLevel: 0.35, page: 'home', worldClocks: [], burnShift: false, idleHome: 0, haptics: true, darkDim: false, gamePage: 'game', breakEvery: 0 };
+const DEFAULTS: Settings = { clock24: true, clockFace: 'digital', nightOn: false, nightStart: '00:30', nightEnd: '07:30', nightLevel: 0.35, page: 'home', worldClocks: [], burnShift: false, idleHome: 0, haptics: true, darkDim: false, gamePage: 'game', breakEvery: 0, nativeHome: true, sizePages: false };
 export const IDLE_CHOICES = [0, 1, 2, 5, 10, 30];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -58,6 +94,8 @@ function load(): Settings {
       burnShift: raw.burnShift === true,
       idleHome: IDLE_CHOICES.includes(raw.idleHome as number) ? (raw.idleHome as number) : 0,
       haptics: raw.haptics !== false,
+      nativeHome: raw.nativeHome !== false,
+      sizePages: raw.sizePages === true,
       darkDim: raw.darkDim === true,
       gamePage: typeof raw.gamePage === 'string' ? raw.gamePage.slice(0, 12) : DEFAULTS.gamePage,
       breakEvery: [0, 60, 90, 120, 180].includes(raw.breakEvery as number) ? (raw.breakEvery as number) : 0,

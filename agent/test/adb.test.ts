@@ -33,7 +33,7 @@ const make = (f: ReturnType<typeof fakeAdb>, extra: object = {}) => {
   const t = new AdbTunnel({ adb: 'adb', port: 8765, exec: f.exec, log: (m) => logs.push(m), sleep: async () => {}, fullscreen: false, ...extra });
   return { t, logs };
 };
-const opens = (f: ReturnType<typeof fakeAdb>) => f.calls.filter((c) => c.includes('shell') && c[3] !== 'pm');
+const opens = (f: ReturnType<typeof fakeAdb>) => f.calls.filter((c) => c.includes('shell') && c[3] !== 'pm' && c[3] !== 'dumpsys');
 const reverses = (f: ReturnType<typeof fakeAdb>) => f.calls.filter((c) => c[2] === 'reverse' && c[3] !== '--list');
 
 describe('parseDevices', () => {
@@ -171,6 +171,7 @@ describe('AdbTunnel', () => {
         : c.slice(2, 4).join(' ') === 'reverse --list' ? 'list'
         : c[2] === 'reverse' && c[3] === 'tcp:8765' && c[4] === 'tcp:8765' && c.length === 5 ? 'reverse'
         : c.slice(2).join(' ') === 'shell am start -a android.intent.action.VIEW --es com.android.browser.application_id phonebox -d http://127.0.0.1:8765/ com.android.chrome' ? 'open'
+        : c.slice(2).join(' ') === 'shell dumpsys window policy' ? 'locked?'
         : c.slice(2).join(' ') === 'shell pm path app.phonedeck' ? 'has-app'
         : 'FORBIDDEN';
       assert.notEqual(shape, 'FORBIDDEN', c.join(' '));

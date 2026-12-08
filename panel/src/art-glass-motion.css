@@ -1,0 +1,68 @@
+/*
+ * Frosted Glass, the widgets' own motion: light and liquid moving behind the frost. Slow, soft and low in contrast; it
+ * lives in a tile's empty space (ambient.css shows it only where there is room) and stops for reduced motion
+ * (art-ambient.css). Nothing here pretends to be data.
+ */
+:root[data-theme="glass"] .amb::before, :root[data-theme="glass"] .amb::after {
+  content: ""; position: absolute; inset: auto; width: auto; height: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; filter: none;
+  -webkit-mask: none; mask: none; background: none; opacity: 1; transform: none; translate: none; clip-path: none; animation: none; mix-blend-mode: normal;
+}
+:root[data-theme="glass"] .tile { --gl: rgba(255, 255, 255, .16); --glo: color-mix(in srgb, var(--tile-fill) 45%, transparent); }
+
+/* clock: once a minute, light glints across the glass */
+:root[data-theme="glass"] .amb-sweep::before { top: -20%; bottom: -20%; left: 0; width: 38%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .14) 45%, rgba(255, 255, 255, .22) 50%, rgba(255, 255, 255, .14) 55%, transparent); transform: translateX(-140%) skewX(-14deg); animation: gl-glint 60s cubic-bezier(0.32, 0.72, 0, 1) infinite; }
+:root[data-theme="glass"] .amb-sweep::after { right: -12%; bottom: -40%; width: 70%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, var(--glo), transparent 66%); opacity: .5; }
+@keyframes gl-glint { 0%, 96% { transform: translateX(-140%) skewX(-14deg); } 100% { transform: translateX(380%) skewX(-14deg); } }
+
+/* weather: the sky behind the frost */
+:root[data-theme="glass"] .amb-wx-sun::before { right: -14%; top: -40%; width: 70%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(255, 196, 92, .5), rgba(255, 159, 10, .16) 42%, transparent 68%); animation: gl-breathe 14s ease-in-out infinite alternate; }
+:root[data-theme="glass"] .amb-wx-sun::after { right: -30%; top: -60%; width: 110%; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(255, 220, 150, .09) 0 4deg, transparent 4deg 18deg); -webkit-mask: radial-gradient(circle, #000 20%, transparent 62%); mask: radial-gradient(circle, #000 20%, transparent 62%); animation: pb-spin 120s linear infinite; }
+:root[data-theme="glass"] :is(.amb-wx-cloud, .amb-wx-rain, .amb-wx-storm, .amb-wx-fog)::before { left: -10%; top: 6%; width: 80%; height: 46%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .16), transparent); filter: blur(6px); animation: pb-drift-x 40s ease-in-out infinite alternate; }
+:root[data-theme="glass"] .amb-wx-cloud::after { right: -14%; top: 30%; width: 64%; height: 36%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .1), transparent); filter: blur(6px); animation: pb-drift-x 52s ease-in-out infinite alternate-reverse; }
+:root[data-theme="glass"] .amb-wx-rain::after { inset: 0; background: repeating-linear-gradient(104deg, transparent 0 14px, rgba(190, 215, 255, .14) 14px 15px); -webkit-mask: linear-gradient(transparent, #000 40%, transparent); mask: linear-gradient(transparent, #000 40%, transparent); animation: gl-fall 1.6s linear infinite; }
+:root[data-theme="glass"] .amb-wx-snow::after { inset: -40px 0 0; background: radial-gradient(circle, rgba(255, 255, 255, .5) 1.2px, transparent 2px) 0 0 / 26px 26px, radial-gradient(circle, rgba(255, 255, 255, .3) 1px, transparent 1.8px) 13px 9px / 34px 34px; animation: gl-snow 14s linear infinite; }
+:root[data-theme="glass"] .amb-wx-storm::after { inset: 0; background: rgba(220, 230, 255, .5); opacity: 0; animation: pb-flash 11s linear infinite; }
+:root[data-theme="glass"] .amb-wx-fog::after { left: -20%; right: -20%; bottom: 0; height: 60%; background: linear-gradient(transparent, rgba(255, 255, 255, .1)); animation: pb-drift-x 30s ease-in-out infinite alternate; }
+@keyframes gl-breathe { from { opacity: .7; transform: scale(.96); } to { opacity: 1; transform: scale(1.04); } }
+@keyframes gl-fall { from { transform: translateY(-15px); } to { transform: translateY(15px); } }
+@keyframes gl-snow { from { transform: translateY(0); } to { transform: translateY(40px); } }
+
+/* signal, latency and device batteries: soft rings spreading from the corner, like a drop on water */
+:root[data-theme="glass"] .amb-ripple::before, :root[data-theme="glass"] .amb-ripple::after { right: -20px; top: -20px; width: 40px; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--gl); animation: gl-ring 7s cubic-bezier(0.23, 1, 0.32, 1) infinite; }
+:root[data-theme="glass"] .amb-ripple::after { animation-delay: -3.5s; }
+@keyframes gl-ring { from { transform: scale(1); opacity: .9; } to { transform: scale(9); opacity: 0; } }
+
+/* running timers: a slow halo of the live colour turns behind the time */
+:root[data-theme="glass"] .amb-ring::before { left: -15%; top: 50%; width: 130%; aspect-ratio: 1; margin-top: -65%; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 60%, var(--glo) 85%, transparent); filter: blur(18px); opacity: .6; animation: pb-spin 9s linear infinite; }
+
+/* currency, crypto and air: light refracting through the glass, drifting (no pretend chart) */
+:root[data-theme="glass"] :is(.amb-ticker, .amb-haze)::before { inset: -30%; background: radial-gradient(30% 22% at 30% 60%, rgba(255, 255, 255, .1), transparent 70%), radial-gradient(26% 20% at 70% 40%, var(--glo), transparent 70%); filter: blur(4px); opacity: .55; animation: gl-caustic 36s ease-in-out infinite alternate; }
+:root[data-theme="glass"] .amb-haze::after { left: 0; right: 0; bottom: 0; height: 50%; background: linear-gradient(transparent, rgba(255, 255, 255, .07)); }
+@keyframes gl-caustic { from { transform: translate(-6%, 3%) rotate(-4deg); } to { transform: translate(6%, -3%) rotate(4deg); } }
+
+/* prayer times: a few points of light, a cool moon glow in the corner */
+:root[data-theme="glass"] .amb-stars::before { inset: 0; background: radial-gradient(circle at 12% 22%, rgba(255, 255, 255, .7) 1.2px, transparent 2px), radial-gradient(circle at 78% 18%, rgba(255, 255, 255, .5) 1px, transparent 1.8px), radial-gradient(circle at 64% 70%, rgba(255, 255, 255, .6) 1.1px, transparent 1.9px); animation: pb-twinkle 9s ease-in-out infinite; }
+:root[data-theme="glass"] .amb-stars::after { right: -10%; top: -30%; width: 46%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(200, 215, 255, .2), transparent 65%); }
+
+/* trends: a band of light crosses slowly, like reading along the lines */
+:root[data-theme="glass"] .amb-scan::before { top: 0; bottom: 0; left: 0; width: 26%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .07), transparent); animation: pb-scan 16s linear infinite; }
+
+/* world clock: the line between day and night, drifting */
+:root[data-theme="glass"] .amb-globe::before { top: 0; bottom: 0; left: -40%; right: -40%; background: linear-gradient(90deg, rgba(255, 196, 92, .1), transparent 40%, rgba(70, 90, 160, .16) 60%, transparent); animation: pb-drift-x 60s ease-in-out infinite alternate; }
+
+/* network: bubbles rising through the glass, faster when more is moving */
+:root[data-theme="glass"] .amb-flow::before { left: 0; right: 0; top: 0; height: calc(100% + 140px); background: radial-gradient(circle, rgba(255, 255, 255, .22) 2px, transparent 3px) 10% 0 / 46px 70px, radial-gradient(circle, rgba(255, 255, 255, .14) 1.5px, transparent 2.5px) 30% 20% / 62px 70px; animation: gl-rise calc(14s - var(--lv, .2) * 9s) linear infinite; }
+@keyframes gl-rise { from { transform: translateY(0); } to { transform: translateY(-140px); } }
+
+/* GPU: a soft swirl of the live colour, turning faster under load */
+:root[data-theme="glass"] .amb-fan::before { right: -30%; bottom: -50%; width: 100%; aspect-ratio: 1; border-radius: 50%; background: conic-gradient(from 0deg, transparent, var(--glo), transparent 40%, rgba(255, 255, 255, .08), transparent 75%); filter: blur(14px); opacity: .55; animation: pb-spin calc(18s - var(--lv, .2) * 12s) linear infinite; }
+
+/* uptime: a slow glow, steady as breathing */
+:root[data-theme="glass"] .amb-beat::before { left: 5%; bottom: -50%; width: 90%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, var(--glo), transparent 66%); animation: gl-breathe 12s ease-in-out infinite alternate; }
+
+/* ---- the wallpaper behind the glass, chosen in Settings (display.wallpaper); "dusk" is the one in art-glass.css ---- */
+:root[data-theme="glass"][data-wallpaper="ocean"] { --bg: #070b12; --bg-sheen: radial-gradient(55% 70% at 15% 20%, rgba(20, 90, 150, .6), transparent 70%), radial-gradient(50% 60% at 90% 15%, rgba(20, 130, 140, .45), transparent 70%), radial-gradient(55% 60% at 60% 100%, rgba(40, 60, 140, .45), transparent 72%); }
+:root[data-theme="glass"][data-wallpaper="ember"] { --bg: #0f0907; --bg-sheen: radial-gradient(55% 70% at 18% 25%, rgba(170, 60, 20, .55), transparent 70%), radial-gradient(50% 60% at 85% 10%, rgba(200, 120, 30, .4), transparent 70%), radial-gradient(55% 60% at 60% 100%, rgba(120, 30, 50, .45), transparent 72%); }
+:root[data-theme="glass"][data-wallpaper="forest"] { --bg: #070c09; --bg-sheen: radial-gradient(55% 70% at 15% 20%, rgba(30, 110, 70, .55), transparent 70%), radial-gradient(50% 60% at 88% 15%, rgba(90, 130, 40, .35), transparent 70%), radial-gradient(55% 60% at 60% 100%, rgba(20, 80, 90, .45), transparent 72%); }
+:root[data-theme="glass"][data-wallpaper="rose"] { --bg: #0f080c; --bg-sheen: radial-gradient(55% 70% at 15% 20%, rgba(160, 50, 100, .5), transparent 70%), radial-gradient(50% 60% at 88% 15%, rgba(110, 60, 160, .45), transparent 70%), radial-gradient(55% 60% at 60% 100%, rgba(190, 90, 70, .35), transparent 72%); }
+:root[data-theme="glass"][data-wallpaper="graphite"] { --bg: #0c0c0e; --bg-sheen: radial-gradient(60% 70% at 20% 20%, rgba(120, 120, 135, .28), transparent 70%), radial-gradient(55% 60% at 85% 90%, rgba(90, 90, 100, .25), transparent 72%); }

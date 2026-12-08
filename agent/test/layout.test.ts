@@ -48,7 +48,7 @@ describe('layout in config.json', () => {
     assert.ok(bad({ pages: { home: [{ w: 'a' }], info: [{ w: 'a' }] } })); // placed twice
     assert.ok(bad({ pages: { home: [{ w: 'a', opts: { x: { y: 1 } } }] } }));
     assert.ok(bad({ pages: { home: [{ w: 'a', opts: { x: 'a'.repeat(41) } }] } }));
-    assert.ok(bad({ pages: { home: new Array(41).fill(0).map((_, i) => ({ w: `w${i}` })) } }));
+    assert.ok(bad({ pages: { home: new Array(101).fill(0).map((_, i) => ({ w: `w${i}` })) } }));
     assert.ok(bad({ pages: { home: [{ w: 'a', extra: 1 }] } }));
     assert.ok(bad('x'));
   });
@@ -98,8 +98,27 @@ describe('/api/layout', () => {
     assert.deepEqual(saved.controls, { media: true });
     assert.equal(saved.layout.pages.home[0].w, 'clock');
     assert.deepEqual((await call(port, { path: '/api/state', token: device })).body.layout, saved.layout);
-    // phone edits do not fill the backup folder
-    assert.equal(readdirSync(join(dir, 'config-backups')).length, 0);
+    // the first save of an arranging session keeps the version before it
+    assert.equal(readdirSync(join(dir, 'config-backups')).length, 1);
+  });
+
+  it('backs up once per arranging session, again on a reset, and never for an unchanged save', async () => {
+    const n = () => readdirSync(join(dir, 'config-backups')).length;
+    const before = n();
+    const tiles = (k: number) => ({ pages: { home: Array.from({ length: k }, (_, i) => ({ w: ['clock', 'weather', 'cpu', 'memory', 'gpu', 'network'][i]! })) } });
+    // more quick edits in the same session: no new backups, however many saves
+    for (const k of [3, 4, 5, 6]) assert.equal((await call(port, { method: 'POST', path: '/api/layout', token: device, body: { layout: tiles(k) } })).status, 200);
+    assert.equal(n(), before, 'edits in one session are not each backed up');
+    // saving the same layout again changes nothing
+    await call(port, { method: 'POST', path: '/api/layout', token: device, body: { layout: tiles(6) } });
+    assert.equal(n(), before);
+    // a reset straight after is always backed up, so those edits can be brought back from History
+    await call(port, { method: 'POST', path: '/api/layout', token: device, body: { layout: { pages: {} } } });
+    assert.equal(n(), before + 1, 'a reset is backed up');
+    const latest = store.backups()[0]!;
+    assert.equal(store.readBackup(latest.name)!.config.layout!.pages.home!.length, 6, 'the backup holds the layout before the reset');
+    // leave the layout the next tests expect
+    await call(port, { method: 'POST', path: '/api/layout', token: device, body: { layout: { pages: { home: [{ w: 'clock', size: 'l' }, { w: 'weather' }] } } } });
   });
 
   it('refuses bad layouts and keeps the old one', async () => {

@@ -5,7 +5,7 @@
  * Tones only choose the tile's background, text and fill colour; the label, data, track and key colours are derived from
  * those so that every tone keeps its contrast in every style.
  */
-:root[data-theme="ink"] .tile[data-tone], :root[data-theme="matrix"] .tile[data-tone] {
+:root[data-theme="matrix"] .tile[data-tone] {
   --tile-label: color-mix(in srgb, var(--tile-fg) 94%, var(--tile-bg));
   --tile-data: color-mix(in srgb, var(--tile-fg) 98%, var(--tile-bg));
   --tile-track: color-mix(in srgb, var(--tile-fg) 18%, transparent);
@@ -14,46 +14,6 @@
   --tile-key-press: color-mix(in srgb, var(--tile-fg) 24%, transparent);
   --lamp-warn: var(--tile-warn); --lamp-crit: var(--tile-crit);
 }
-
-/* ---------------------------------------------------------------- Ink Wash
-   Sumi-e on rice paper. Black ink in several strengths, one vermilion seal, mountains fading into mist. */
-:root[data-theme="ink"] {
-  color-scheme: light;
-  --bg: #eae4d8; --surface: #f5f0e5; --surface-2: #ede7da; --raised: #e1d9c8; --press: #d4cbb7; --line: #cdc4b0; --bar: #e4decf;
-  --text: #1d1b18; --muted: #595449; --data: #34312b;
-  --accent: #aa3827; --accent-solid: #9d3222; --on-accent: #ffffff; --accent-soft: rgba(181, 48, 28, .12); --accent-soft-fg: #85291a; --focus: #aa3827;
-  --good: #34663d; --warn: #80570a; --bad: #9d3222;
-  --good-bg: #dfe8d7; --warn-bg: #ede1c3; --bad-bg: #efd8d2;
-  --good-fg: #274d2e; --warn-fg: #634308; --bad-fg: #812619;
-  --track: rgba(29, 27, 24, .14); --field-bg: #faf8f0; --field-line: #b5ac97; --switch-off: #b5ac97;
-  --scrim: rgba(29, 27, 24, .45); --toast-bg: #e1d9c8; --night-bg: #0c0b0a;
-  --disabled-bg: #e1d9c8; --disabled-fg: #7b7468; --danger-key: #efd8d2; --danger-key-fg: #812619; --hold-fill: #aa3827;
-  --r: 3px; --r-key: 3px; --r-btn: 3px; --r-chip: 3px; --gap: 16px;
-  --font: "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
-  --num-weight: 400; --clock-weight: 400; --label-weight: 700; --stretch: 100%;
-  --font-num: var(--font);
-  --clock-bg: #1d1b18; --clock-fg: #efe9db;
-  --tile-bg: var(--surface); --tile-fg: var(--text); --tile-label: var(--muted); --tile-data: var(--data);
-  --tile-track: var(--track); --tile-fill: var(--text); --tile-warn: var(--warn); --tile-crit: var(--bad);
-  --tile-key: var(--raised); --tile-key-fg: var(--data); --tile-key-press: var(--press);
-  --tile-live: var(--accent); --plate: rgba(29, 27, 24, .06); --plate-edge: inset 0 1px 3px rgba(29, 27, 24, .18); --key-edge: 0 0 0 1px var(--line);
-  --tile-sheen: radial-gradient(120% 90% at 92% 0%, rgba(29, 27, 24, .07), transparent 62%), radial-gradient(80% 60% at 0% 100%, rgba(29, 27, 24, .05), transparent 70%);
-  --tile-edge: 0 0 0 1px rgba(29, 27, 24, .22), 0 6px 14px rgba(29, 27, 24, .1);
-  --primary-bg: var(--accent-solid); --card-sheen: none;
-  --bg-sheen:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 260' preserveAspectRatio='none'%3E%3Cpath d='M0 260V190Q70 110 150 170T300 140T450 185T600 100T720 150T800 120V260Z' fill='%231d1b18' fill-opacity='.05'/%3E%3Cpath d='M0 260V225Q90 170 190 215T380 190T560 225T700 180T800 205V260Z' fill='%231d1b18' fill-opacity='.07'/%3E%3C/svg%3E") center bottom / 100% 42% no-repeat,
-    radial-gradient(circle at 84% 15%, #aa3827 0 3.6%, transparent 3.8%),
-    radial-gradient(circle at 14% 24%, transparent 0 7.6%, rgba(29, 27, 24, .42) 7.8% 8.8%, transparent 9%),
-    linear-gradient(180deg, rgba(255, 255, 255, .45), transparent 40%);
-  --lamp-warn: var(--warn); --lamp-crit: var(--bad);
-}
-:root[data-theme="ink"] .tile[data-tone="clock"] { --tile-bg: #1d1b18; --tile-fg: #f1ead9; --tile-fill: #e8e1d0; --tile-warn: #f2c14b; --tile-crit: #ff8a75; --tile-live: #c0432f; --clock-bg: #1d1b18; }
-:root[data-theme="ink"] .tile[data-tone="system"] { --tile-bg: #2a2723; --tile-fg: #efe8d8; --tile-fill: #efe8d8; --tile-warn: #f2c14b; --tile-crit: #ff8a75; }
-:root[data-theme="ink"] .tile[data-tone="sky"] { --tile-bg: #dedcd4; --tile-fg: #1d1b18; --tile-fill: #2f2c27; --tile-warn: #7a5200; --tile-crit: #a82a17; }
-:root[data-theme="ink"] .tile[data-tone="prayer"] { --tile-bg: #ece8dc; --tile-fg: #1d1b18; --tile-fill: #1d1b18; --tile-warn: #7a5200; --tile-crit: #a82a17; }
-:root[data-theme="ink"] .tile[data-tone="actions"] { --tile-bg: #3a3732; --tile-fg: #f1ead9; --tile-fill: #f1ead9; --tile-warn: #f2c14b; --tile-crit: #ff8a75; }
-:root[data-theme="ink"] .tile[data-tone="time"] { --tile-bg: #e6e2d6; --tile-fg: #1d1b18; --tile-fill: #1d1b18; --tile-warn: #7a5200; --tile-crit: #a82a17; }
-:root[data-theme="ink"] .tile[data-tone="info"] { --tile-bg: #d6d4cb; --tile-fg: #1d1b18; --tile-fill: #2f2c27; --tile-warn: #7a5200; --tile-crit: #a82a17; }
 
 /* ---------------------------------------------------------------- Surreal
    A melting dusk: leaf-shaped tiles, a golden sun in the wrong place, soft gradients that never sit still. */
