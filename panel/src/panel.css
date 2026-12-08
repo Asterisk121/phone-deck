@@ -239,7 +239,8 @@ input.switch[type="checkbox"]:checked::after { transform: translateX(20px); back
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
   /* gentler, not zero: sheets, the toast and the night shade still fade, without moving */
-  .overlay, .overlay > .sheet, .toast:not([hidden]) { transition-property: opacity !important; transition-duration: 200ms !important; }
+  .overlay, .overlay > .sheet { transition-property: opacity !important; transition-duration: 200ms !important; }
+  .toast { transition-property: opacity, display !important; transition-duration: 200ms !important; }
   .night { animation-duration: 300ms !important; }
 }
 
@@ -342,7 +343,7 @@ input.switch[type="checkbox"]:checked::after { transform: translateX(20px); back
   .settings-sheet h2 { font-size: 17px; margin-bottom: 2px; }
   .settings-sheet .help { display: none; }
   .settings-sheet h3 { margin: 8px 0 2px; }
-  .settings-sheet .styles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 2px 0; }
+  .settings-sheet .styles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 2px 0; }
   .settings-sheet .style-card { min-height: 0; padding: 8px 10px; gap: 4px; }
   .settings-sheet .style-card small { display: none; }
   .settings-sheet .style-card b { font-size: 13px; line-height: 1.2; }
@@ -440,7 +441,7 @@ input.switch[type="checkbox"]:checked::after { transform: translateX(20px); back
 
 /* ---------- arranged pages (layout from the owner) ---------- */
 
-.fit-rows.lay { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: calc((var(--app-h, 100dvh) - 62px - var(--sat) - var(--sab) - 3 * (var(--gap, 10px) - 10px)) / 4); grid-auto-flow: row dense; gap: var(--gap, 10px); height: auto; }
+.fit-rows.lay { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: calc((var(--app-h, 100dvh) - 62px - var(--alerts-h, 0px) - var(--banner-h, 0px) - var(--sat) - var(--sab) - 3 * (var(--gap, 10px) - 10px)) / 4); grid-auto-flow: row dense; gap: var(--gap, 10px); height: auto; }
 
 /* ---------- arranging on the phone ---------- */
 .editbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border-radius: var(--r-key); background: var(--bar); box-shadow: var(--tile-edge); }
@@ -580,7 +581,9 @@ input.switch[type="checkbox"]:checked::after { transform: translateX(20px); back
   .overlay > .sheet { opacity: 0; transform: scale(0.96); }
 }
 /* 3. the toast rises a few pixels from the bottom edge it lives on */
-.toast:not([hidden]) { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+.toast { transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), display 150ms allow-discrete; }
+.toast:not([hidden]) { transition-duration: 200ms; }
+.toast[hidden] { opacity: 0; transform: translate(-50%, 8px); }
 @starting-style { .toast:not([hidden]) { opacity: 0; transform: translate(-50%, 8px); } }
 /* 6. Pause and Clear fade into the timer row instead of popping in (the row itself reflows at once) */
 .btnrow.presets > button:nth-child(n + 6) { transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
@@ -590,4 +593,30 @@ input.switch[type="checkbox"]:checked::after { transform: translateX(20px); back
 @keyframes night-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   :where(.shortcut, .media button, .btnrow button, .power button, .mx-mic, .mx-ring, .endbtn, .btn):active { transform: none; }
+}
+
+/* ---------- motion, second round: what used to vanish, swap or not answer ---------- */
+/* a closed dialog's copy fades on its own (motion.ts); it never enters, and never catches a touch */
+.overlay.leaving, .overlay.leaving > * { transition: none !important; pointer-events: none; }
+/* game art that arrives after the page */
+.gh-art, .gh-logo { transition: opacity 300ms var(--ease-out); }
+@starting-style { :is(.gh-art, .gh-logo).late { opacity: 0; } }
+/* a new message or checklist item settles in; not while the panel is still opening */
+:is(.messages .msg, .todo li, .chip.notice) { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+@starting-style { :root[data-settled] :is(.messages .msg, .todo li, .chip.notice) { opacity: 0; transform: translateY(-6px); } }
+/* a timer that has finished settles once */
+.timer.done { transform-origin: 0 50%; animation: timer-done 280ms var(--ease-out); }
+@keyframes timer-done { from { transform: scale(1.06); } }
+@keyframes timer-done-fade { from { opacity: .4; } }
+/* the keys that did not answer a touch */
+:where(.lib-start, .lib-fav, .mixer-mute, .game-music button, .todo-t) { transition: transform 160ms var(--ease-out); }
+:where(.lib-start, .mixer-mute, .game-music button, .todo-t):active:not(:disabled) { transform: scale(0.97); }
+:where(.lib-fav):active { transform: scale(0.92); }
+.lib-fav path { transition: fill-opacity 120ms ease; }
+.todo-t i svg { transition: opacity 120ms ease; }
+@starting-style { :root[data-settled] .todo-t i svg { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  :where(.lib-start, .lib-fav, .mixer-mute, .game-music button, .todo-t):active { transform: none; }
+  :is(.messages .msg, .todo li, .chip.notice, .gh-art, .gh-logo) { transition-property: opacity !important; transition-duration: 200ms !important; }
+  .timer.done { animation: timer-done-fade 200ms var(--ease-out) !important; }
 }

@@ -35,6 +35,12 @@ Name: "startup"; Description: "Start Phone Deck when I sign in"; GroupDescriptio
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
+[InstallDelete]
+; scripts only for making releases, which earlier versions put in the app folder
+Type: files; Name: "{app}\scripts\android-release.ps1"
+Type: files; Name: "{app}\scripts\build-release.ps1"
+Type: files; Name: "{app}\scripts\update-this-pc.ps1"
+
 [Icons]
 Name: "{autoprograms}\Phone Deck"; Filename: "{app}\PhoneDeckTray.exe"; Comment: "Shows Phone Deck in the system tray and starts it"
 Name: "{autoprograms}\Phone Deck Settings"; Filename: "{app}\scripts\settings.cmd"; IconFilename: "{app}\PhoneDeckTray.exe"; Comment: "Opens the Phone Deck settings in your browser"
@@ -57,6 +63,30 @@ const
 function PowerShellExe(): String;
 begin
   Result := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+end;
+
+// Installing over an earlier Phone Deck: stop the tray and the agent first, so no file is in use and the agent's
+// restart loop can't start the old copy again mid-install. Settings, phone keys and history live outside the app
+// folder (%USERPROFILE%\.phonebox-safe), so they are kept; the tray starts the new copy at the end.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  code: Integer;
+  stopper: String;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM PhoneDeckTray.exe /F', '', SW_HIDE, ewWaitUntilTerminated, code);
+  stopper := ExpandConstant('{app}\scripts\autostart.ps1');
+  if FileExists(stopper) then
+    Exec(PowerShellExe(), '-NoProfile -ExecutionPolicy Bypass -File "' + stopper + '" stop', '', SW_HIDE, ewWaitUntilTerminated, code);
+end;
+
+// A quiet update (/VERYSILENT, as an update script would run it) still brings Phone Deck back afterwards.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  code: Integer;
+begin
+  if (CurStep = ssPostInstall) and WizardSilent then
+    ExecAsOriginalUser(ExpandConstant('{app}\PhoneDeckTray.exe'), '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, code);
 end;
 
 // The Wi-Fi firewall rule was added with administrator rights from Settings, so removing it needs them too.

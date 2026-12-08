@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
  * stops ffmpeg. At most `maxStreams` cameras run at once.
  */
 
-export interface CameraDef { id: string; name: string; url: string }
+export interface CameraDef { id: string; name: string; url: string; /** fixed ffmpeg arguments instead of an RTSP address (the PC screen) */ args?: string[] }
 export interface CameraInfo { id: string; name: string }
 
 /** A running ffmpeg, reduced to what the hub needs (so tests can stand in for it). */
@@ -41,6 +41,22 @@ export function ffmpegArgs(url: string): string[] {
     '-rtsp_transport', 'tcp', '-timeout', '10000000',
     '-i', url,
     '-an', '-vf', 'scale=640:-2', '-r', '6', '-q:v', '7',
+    '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1',
+  ];
+}
+
+/**
+ * The PC's own screen (Mirror): Desktop Duplication through ffmpeg's ddagrab, scaled for a phone. Every value is a number
+ * this code chooses, so nothing from a phone reaches the command line. `monitor` is the DXGI output (0 = the first).
+ */
+export function screenArgs(monitor = 0, width = 1280, fps = 12): string[] {
+  const m = Math.max(0, Math.min(7, Math.trunc(monitor)));
+  const w = Math.max(320, Math.min(2560, Math.trunc(width / 2) * 2));
+  const f = Math.max(2, Math.min(30, Math.trunc(fps)));
+  return [
+    '-hide_banner', '-loglevel', 'error', '-nostdin',
+    '-f', 'lavfi', '-i', `ddagrab=output_idx=${m}:framerate=${f},hwdownload,format=bgra,scale=${w}:-2`,
+    '-an', '-q:v', '6',
     '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1',
   ];
 }
@@ -139,7 +155,7 @@ export class CameraHub {
   }
 
   private start(def: CameraDef): Running {
-    const proc = this.spawnFn(this.ffmpeg, ffmpegArgs(def.url));
+    const proc = this.spawnFn(this.ffmpeg, def.args ?? ffmpegArgs(def.url));
     const r: Running = { proc, subs: new Set(), last: null, idle: undefined, gotFrame: false };
     const splitter = new FrameSplitter();
     this.running.set(def.id, r);

@@ -56,19 +56,9 @@
 .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]):not([data-sh="xxs"], [data-sh="xs"]) .trend.trend > .name { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]):not([data-sh="xxs"], [data-sh="xs"]) .trend.trend > .now { font-size: 12px; white-space: nowrap; }
 
-/* Timer keys in Ink Wash's wider tile padding */
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow { gap: 2px; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button { flex: 1 1 0; min-width: 0; padding-inline: 2px; overflow: hidden; }
-
 /* Camera message in the widest style font */
 .lay .camtile[data-sh="xxs"] .cam-msg.cam-msg { width: 100%; min-width: 0; padding-inline: 2px; word-break: break-word; }
 :root[data-theme="matrix"] .lay .camtile[data-sh="xxs"] .cam-msg.cam-msg { font-size: 12px; letter-spacing: 0; }
-
-/* Second pass, keyed on the tile's real width so it holds in every style */
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) { padding-inline: 8px; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button { min-height: 32px; font-size: 13px; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button svg { width: 16px; height: 16px; }
 @container (max-width: 149px) {
   .tile:not(.pwr) > .shortcuts .sc-main > svg { display: none !important; }
   .tile:not(.pwr) > .shortcuts .shortcut .sc-main { display: block; width: 100%; text-align: center; }
@@ -80,7 +70,6 @@
 .lay .tile.tile[data-sh="xxs"] .ca-info { display: none; }
 .lay .tile.tile[data-sh="xxs"] .ca { height: 100%; }
 .lay .tile.tile[data-sh="xxs"] .ca-act .shortcut.shortcut { min-height: 30px; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="s"] .ca-act .shortcut.shortcut { min-height: 30px; }
 .lay .tile.tile.pwr:is([data-sw="xxs"], [data-sw="xs"], [data-sh="xxs"], [data-sh="xs"]) .sc-main { display: grid; place-items: center; width: 100%; min-width: 0; padding: 0; }
 .lay .tile.tile.pwr:is([data-sw="xxs"], [data-sw="xs"], [data-sh="xxs"], [data-sh="xs"]) .sc-main > span { left: 0; top: 0; max-width: 1px; }
 
@@ -92,34 +81,12 @@
 .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"], [data-sh="xxs"], [data-sh="xs"], [data-sh="s"]) > .shortcuts .shortcut small { display: none; }
 .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"], [data-sh="xxs"], [data-sh="xs"], [data-sh="s"]) > .shortcuts .sc-main { overflow: hidden; }
 
-/* Ink Wash tools in a one-cell tile: the time and the two main keys, without the heading */
-:root[data-theme="ink"] .lay .tile.tile[data-sh="xxs"]:has(> .btnrow) { padding: 5px 8px; justify-content: center; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="xxs"]:has(> .btnrow) > h3 { display: none; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="xxs"] > .timer { height: auto; margin: 0; font-size: 20px; line-height: 1.1; text-align: center; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="xxs"] > .btnrow > :nth-child(n + 3) { display: none; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button { padding-inline: 0; font-size: 12px; white-space: nowrap; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button svg { display: none; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow .u { font-size: 11px; }
-
-/* Ink Wash camera switch */
-:root[data-theme="ink"] .lay .tile.tile.ctr[data-sh="xxs"]:has(.ca) { padding-top: 6px; }
-:root[data-theme="ink"] .lay .tile.tile.ctr[data-sh="xxs"]:has(.ca) > h3 { position: static; margin: 0 0 2px; padding: 0; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="s"] .ca-info .big-s { font-size: 14px; line-height: 1.15; }
-
 /* Last cases: Power in a one-cell tile gives its heading's room to the keys */
 .lay .tile.tile.pwr[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) { padding: 6px !important; }
 .lay .tile.tile.pwr[data-sh="xxs"]:is([data-sw="xxs"], [data-sw="xs"]) > h3 { display: none; }
 .lay .tile.tile.pwr:is([data-sw="xxs"], [data-sw="xs"]) > .power { flex: 1 1 0 !important; height: auto !important; min-height: 0 !important; grid-template-rows: repeat(2, minmax(0, 1fr)) !important; }
 .lay .tile.tile.pwr:is([data-sw="xxs"], [data-sw="xs"]) > .power > .shortcut { height: 100% !important; min-height: 0 !important; }
 .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) > .shortcuts .shortcut > .sc-main { flex: 1 1 0; min-width: 0; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.presets button { font-size: 11px; letter-spacing: -.01em; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.presets .u { font-size: 10px; margin-left: 1px; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="s"] .ca { gap: 2px; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="s"] .ca-act .shortcut.shortcut { min-height: 28px; }
-
-/* Ink Wash camera note gives way to the button */
-:root[data-theme="ink"] .lay .tile.tile .ca-info { flex: 1 1 0; min-height: 0; overflow: hidden; }
-:root[data-theme="ink"] .lay .tile.tile .ca-act { flex: none; }
 
 /* Figures: the characters of a value sit together, and a value never breaks across two lines */
 .tile .big:has(> .flap) { gap: 0; }
@@ -147,10 +114,6 @@
 .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .prog.prog.prog > .name { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .prog.prog.prog > .now { width: auto; font-size: 12px; white-space: nowrap; }
 .lay .camtile[data-sh="xxs"] .cam-msg.cam-msg { max-width: 100%; font-size: 12px; overflow-wrap: anywhere; word-break: normal; overflow: hidden; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow button { font-size: 11px; letter-spacing: -.02em; }
-:root[data-theme="ink"] .lay .tile.tile:is([data-sw="xxs"], [data-sw="xs"]) .btnrow.presets .u { display: inline-block; width: 1ch; margin-left: 0; overflow: hidden; vertical-align: bottom; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="xxs"] .mx-ring { width: 44px !important; height: 44px !important; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="xxs"] .row :is(.up, .down) { display: none; }
 :root[data-theme="matrix"] .lay .tile.tile[data-sw="s"][data-sh="s"] { padding: 12px; }
 :root[data-theme="matrix"] .lay .tile.tile[data-sh="s"] .ca-info { flex: 1 1 0; min-height: 0; overflow: hidden; }
 :root[data-theme="matrix"] .lay .tile.tile[data-sh="s"] .ca-act { flex: none; }
@@ -171,7 +134,6 @@
 :root[data-theme="matrix"] .lay .tile.tile.pwr[data-sw="s"]:is([data-sh="s"], [data-sh="m"]) .sc-main > svg { width: 18px; height: 18px; }
 :root[data-theme="matrix"] .lay .tile.tile.pwr[data-sw="s"]:is([data-sh="s"], [data-sh="m"]) .sc-main > span { position: static; max-width: 100%; font-size: 12px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :root[data-theme="matrix"] .lay .tile.tile.pwr[data-sw="s"]:is([data-sh="s"], [data-sh="m"]) .sc-main small { display: none; }
-:root[data-theme="ink"] .lay .tile.tile[data-sh="xxs"] .mx-ring { width: 36px !important; height: 36px !important; }
 :root[data-theme="matrix"] .lay .camtile[data-sh="xxs"] .cam-msg.cam-msg { font-size: 11px; line-height: 1.15; }
 
 :root[data-theme="matrix"] .lay .tile.tile[data-sw="s"]:is([data-sh="s"], [data-sh="m"]) .btnrow button { min-height: 36px !important; height: 36px !important; }

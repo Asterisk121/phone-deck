@@ -45,6 +45,10 @@ export const IconMute = (p: P) => <Svg {...p}>{speaker}<path d="M15 10l5 5M20 10
 
 // ---- weather, chosen by the description the agent sends (never by emoji)
 const cloudBody = <path d="M7 15h9.5a3.5 3.5 0 0 0 .3-7A5 5 0 0 0 7.2 7.6 3.7 3.7 0 0 0 7 15z" />;
+export const IconStar = ({ filled, ...p }: P & { filled?: boolean }) => <Svg {...p}><path d="M12 4l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z" fill="currentColor" fillOpacity={filled ? 1 : 0} /></Svg>;
+export const IconChevronLeft = (p: P) => <Svg {...p}><path d="M14.5 6l-6 6 6 6" /></Svg>;
+export const IconChevronRight = (p: P) => <Svg {...p}><path d="M9.5 6l6 6-6 6" /></Svg>;
+export const IconMonitor = (p: P) => <Svg {...p}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></Svg>;
 export const IconPlus = (p: P) => <Svg {...p}><path d="M12 5v14M5 12h14" /></Svg>;
 export const IconMinus = (p: P) => <Svg {...p}><path d="M5 12h14" /></Svg>;
 export const IconStack = (p: P) => <Svg {...p}><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></Svg>;

@@ -37,8 +37,24 @@ Copy-Tree (Join-Path $root 'agent\src') (Join-Path $out 'agent\src')
 Copy-Item (Join-Path $root 'agent\package.json') (Join-Path $out 'agent')
 Copy-Tree (Join-Path $root 'panel\dist') (Join-Path $out 'panel\dist')
 Copy-Tree (Join-Path $root 'scripts') (Join-Path $out 'scripts')
-Remove-Item (Join-Path $out 'scripts\build-release.ps1') -Force
+Remove-Item (Join-Path $out 'scripts\build-release.ps1'), (Join-Path $out 'scripts\android-release.ps1'), (Join-Path $out 'scripts\update-this-pc.ps1') -Force # only for making releases
 Copy-Item (Join-Path $root 'README.md') $out
+
+Write-Host '2b. adding the phone app'
+# the signed APK made by scripts\android-release.ps1 for the version in android\app\build.gradle.kts; a plugged-in phone
+# with an older Phone Deck app is updated from it. Without it the release simply carries no phone app.
+$gradle = Get-Content (Join-Path $root 'android\app\build.gradle.kts') -Raw
+$appName = ([regex]'versionName = "([^"]+)"').Match($gradle).Groups[1].Value
+$appCode = [int](([regex]'versionCode = (\d+)').Match($gradle).Groups[1].Value)
+$apk = Join-Path $release "PhoneDeck-$appName.apk"
+if ((Test-Path $apk) -and (Test-Path "$apk.sha256")) {
+  $want = ((Get-Content "$apk.sha256" -Raw).Trim() -split '\s+')[0]
+  if ((Get-FileHash $apk -Algorithm SHA256).Hash.ToLower() -ne $want) { throw "$apk does not match its .sha256 file" }
+  New-Item -ItemType Directory -Force (Join-Path $out 'app') | Out-Null
+  Copy-Item $apk (Join-Path $out 'app\PhoneDeck.apk')
+  (@{ code = $appCode; name = $appName } | ConvertTo-Json -Compress) | Set-Content -Encoding ascii (Join-Path $out 'app\version.json')
+  Write-Host "   Phone Deck $appName (versionCode $appCode)"
+} else { Write-Host "   no signed APK for $appName in release\; plugged-in phones will not be updated" }
 
 Write-Host '3. bundling Node'
 $node = (Get-Command node -ErrorAction Stop).Source

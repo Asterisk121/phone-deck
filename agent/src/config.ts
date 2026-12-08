@@ -50,7 +50,10 @@ export interface AppConfig {
 }
 
 /** How widgets show the time, shared by every phone: set on the Settings page, or from a phone's own settings sheet. */
-export interface DisplayConfig { clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; /** parts of the built-in game page left out (false); all are shown by default */ game?: Partial<Record<GamePart, boolean>> & { playing?: SidePart[]; idle?: SidePart[] } }
+/** the wallpapers behind the Frosted Glass style (panel/src/art-glass*.css); drift, the slowly moving light, is the default */
+export const WALLPAPERS = ['drift', 'dusk', 'ocean', 'ember', 'forest', 'rose', 'graphite'] as const;
+export const PILLS = ['weather', 'prayer', 'system', 'now-playing', 'sound', 'shortcuts'] as const;
+export interface DisplayConfig { /** shortcut keys with only the app's icon, or only the name; both when unset */ shortcutLook?: 'icon' | 'label'; /** the pill row above every page, chosen on the PC */ pills?: (typeof PILLS)[number][]; wallpaper?: (typeof WALLPAPERS)[number]; clock24?: boolean; clockFace?: 'digital' | 'analog' | 'words'; worldClocks?: string[]; /** parts of the built-in game page left out (false); all are shown by default */ game?: Partial<Record<GamePart, boolean>> & { playing?: SidePart[]; idle?: SidePart[] } }
 export const GAME_PARTS = ['art', 'perf', 'highlights', 'keys', 'sound', 'friends', 'library'] as const;
 export type GamePart = (typeof GAME_PARTS)[number];
 /** the right-hand side of the game page, in the owner's order: one list while playing, one when idle */
@@ -128,8 +131,20 @@ export function cameraUrlOk(raw: string): boolean {
 /** Checks the shared display choices. Used by config.json and by the phone's own settings sheet. */
 export function validateDisplay(input: unknown, p: Problems, at = 'display'): DisplayConfig | undefined {
   if (!isObj(input)) { p.err(at, 'must be an object'); return undefined; }
-  onlyKeys(input, ['clock24', 'clockFace', 'worldClocks', 'game'], at, p);
+  onlyKeys(input, ['clock24', 'clockFace', 'worldClocks', 'game', 'wallpaper', 'pills', 'shortcutLook'], at, p);
+  if (input.shortcutLook !== undefined) {
+    if (input.shortcutLook === 'icon' || input.shortcutLook === 'label') out.shortcutLook = input.shortcutLook;
+    else p.err(`${at}.shortcutLook`, 'must be icon or label');
+  }
   const out: DisplayConfig = {};
+  if (input.pills !== undefined) {
+    if (Array.isArray(input.pills) && input.pills.every((x) => (PILLS as readonly unknown[]).includes(x))) out.pills = PILLS.filter((x) => (input.pills as unknown[]).includes(x));
+    else p.err(`${at}.pills`, `must be a list of ${PILLS.join(', ')}`);
+  }
+  if (input.wallpaper !== undefined) {
+    if ((WALLPAPERS as readonly unknown[]).includes(input.wallpaper)) out.wallpaper = input.wallpaper as DisplayConfig['wallpaper'];
+    else p.err(`${at}.wallpaper`, `must be one of ${WALLPAPERS.join(', ')}`);
+  }
   const c24 = bool(input.clock24, `${at}.clock24`, p);
   if (c24 !== undefined) out.clock24 = c24;
   if (input.clockFace !== undefined) {
@@ -138,7 +153,7 @@ export function validateDisplay(input: unknown, p: Problems, at = 'display'): Di
   }
   if (input.worldClocks !== undefined) {
     const list = input.worldClocks;
-    const zoneOk = (z: unknown) => { if (typeof z !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+){0,2}$/.test(z) || z.length > 40) return false; try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
+    const zoneOk = (z: unknown) => { if (typeof z !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+\-]+){0,2}(@[A-Za-z][A-Za-z .'\-]{0,23})?$/.test(z) || z.length > 64) return false; try { new Intl.DateTimeFormat('en', { timeZone: z.split('@')[0] }); return true; } catch { return false; } };
     if (!Array.isArray(list) || list.length > 6 || !list.every(zoneOk)) p.err(`${at}.worldClocks`, 'must be up to six time zones, like Europe/London');
     else out.worldClocks = list as string[];
   }
@@ -172,7 +187,7 @@ export function validateLayout(input: unknown, p: Problems, at = 'layout'): Layo
     const pa = `${at}.pages.${page}`;
     if (!PAGE_ID.test(page)) { p.err(pa, 'is not a valid page name'); continue; }
     if (Object.keys(out.pages).length >= MAX_PAGES) { p.err(`${at}.pages`, `can have at most ${MAX_PAGES} pages`); break; }
-    if (!Array.isArray(list) || list.length > 40) { p.err(pa, 'must be a list of at most 40 widgets'); continue; }
+    if (!Array.isArray(list) || list.length > 100) { p.err(pa, 'must be a list of at most 100 widgets'); continue; }
     const items: LayoutItem[] = [];
     list.forEach((it, i) => {
       const ia = `${pa}[${i}]`;
@@ -368,7 +383,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
     if (!isObj(input.controls)) p.err('controls', 'must be an object');
     else {
       const c = input.controls;
-      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam', 'gameKeys', 'fps'], 'controls', p);
+      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam', 'gameKeys', 'fps', 'screen', 'screenInput'], 'controls', p);
       let kill: ControlsConfig['kill'];
       if (c.kill !== undefined) {
         if (!isObj(c.kill)) p.err('controls.kill', 'must be an object');
@@ -408,7 +423,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
           power = clean({ enabled: bool(c.power.enabled, 'controls.power.enabled', p), actions });
         }
       }
-      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), docker: dockerCtl, power });
+      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), screen: bool(c.screen, 'controls.screen', p), screenInput: bool(c.screenInput, 'controls.screenInput', p), docker: dockerCtl, power });
     }
   }
 
@@ -581,7 +596,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^wifi\.(enabled|bind|port)$/, () => true],
     [/^adb\.path$/, () => true],
     [/^stats\.docker\.(enabled|command)$/, (n) => n !== false],
-    [/^controls\.(audio|nowPlaying|audioDevices|cameraAccess|steam|gameKeys)$/, (n) => n === true],
+    [/^controls\.(audio|nowPlaying|audioDevices|cameraAccess|steam|gameKeys|screen|screenInput)$/, (n) => n === true],
     [/^games\.per\.\d+\.(input|fps)$/, (n) => n === true],
     [/^games\.(custom|others)$/, (n) => Array.isArray(n) && n.length > 0],
     [/^controls\.docker\.enabled$/, (n) => n === true],
@@ -593,7 +608,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^stats\.deviceBatteries$/, (n) => n === true],
     [/^cameras\.path$/, () => true],
   ];
-  const NICE: Record<string, string> = { 'wifi.wake': 'let phones wake this PC', 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks' };
+  const NICE: Record<string, string> = { 'wifi.wake': 'let phones wake this PC', 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks', 'display.shortcutLook': 'shortcut buttons' };
   for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds', 'display', 'games'] as const) {
     const b = flat(before[area] ?? {}, area);
     const a = flat(after[area] ?? {}, area);

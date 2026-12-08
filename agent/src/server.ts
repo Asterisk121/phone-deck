@@ -1,4 +1,5 @@
 import { buttonKeys, gameExtras, hasAntiCheat, type GamesConfig, type PlayHistory } from './games.ts';
+import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
 import type { Steam } from './steam.ts';
@@ -59,6 +60,12 @@ export interface AgentOptions {
   steamWeb?: SteamWeb;
   /** live video from cameras on the local network (optional) */
   cameras?: CameraHub;
+  /** Mirror: this PC's screen as a picture stream, present only while controls.screen is on */
+  screen?: CameraHub;
+  /** false when there is no second display to show; asked before each viewing */
+  screenReady?: () => Promise<boolean>;
+  /** touch on the Screen page, present only while controls.screen and controls.screenInput are both on */
+  screenInput?: { send: (events: InputEvent[]) => void };
   /**
    * The settings page's API. Reachable only on the loopback listener and only with the admin key or a
    * settings session, never over Wi-Fi. Absent = the endpoints do not exist.
@@ -77,7 +84,7 @@ export interface AgentOptions {
     /** lists programs for the shortcut picker (tests pass a fake) */
     apps?: () => Promise<AppEntry[]> | AppEntry[];
     /** the USB tunnel: whether adb was found and which phones are plugged in (null = tunnel turned off) */
-    usb?: () => { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[] } | null;
+    usb?: () => { found: boolean; phones: string[]; problem?: string; waiting?: { serial: string; state: string }[]; sight?: string; app?: string } | null;
     /** fetches adb (winget, or Google's zip) and starts the USB tunnel; absent = no button */
     installAdb?: () => Promise<{ via: 'winget' | 'download' }>;
     /** Windows' own file and folder pickers on this PC, and the look through a folder for games */
@@ -155,6 +162,9 @@ export function createAgent(opts: AgentOptions): Agent {
   const values = new Map<string, string>();
   const notices = opts.notifications ?? new Notifications();
   let layoutSaves: number[] = [];
+  let inputHits: number[] = [];
+  let lastInputAudit = 0;
+  let lastLayoutSave = 0; // when a phone last saved the layout, for backing up once per arranging session
   let layoutCache: { at: number; layout: LayoutConfig | undefined; display: DisplayConfig | undefined; wake: boolean } | null = null;
   let lastPhone: { at: number; via: 'usb' | 'wifi' } | null = null;
   // pairing codes handed to a plugged-in phone; only a hash is kept, each works once
@@ -460,7 +470,16 @@ export function createAgent(opts: AgentOptions): Agent {
         const l = validateLayout(body.layout, pr);
         if (!l || pr.errors.length) return [400, { errors: pr.errors }];
         const S = opts.settings;
-        S.store.save({ ...S.store.load().config, layout: l }, { backup: false });
+        const cur = S.store.load().config;
+        // A phone saves after every edit while it arranges, and only ten backups are kept, so not every save is backed up:
+        // one at the start of an arranging session (no layout save for 5 minutes) captures the layout as it was before,
+        // and a big drop (a reset, or most tiles gone) is always backed up so it can be undone from History.
+        const visible = (x: typeof l | undefined) => Object.values(x?.pages ?? {}).reduce((n, list) => n + (list ?? []).filter((i) => !i.hidden).length, 0);
+        const changed = JSON.stringify(cur.layout ?? null) !== JSON.stringify(l);
+        const sessionStart = nowMs - lastLayoutSave > 5 * 60_000;
+        const bigDrop = visible(cur.layout) > 0 && (Object.keys(l.pages).length === 0 || visible(l) < visible(cur.layout) / 2);
+        S.store.save({ ...cur, layout: l }, { backup: changed && (sessionStart || bigDrop) });
+        lastLayoutSave = nowMs;
         layoutCache = null;
         layoutSaves.push(nowMs);
         audit.record(p.id, 'layout.save', Object.keys(l.pages).map((pg) => `${pg} ${(l.pages[pg] ?? []).filter((i) => !i.hidden).length}`).join(', ').slice(0, 300));
@@ -481,6 +500,8 @@ export function createAgent(opts: AgentOptions): Agent {
         const dsp = validateDisplay(body.display, pr);
         if (!dsp || pr.errors.length) return [400, { errors: pr.errors }];
         delete dsp.game; // what the game page shows is chosen in Settings on the PC, not from a phone
+        delete dsp.pills; // so is the pill row
+        delete dsp.shortcutLook; // and how shortcut buttons look
         const S = opts.settings;
         const cfg = S.store.load().config;
         const merged = { ...(cfg.display ?? {}), ...dsp };
@@ -551,6 +572,21 @@ export function createAgent(opts: AgentOptions): Agent {
       if (kind === 'panic') audit.record(p.id, 'audio.panic', body.panic ? 'muted everything' : 'restored');
       else if (nowMs - (auditThrottle.get(`audio.${kind}`) ?? 0) > 5_000) { auditThrottle.set(`audio.${kind}`, nowMs); audit.record(p.id, 'audio', kind); }
       return [200, { ok: true }];
+    }
+    if (m === 'POST' && path === '/api/screen/input') {
+      need(p, 'admin', 'device');
+      if (!opts.screenInput || !opts.screen) throw new HttpError(404, 'touch control is off on this PC');
+      const body = await readJson(req, 16 * 1024);
+      const events = cleanEvents(body.events);
+      const nowMs = Date.now();
+      inputHits = inputHits.filter((t) => nowMs - t < 1000);
+      if (inputHits.length >= 60) throw new HttpError(429, 'slow down');
+      inputHits.push(nowMs);
+      opts.screenInput.send(events);
+      // logged once per stretch of use, not for every touch
+      if (nowMs - lastInputAudit > 2 * 60_000) audit.record(p.id, 'screen.input', 'touch control on the second display');
+      lastInputAudit = nowMs;
+      return [200, { ok: true, n: events.length }];
     }
     if (m === 'GET' && path === '/api/camera-access') {
       need(p, 'admin', 'device');
@@ -1041,7 +1077,8 @@ export function createAgent(opts: AgentOptions): Agent {
         // a live settings session counts as admin (loopback only: this whole branch is skipped for Wi-Fi)
         if (!principal && token && opts.settings?.sessions.authenticate(token)) principal = { role: 'admin', id: 'settings' };
         if (!principal) {
-          limiter.fail();
+          // no key at all is not a guess
+          if (token) limiter.fail(Date.now(), token);
           audit.record('anonymous', 'auth.fail', `${req.method} ${(req.url ?? '').split('?')[0]}`);
           throw new HttpError(401, 'authentication required');
         }
@@ -1050,17 +1087,21 @@ export function createAgent(opts: AgentOptions): Agent {
       if (principal.role === 'device') lastPhone = { at: Date.now(), via: transport === 'lan' ? 'wifi' : 'usb' };
 
       // Live camera video: a long-lived response, so it is answered here instead of through route().
-      const cam = req.method === 'GET' ? /^\/api\/camera\/([a-z0-9-]{1,24})\/stream$/.exec(pathname) : null;
+      // The PC's own screen (Mirror) uses the same stream as a camera, from its own hub.
+      const isScreen = req.method === 'GET' && pathname === '/api/screen/stream';
+      const cam = isScreen ? (['', 'screen'] as RegExpExecArray) : req.method === 'GET' ? /^\/api\/camera\/([a-z0-9-]{1,24})\/stream$/.exec(pathname) : null;
       if (cam) {
         need(principal, 'admin', 'device');
-        if (!opts.cameras?.size) throw new HttpError(404, 'not found');
+        const hub = isScreen ? opts.screen : opts.cameras;
+        if (!hub?.size) throw new HttpError(404, isScreen ? 'screen sharing is off on this PC' : 'not found');
+        if (isScreen && opts.screenReady && !(await opts.screenReady())) throw new HttpError(404, 'this PC has no second display');
         const BOUNDARY = 'pbframe';
         let timer: NodeJS.Timeout | undefined;
         let ended = false;
         const finish = () => { if (ended) return; ended = true; if (timer) clearTimeout(timer); sub?.unsubscribe(); try { res.end(); } catch { /* closed */ } };
         const sub = (() => {
-          const r = opts.cameras!.subscribe(cam[1]!, (frame) => {
-            if (ended || res.writableLength > 1_000_000) return; // a slow phone just skips frames
+          const r = hub.subscribe(cam[1]!, (frame) => {
+            if (ended || res.writableLength > Math.max(300_000, frame.length * 2)) return; // a slow phone skips frames instead of falling behind
             if (!res.headersSent) {
               res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
             }
@@ -1071,12 +1112,12 @@ export function createAgent(opts: AgentOptions): Agent {
           return r.ok ? r : null;
         })();
         if (!sub) {
-          const busy = opts.cameras.list().some((c) => c.id === cam[1]);
+          const busy = hub.list().some((c) => c.id === cam[1]);
           throw new HttpError(busy ? 503 : 404, busy ? 'too many cameras are being watched, try again in a moment' : 'unknown camera');
         }
         if (!res.headersSent) res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         res.flushHeaders();
-        audit.record(principal.id, 'camera.view', cam[1]!);
+        audit.record(principal.id, isScreen ? 'screen.view' : 'camera.view', cam[1]!);
         req.on('close', finish);
         timer = setTimeout(finish, 10 * 60_000); // the phone reconnects if it is still watching
         timer.unref();

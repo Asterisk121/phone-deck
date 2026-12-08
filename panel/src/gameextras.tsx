@@ -4,7 +4,7 @@ import './gamepage.css';
 import { getGameHistory, getNow, getSteam, getSteamCover, getSteamWeb, launchSteam, nowControl, type GameHistory, type NowTrack, type State, type SteamGame, type SteamWebData } from './api';
 import { Tile } from './tiles';
 import { useVisible } from './devices';
-import { IconClose, IconPause, IconPlay, IconSkipBack, IconSkipNext } from './icons';
+import { IconClose, IconPause, IconPlay, IconSkipBack, IconSkipNext, IconStar } from './icons';
 
 const hm = (min: number) => (min < 60 ? `${Math.round(min)} min` : `${Math.floor(min / 60)} h ${Math.round(min % 60)} min`);
 
@@ -81,7 +81,14 @@ export function HistoryCard({ className = '' }: { className?: string }) {
 }
 
 const FAV = 'phonebox.gameFavs';
-const loadFavs = (): number[] => { try { const v = JSON.parse(localStorage.getItem(FAV) ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isFinite(x)) : []; } catch { return []; } };
+export const loadFavs = (): number[] => { try { const v = JSON.parse(localStorage.getItem(FAV) ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isFinite(x)) : []; } catch { return []; } };
+
+export const toggleFav = (id: number): number[] => {
+  const f = loadFavs();
+  const n = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
+  localStorage.setItem(FAV, JSON.stringify(n));
+  return n;
+};
 
 /** Every installed game: search, favourites first, download progress. Tap one to start it. */
 export function LibrarySheet({ onClose, onToast }: { onClose: () => void; onToast: (t: string, bad?: boolean) => void }) {
@@ -100,7 +107,7 @@ export function LibrarySheet({ onClose, onToast }: { onClose: () => void; onToas
     void (async () => { for (const g of games ?? []) { if (!live) return; if (!covers[g.id]) { const c = await getSteamCover(g.id); if (live && c) setCovers((m) => ({ ...m, [g.id]: c })); } } })();
     return () => { live = false; };
   }, [games?.length]);
-  const fav = (id: number) => setFavs((f) => { const n = f.includes(id) ? f.filter((x) => x !== id) : [...f, id]; localStorage.setItem(FAV, JSON.stringify(n)); return n; });
+  const fav = (id: number) => setFavs(toggleFav(id));
   const start = async (g: SteamGame) => { const ok = await launchSteam(g.id); onToast(ok ? `Starting ${g.name}…` : `Couldn't start ${g.name}`, !ok); if (ok) onClose(); };
   const list = (games ?? []).filter((g) => g.name.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => Number(favs.includes(b.id)) - Number(favs.includes(a.id)) || b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name));
@@ -114,7 +121,7 @@ export function LibrarySheet({ onClose, onToast }: { onClose: () => void; onToas
               {covers[g.id] ? <img src={covers[g.id]} alt="" /> : <span>{g.name}</span>}
               {g.download !== undefined && <em>{Math.round(g.download * 100)}%</em>}
             </button>
-            <button className="lib-fav" aria-pressed={favs.includes(g.id)} onClick={() => fav(g.id)} aria-label={`${favs.includes(g.id) ? 'Remove' : 'Add'} ${g.name} ${favs.includes(g.id) ? 'from' : 'to'} favourites`}>{favs.includes(g.id) ? '★' : '☆'}</button>
+            <button className="lib-fav" aria-pressed={favs.includes(g.id)} onClick={() => fav(g.id)} aria-label={`${favs.includes(g.id) ? 'Remove' : 'Add'} ${g.name} ${favs.includes(g.id) ? 'from' : 'to'} favourites`}><IconStar size={22} filled={favs.includes(g.id)} /></button>
           </div>
         ))}
         {games && !list.length && <p className="dim note">{q ? 'No game matches.' : 'No games installed.'}</p>}

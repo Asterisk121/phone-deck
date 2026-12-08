@@ -173,7 +173,8 @@ describe('shared display choices', () => {
     const st = (await (await call('GET', '/api/state', phone)).json()) as { display: unknown };
     assert.deepEqual(st.display, { clockFace: 'analog', worldClocks: ['Europe/London', 'Asia/Tokyo'], clock24: false });
     assert.deepEqual(store.load().config.display, { clockFace: 'analog', worldClocks: ['Europe/London', 'Asia/Tokyo'], clock24: false });
-    for (const bad of [{ clockFace: 'sundial' }, { worldClocks: ['Mars/Olympus'] }, { worldClocks: Array(7).fill('UTC') }, { shortcuts: [] }]) {
+    assert.equal((await call('POST', '/api/display', phone, { display: { worldClocks: ['Asia/Kolkata@Chennai'] } })).status, 200);
+    for (const bad of [{ worldClocks: ['Mars/Olympus@Chennai'] }, { clockFace: 'sundial' }, { worldClocks: ['Mars/Olympus'] }, { worldClocks: Array(7).fill('UTC') }, { shortcuts: [] }]) {
       assert.equal((await call('POST', '/api/display', phone, { display: bad })).status, 400, JSON.stringify(bad));
     }
     await agent.close();

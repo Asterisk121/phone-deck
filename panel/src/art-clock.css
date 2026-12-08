@@ -6,18 +6,6 @@
 .analog .a-sq, .analog .a-sq2, .analog .a-enso, .analog .a-num { display: none; }
 .analog { overflow: visible; }
 
-/* ---------------- Ink Wash: a brush circle that is never closed, four dots, hands in thick and thin brush strokes ---------------- */
-:root[data-theme="ink"] .analog .a-ring { display: none; }
-:root[data-theme="ink"] .analog .a-enso { display: block; fill: none; stroke: var(--tile-fg); stroke-width: 5; stroke-linecap: round; opacity: .9; }
-:root[data-theme="ink"] .analog .a-tick:not(.major) { display: none; }
-:root[data-theme="ink"] .analog .a-tick.major { stroke-width: 4.2; stroke-linecap: round; opacity: .8; }
-:root[data-theme="ink"] .analog .a-hand.h { stroke-width: 5.5; }
-:root[data-theme="ink"] .analog .a-hand.m { stroke-width: 3; }
-:root[data-theme="ink"] .analog .a-hand.s { stroke-width: 1.4; }
-:root[data-theme="ink"] .analog .a-pin { r: 4.5; }
-:root[data-theme="ink"] .dial .d-track { stroke-width: 4; opacity: .7; }
-:root[data-theme="ink"] .dial .d-past { stroke-width: 7; }
-
 /* ---------------- Surreal: the face melts. It sags and stretches from its top edge, and only 12 and 6 are numbered ---------------- */
 
 

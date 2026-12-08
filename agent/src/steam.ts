@@ -9,7 +9,8 @@ import type { OtherGame } from './games.ts';
  * Steam games on this PC, read only from Steam's own local files: no Steam login, no web API, nothing sent
  * anywhere. Off until the owner turns on "Steam games" in Settings (controls.steam).
  * - the library: steamapps/libraryfolders.vdf, then each library's appmanifest_<id>.acf
- * - the running game: HKCU\Software\Valve\Steam\RunningAppID
+ * - the running game: HKCU\Software\Valve\Steam\RunningAppID, or Running = 1 under HKCU\Software\Valve\Steam\Apps\<id>
+ *   (Steam does not always fill in the first), and only while one of the game's own programs is really there
  * - cover art: appcache/librarycache/<id>/library_600x900.jpg (newer Steam puts it one folder deeper)
  */
 export interface SteamGame {
@@ -51,6 +52,22 @@ const realReg: RegRead = (key, value) => new Promise((resolve) => {
   });
 });
 
+/** The games Steam itself marks as running, whatever RunningAppID says. */
+const realRunningApps = () => new Promise<number[]>((resolve) => {
+  if (process.platform !== 'win32') return resolve([]);
+  execFile('reg.exe', ['query', 'HKCU\\Software\\Valve\\Steam\\Apps', '/s', '/v', 'Running'], { windowsHide: true, timeout: 4000, maxBuffer: 1024 * 1024 }, (err, out) => resolve(err ? [] : parseRunningApps(String(out))));
+});
+export function parseRunningApps(out: string): number[] {
+  const ids: number[] = [];
+  let id = 0;
+  for (const line of out.split(/\r?\n/)) {
+    const key = /\\Apps\\(\d{1,10})\s*$/.exec(line);
+    if (key) id = Number(key[1]);
+    else if (id && /^\s+Running\s+REG_DWORD\s+0x1\s*$/.test(line)) ids.push(id);
+  }
+  return ids;
+}
+
 /** Steam's text format (VDF): nested "key" "value" pairs and "key" { ... } blocks. */
 export function parseVdf(text: string): Record<string, unknown> {
   const tokens = text.match(/"(?:[^"\\]|\\.)*"|[{}]/g) ?? [];
@@ -83,14 +100,16 @@ export class Steam {
   private readonly others: OtherGame[];
   private readonly see: ((g: { id: number; name: string } | null) => number) | null;
   private readonly running: () => Promise<Set<string>>;
+  private readonly apps: () => Promise<number[]>;
   private readonly iconOf: ((path: string) => Promise<string | null>) | null;
 
-  constructor(o: { reg?: RegRead; root?: string; others?: OtherGame[]; see?: (g: { id: number; name: string } | null) => number; running?: () => Promise<Set<string>>; icon?: (path: string) => Promise<string | null> } = {}) {
+  constructor(o: { reg?: RegRead; root?: string; others?: OtherGame[]; see?: (g: { id: number; name: string } | null) => number; running?: () => Promise<Set<string>>; apps?: () => Promise<number[]>; icon?: (path: string) => Promise<string | null> } = {}) {
     this.iconOf = o.icon ?? null;
     this.reg = o.reg ?? realReg;
     this.others = o.others ?? [];
     this.see = o.see ?? null;
     this.running = o.running ?? runningPrograms;
+    this.apps = o.apps ?? (o.reg ? async () => [] : realRunningApps);
     if (o.root) this.rootCache = { at: Infinity, root: o.root };
   }
 
@@ -153,6 +172,15 @@ export class Steam {
     if (running) {
       const programs = gamePrograms(this.dirs.get(running));
       if (programs.size) { const names = await this.running(); if (names.size && ![...programs].some((x) => names.has(x))) running = 0; }
+    }
+    // Steam can also leave it at 0 while a game runs; its own mark on the game, with the game's program there, is enough
+    if (!running && games.length) {
+      const marked = new Set(await this.apps());
+      const likely = games.filter((g) => g.installed && marked.has(g.id) && !/wallpaper engine/i.test(g.name));
+      if (likely.length) {
+        const names = await this.running();
+        running = likely.find((g) => [...gamePrograms(this.dirs.get(g.id))].some((x) => names.has(x)))?.id ?? 0;
+      }
     }
     if (this.others.length) {
       for (const o of this.others) games.push({ id: o.id, name: o.name, lastPlayed: 0, installed: existsSync(o.path) });

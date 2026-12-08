@@ -1,3 +1,4 @@
+import { IconChevronLeft, IconChevronRight } from '../icons';
 import { GameParts, GameSettings } from './GameSettings';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GRID_COLS, MAX_COLS, MAX_PAGES, MAX_ROWS, metaFor, newPageId, pageTitle, resolveFull, spanLabel, spanOf, WIDGETS, withSpan, type Cfg, type Item, type OptionValue, type PageId, type Span, type WidgetMeta } from '../catalog';
@@ -228,8 +229,8 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
       {onGame ? <GameLayout d={d} set={set} preview={preview} idle={gameIdle} setIdle={setGameIdle} /> : (<>
       <div className="lay-pagebar">
         <input className="lay-name" type="text" maxLength={20} aria-label="Page name" value={res.names[page] ?? ''} placeholder={`Name this page (${title(page)})`} onChange={(e) => renamePage(e.target.value)} />
-        <button className="btn quiet" disabled={order.indexOf(page) === 0} onClick={() => shiftPage(-1)} aria-label="Move this page earlier">‹ Earlier</button>
-        <button className="btn quiet" disabled={order.indexOf(page) === order.length - 1} onClick={() => shiftPage(1)} aria-label="Move this page later">Later ›</button>
+        <button className="btn quiet" disabled={order.indexOf(page) === 0} onClick={() => shiftPage(-1)} aria-label="Move this page earlier"><IconChevronLeft size={16} />Earlier</button>
+        <button className="btn quiet" disabled={order.indexOf(page) === order.length - 1} onClick={() => shiftPage(1)} aria-label="Move this page later">Later<IconChevronRight size={16} /></button>
         <button className="btn quiet" disabled={order.length <= 1} onClick={() => (confirmDelete ? deletePage() : (setConfirmDelete(true), window.setTimeout(() => setConfirmDelete(false), 4000)))}>{confirmDelete ? 'Click again to delete' : 'Delete page'}</button>
         <span className="lay-spacer" />
         <div className="lay-add">

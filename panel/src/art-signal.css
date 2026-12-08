@@ -1,0 +1,115 @@
+/*
+ * Signal: after a small square handheld's screen. Near-black navy, flat solid panels (coral, green and near-black, each in several shades; no blue),
+ * tight corners with a hairline, tiny spaced capitals as titles, squared wide numerals in warm white, and meters made of blocks.
+ * Flat on purpose: no blur and no glows, so it stays smooth on an old phone.
+ */
+@font-face { font-family: "Orbitron"; font-style: normal; font-display: swap; font-weight: 400 900; src: url("./fonts/orbitron.woff2") format("woff2"); }
+
+:root[data-theme="signal"] {
+  color-scheme: dark;
+  /* three families only: coral, green, near-black; and a warm white */
+  --c1: #3a1a14; --c2: #6e2b20; --c3: #a8432f; --c4: #e0603f; --c5: #f58a63; --c6: #ffc0a8;
+  --g1: #0c241d; --g2: #12352b; --g3: #1b4a3b; --g4: #2a6b55; --g5: #5fae91; --g6: #b5ded0;
+  --n1: #0d0c0e; --n2: #18171a; --n3: #222024; --n4: #2e2b31; --n5: #46424a;
+  --paper: #efece6;
+  --bg: var(--n1); --surface: var(--n2); --surface-2: var(--n3); --raised: var(--n4); --press: #39363d; --line: #312e35; --bar: #121114;
+  --text: var(--paper); --muted: #a8a4a6; --data: #d3cfca;
+  --accent: var(--c5); --accent-solid: var(--c5); --on-accent: #1d0d08; --accent-soft: rgba(245, 138, 99, .18); --accent-soft-fg: var(--c6); --focus: var(--c6);
+  --good: var(--g5); --warn: #f2c14b; --bad: #ff6b5a;
+  --good-bg: var(--g2); --warn-bg: #352a10; --bad-bg: var(--c1);
+  --good-fg: var(--g6); --warn-fg: #f8dc92; --bad-fg: var(--c6);
+  --track: rgba(255, 255, 255, .11); --field-bg: #121114; --field-line: var(--n5); --switch-off: var(--n5);
+  --scrim: rgba(6, 5, 7, .76); --toast-bg: var(--n4); --night-bg: #000000;
+  --disabled-bg: #161518; --disabled-fg: #807c80; --danger-key: var(--c2); --danger-key-fg: var(--c6); --hold-fill: #ff6b5a;
+  --r: 12px; --r-key: 8px; --r-btn: 8px; --r-chip: 8px;
+  --font: "Manrope", system-ui, sans-serif;
+  --font-num: "Orbitron", "Manrope", sans-serif;
+  --num-weight: 700; --clock-weight: 800; --label-weight: 700; --stretch: 100%;
+  --clock-bg: var(--g3); --clock-fg: var(--paper);
+  --tile-bg: var(--n2); --tile-fg: var(--paper); --tile-label: var(--c5); --tile-data: var(--data);
+  --tile-track: rgba(255, 255, 255, .11); --tile-fill: var(--c5); --tile-warn: var(--warn); --tile-crit: var(--bad);
+  --tile-key: rgba(255, 255, 255, .07); --tile-key-fg: var(--paper); --tile-key-press: rgba(255, 255, 255, .16);
+  --tile-live: var(--c5); --plate: rgba(0, 0, 0, .22); --plate-edge: inset 0 0 0 1px rgba(255, 255, 255, .06);
+  --tile-sheen: none; --tile-edge: inset 0 0 0 1px rgba(239, 236, 230, .1); --key-edge: inset 0 0 0 1px rgba(255, 255, 255, .09);
+  --primary-bg: var(--accent-solid); --card-sheen: none; --bg-sheen: none;
+  --lamp-warn: var(--warn); --lamp-crit: var(--bad);
+}
+
+/* panels take a shade by subject */
+:root[data-theme="signal"] .tile[data-tone="time"] { --tile-bg: var(--g2); --tile-label: var(--g6); --tile-data: #dcebe4; --tile-fill: var(--g5); }
+:root[data-theme="signal"] .tile[data-tone="sky"] { --tile-bg: var(--c2); --tile-label: var(--c6); --tile-data: #ffe3da; --tile-fill: var(--c5); }
+:root[data-theme="signal"] .tile[data-tone="prayer"] { --tile-bg: var(--g1); --tile-label: var(--g5); --tile-fill: var(--g5); }
+:root[data-theme="signal"] .tile[data-tone="actions"] { --tile-bg: var(--n2); }
+:root[data-theme="signal"] .tile.clock { --tile-bg: var(--g3); --tile-label: var(--g6); --tile-data: #d5eae1; --tile-fill: var(--g5);
+  --tile-sheen: repeating-linear-gradient(135deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 6px); }
+
+/* titles: tiny spaced capitals */
+:root[data-theme="signal"] .tile > h3 .tl, :root[data-theme="signal"] .label { text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; font-weight: 700; }
+
+
+/* squared numerals */
+:root[data-theme="signal"] :is(.big, .clock .time) { font-family: var(--font-num); letter-spacing: 0; }
+:root[data-theme="signal"] .big { color: var(--paper); font-weight: 700; }
+:root[data-theme="signal"] .clock .time { color: var(--paper); font-weight: 800; }
+:root[data-theme="signal"] .clock .date { text-transform: uppercase; letter-spacing: .12em; font-size: .875rem; }
+
+/* meters made of blocks: the gaps are painted over the bar, so they keep their size however full it is */
+:root[data-theme="signal"] .meter { position: relative; height: 10px; border-radius: 1px; background: var(--tile-track); overflow: hidden; }
+:root[data-theme="signal"] .meter > span { border-radius: 0; }
+:root[data-theme="signal"] .meter::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 6px, var(--tile-bg) 6px 9px); }
+
+/* keys: solid bands stepping through the shades */
+:root[data-theme="signal"] .shortcut:not(.danger) { background: var(--c5); color: #1d0d08; box-shadow: none; }
+:root[data-theme="signal"] .shortcut:nth-child(5n+2):not(.danger) { background: var(--g3); color: var(--paper); }
+:root[data-theme="signal"] .shortcut:nth-child(5n+3):not(.danger) { background: var(--c3); color: #fff3ee; }
+:root[data-theme="signal"] .shortcut:nth-child(5n+4):not(.danger) { background: var(--g2); color: var(--g6); }
+:root[data-theme="signal"] .shortcut:nth-child(5n):not(.danger) { background: var(--n4); color: var(--paper); }
+:root[data-theme="signal"] .shortcut:not(.danger):active { filter: brightness(1.2); }
+
+:root[data-theme="signal"] .pager i { border-radius: 1px; }
+:root[data-theme="signal"] .pill { border-radius: 8px; }
+:root[data-theme="signal"] .np-art { border-radius: 6px; }
+:root[data-theme="signal"] :is(.sheet, .modal) h2 { text-transform: uppercase; letter-spacing: .1em; font-size: 1rem; }
+
+/* ================= motion: dots, blocks and wireframes, moved in steps like a small screen. transform and opacity only ================= */
+:root[data-theme="signal"] .amb::before, :root[data-theme="signal"] .amb::after { content: ""; position: absolute; inset: auto; width: auto; height: auto; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; transform: none; animation: none; -webkit-mask: none; mask: none; clip-path: none; }
+@keyframes sg-cell-x { to { transform: translateX(28px); } }
+@keyframes sg-cell-y { to { transform: translateY(28px); } }
+@keyframes sg-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: .2; } }
+@keyframes sg-rows { 0% { transform: scaleY(.3); } 20% { transform: scaleY(.8); } 40% { transform: scaleY(.5); } 60% { transform: scaleY(1); } 80% { transform: scaleY(.65); } 100% { transform: scaleY(.3); } }
+@keyframes sg-wire { 0% { transform: scale(.25); opacity: 0; } 15% { opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes sg-turn { to { transform: rotate(360deg); } }
+@keyframes sg-sweep { from { transform: translateX(-110%); } to { transform: translateX(340%); } }
+@keyframes sg-run { to { transform: translateX(-48px); } }
+@keyframes sg-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+:root[data-theme="signal"] .tile > .amb.amb-sweep::before { top: 0; bottom: 0; left: 0; width: 34%; background: radial-gradient(circle, color-mix(in srgb, var(--g6) 34%, transparent) 1.4px, transparent 2.0px) 0 0 / 12px 12px; animation: sg-sweep 8s steps(34) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-sweep::after { right: 12px; top: 12px; width: 78px; height: 5px; background: repeating-linear-gradient(90deg, var(--c5) 0 5px, transparent 5px 8px); animation: sg-fill 10s steps(10) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-scan::before { left: 8px; width: 42%; bottom: 8px; height: 40%; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 48%, transparent) 0 7px, transparent 7px 11px); -webkit-mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); transform-origin: bottom; animation: sg-rows 2.6s steps(2) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-scan::after { right: 8px; width: 46%; bottom: 8px; height: 52%; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 48%, transparent) 0 7px, transparent 7px 11px); -webkit-mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); transform-origin: bottom; opacity: .6; animation: sg-rows 3.4s steps(2) -1.7s infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-ticker::before { left: 8px; width: 42%; bottom: 8px; height: 40%; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 48%, transparent) 0 7px, transparent 7px 11px); -webkit-mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); transform-origin: bottom; animation: sg-rows 2.6s steps(2) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-ticker::after { right: 8px; width: 46%; bottom: 8px; height: 52%; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 48%, transparent) 0 7px, transparent 7px 11px); -webkit-mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); mask: repeating-linear-gradient(0deg, #000 0 6px, transparent 6px 9px); transform-origin: bottom; opacity: .6; animation: sg-rows 3.4s steps(2) -1.7s infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-ripple::before, :root[data-theme="signal"] .tile > .amb.amb-ripple::after, :root[data-theme="signal"] .tile > .amb.amb-ring::before, :root[data-theme="signal"] .tile > .amb.amb-ring::after { right: 10px; bottom: 10px; width: 62px; height: 62px; border: 1px dashed color-mix(in srgb, var(--tile-fill) 70%, transparent); border-radius: 8px; animation: sg-wire 3.6s steps(18) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-ripple::after, :root[data-theme="signal"] .tile > .amb.amb-ring::after { animation-delay: -1.8s; }
+:root[data-theme="signal"] .tile > .amb.amb-fan::before { right: -14px; bottom: -14px; width: 84px; height: 84px; border: 2px solid color-mix(in srgb, var(--tile-fill) 34%, transparent); border-radius: 10px; animation: sg-turn 6s steps(24) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-fan::after { right: 8px; bottom: 8px; width: 40px; height: 40px; border: 1px dashed color-mix(in srgb, var(--tile-fill) 60%, transparent); border-radius: 6px; animation: sg-turn 4s steps(16) infinite reverse; }
+:root[data-theme="signal"] .tile > .amb.amb-flow::before { left: 0; right: -48px; bottom: 16px; height: 6px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 55%, transparent) 0 10px, transparent 10px 14px, color-mix(in srgb, var(--tile-fill) 25%, transparent) 14px 20px, transparent 20px 48px); animation: sg-run 1.4s steps(8) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-flow::after { left: 0; right: -48px; bottom: 28px; height: 6px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 28%, transparent) 0 6px, transparent 6px 48px); animation: sg-run 2.4s steps(12) infinite reverse; }
+:root[data-theme="signal"] .tile > .amb.amb-beat::before { left: 0; right: -48px; bottom: 16px; height: 6px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 55%, transparent) 0 10px, transparent 10px 14px, color-mix(in srgb, var(--tile-fill) 25%, transparent) 14px 20px, transparent 20px 48px); animation: sg-run 1.4s steps(8) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-beat::after { left: 0; right: -48px; bottom: 28px; height: 6px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 28%, transparent) 0 6px, transparent 6px 48px); animation: sg-run 2.4s steps(12) infinite reverse; }
+:root[data-theme="signal"] .tile > .amb.amb-wx-sun::before { right: -20px; top: -20px; width: 140px; height: 140px; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fill) 60%, transparent) 2.2px, transparent 2.8000000000000003px) 0 0 / 14px 14px; -webkit-mask: radial-gradient(closest-side, #000 50%, transparent); mask: radial-gradient(closest-side, #000 50%, transparent); animation: sg-turn 40s steps(120) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-wx-sun::after { right: 14px; top: 14px; width: 10px; height: 10px; background: var(--tile-fill); animation: sg-blink 2s steps(1) infinite; }
+:root[data-theme="signal"] .tile > .amb:is(.amb-wx-cloud, .amb-wx-fog, .amb-haze, .amb-globe)::before { inset: -28px 0 0 -28px; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 28%, transparent) 1.8px, transparent 2.4px) 0 0 / 14px 14px; -webkit-mask: linear-gradient(200deg, #000, transparent 70%); mask: linear-gradient(200deg, #000, transparent 70%); animation: sg-cell-x 2.4s steps(4) infinite; }
+:root[data-theme="signal"] .tile > .amb:is(.amb-wx-fog, .amb-haze)::after { left: -28px; right: 0; bottom: 10px; height: 30px; background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--tile-fill) 20%, transparent) 0 3px, transparent 3px 10px); animation: sg-cell-x 3.6s steps(7) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-globe::after { inset: -28px 0 0 -28px; background: linear-gradient(color-mix(in srgb, var(--tile-fill) 12%, transparent) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, color-mix(in srgb, var(--tile-fill) 12%, transparent) 1px, transparent 1px) 0 0 / 28px 28px; animation: sg-cell-x 7s linear infinite; }
+:root[data-theme="signal"] .tile > .amb:is(.amb-wx-rain, .amb-wx-storm)::before { inset: -28px 0 0 0; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--c6) 55%, transparent) 0 2px, transparent 2px 14px); -webkit-mask: linear-gradient(#000 0 9px, transparent 9px) 0 0 / 100% 28px; mask: linear-gradient(#000 0 9px, transparent 9px) 0 0 / 100% 28px; animation: sg-cell-y .8s steps(4) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-wx-storm::after { inset: 0; background: var(--c6); opacity: 0; animation: pb-flash 9s steps(1, end) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-wx-snow::before { inset: -28px 0 0 0; background: radial-gradient(circle, color-mix(in srgb, var(--paper) 70%, transparent) 2.4px, transparent 3.0px) 0 0 / 28px 28px; animation: sg-cell-y 3.2s steps(8) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-stars::before { inset: 0; background: radial-gradient(circle, color-mix(in srgb, var(--paper) 55%, transparent) 1.6px, transparent 2.2px) 0 0 / 46px 46px; animation: sg-blink 2.8s steps(1) infinite; }
+:root[data-theme="signal"] .tile > .amb.amb-stars::after { inset: 23px 0 0 23px; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fill) 55%, transparent) 1.6px, transparent 2.2px) 0 0 / 46px 46px; animation: sg-blink 2.8s steps(1) -1.4s infinite; }
+
+/* a live square beside every title, and clock digits that print in from the top */
+:root[data-theme="signal"] .tile.live > h3::after { content: ""; width: 5px; height: 5px; margin-left: 7px; flex: none; align-self: center; background: var(--tile-fill); animation: sg-blink 1.6s steps(1) infinite; }
+@keyframes sg-print { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+:root[data-theme="signal"] .flap.turn { animation: sg-print .32s steps(5) both; }
+:root[data-turning][data-theme="signal"] .tile.live > h3::after { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { :root[data-theme="signal"] .tile.live > h3::after, :root[data-theme="signal"] .flap.turn { animation: none; } }

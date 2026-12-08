@@ -98,12 +98,12 @@
 /* ---- the looping patterns move as layers (transform), not by sliding their background, so nothing repaints each frame.
    Each layer is one pattern period larger on the side it moves away from, so the loop has no seam; fades that must stay
    still live on the .amb box itself. Graphite only: the other styles draw these ambients their own way. ---- */
-:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) :is(.amb-wx-rain, .amb-wx-storm) { -webkit-mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); }
-:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) :is(.amb-wx-rain, .amb-wx-storm)::before { inset: -80px -40px 0 0; -webkit-mask: none; mask: none; }
+:root:not([data-theme="glaze"]):not([data-theme="matrix"]) :is(.amb-wx-rain, .amb-wx-storm) { -webkit-mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); mask: linear-gradient(transparent, #000 40%, #000 80%, transparent); }
+:root:not([data-theme="glaze"]):not([data-theme="matrix"]) :is(.amb-wx-rain, .amb-wx-storm)::before { inset: -80px -40px 0 0; -webkit-mask: none; mask: none; }
 @keyframes pb-rain { to { transform: translate(-40px, 80px); } }
 /* snow: two flake layers falling at different speeds, one on each pseudo element */
-:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) .amb-wx-snow::before { inset: -120px 0 0 -18px; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 55%, transparent) 1.6px, transparent 2.4px) 0 0 / 38px 38px; }
-:root:not([data-theme="ink"]):not([data-theme="glaze"]):not([data-theme="matrix"]) .amb-wx-snow::after { inset: -150px -26px 0 0; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 35%, transparent) 1.2px, transparent 2px) 14px 20px / 57px 57px; animation: pb-snow-b 9s linear infinite; }
+:root:not([data-theme="glaze"]):not([data-theme="matrix"]) .amb-wx-snow::before { inset: -120px 0 0 -18px; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 55%, transparent) 1.6px, transparent 2.4px) 0 0 / 38px 38px; }
+:root:not([data-theme="glaze"]):not([data-theme="matrix"]) .amb-wx-snow::after { inset: -150px -26px 0 0; background: radial-gradient(circle, color-mix(in srgb, var(--tile-fg) 35%, transparent) 1.2px, transparent 2px) 14px 20px / 57px 57px; animation: pb-snow-b 9s linear infinite; }
 @keyframes pb-snow { to { transform: translate(18px, 120px); } }
 @keyframes pb-snow-b { to { transform: translate(-26px, 150px); } }
 /* network flow (Graphite and Glazed Tile): the fade sits on the box, the two dotted columns slide one dot spacing */

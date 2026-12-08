@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { zoneCity, zoneId } from './settings';
 import type { MediaAction, PowerAction, Shortcut, State } from './api';
 import { HoldButton } from './HoldButton';
 import { AnalogClock, MessagesTile, NoticeChips, PhoneBatteryTile, ProgressTile, TrendsTile, wordTime } from './extras';
@@ -265,7 +266,7 @@ export function WeatherTile({ state, compact, className = '' }: { state: State; 
         <WeatherIcon kind={w.text} size={compact ? 36 : 44} />
         <div>
           <div className="big">{w.temp}{deg}</div>
-          <div className="dim">{w.text}{w.high !== null && w.low !== null ? ` · ${w.low}–${w.high}${deg}` : ''}</div>
+          <div className="dim">{w.text}{w.high !== null && w.low !== null ? ` · ${w.low}\u2060–\u2060${w.high}${deg}` : ''}</div>
         </div>
       </div>
       {!compact && (
@@ -341,10 +342,10 @@ export function WorldClocks({ zones, clock24, className = '', limit, cols = fals
       <div className={cols ? 'zones' : undefined} style={cols ? undefined : { display: 'contents' }}>
       {zones.slice(0, limit ?? zones.length).map((z) => {
         const t = new Date();
-        const there = zoneNow(z).date;
-        const label = (z.split('/').pop() ?? z).replace(/_/g, ' ');
-        const time = t.toLocaleTimeString([], { timeZone: z, hour: '2-digit', minute: '2-digit', hour12: !clock24 });
-        const day = there !== here ? t.toLocaleDateString([], { timeZone: z, weekday: 'short' }) : '';
+        const there = zoneNow(zoneId(z)).date;
+        const label = zoneCity(z);
+        const time = t.toLocaleTimeString([], { timeZone: zoneId(z), hour: '2-digit', minute: '2-digit', hour12: !clock24 });
+        const day = there !== here ? t.toLocaleDateString([], { timeZone: zoneId(z), weekday: 'short' }) : '';
         if (cols) return <div className="zone" key={z}><small>{label}{day && ` · ${day}`}</small><span className="t">{time}</span></div>;
         return (
           <div className="row" key={z}>
@@ -503,6 +504,12 @@ export function FitRows({ layout, weights }: { layout: ReactNode[][]; weights?: 
 }
 
 // ------------------------------------------------------------------------------------------- pages
+/** "Asr 15:12", the next prayer, for the pill row. */
+export function nextPrayer(p: NonNullable<State['prayer']>, clock24: boolean): string {
+  const now = zoneNow(p.tz);
+  const next = PRAYERS.filter(([k]) => k !== 'sunrise').find(([k]) => Number(p.times[k].slice(0, 2)) * 60 + Number(p.times[k].slice(3, 5)) > now.minutes) ?? PRAYERS[0];
+  return `${next[1]} ${hm(p.times[next[0]], clock24)}`;
+}
 export const prayerShows = (p: NonNullable<State['prayer']>) => zoneNow(p.tz).date === p.date;
 
 const FIT_QUERY = '(orientation: landscape) and (max-height: 600px)';
@@ -724,7 +731,7 @@ function InfoFit({ s, clock24, clocks, vh, onDismissNotice, onClearNotices }: { 
     ...cur.slice(0, nCur).map((r) => ({ k: r.symbol, v: <>{money(r.rate)}</> })),
     ...cry.slice(0, nCry).map((c) => ({
       k: c.id,
-      v: <>{money(c.price)}{c.change24h !== null && <span className={c.change24h >= 0 ? 'up' : 'down'} style={{ marginLeft: 6 }}>{c.change24h >= 0 ? '↑' : '↓'}{Math.abs(c.change24h)}%</span>}</>,
+      v: <>{money(c.price)}{c.change24h !== null && <span className={c.change24h >= 0 ? 'up' : 'down'} style={{ marginLeft: 6 }}>{c.change24h >= 0 ? <IconArrowUp size={14} label="Up" /> : <IconArrowDown size={14} label="Down" />}{Math.abs(c.change24h)}%</span>}</>,
     })),
   ];
   if (market.length) {

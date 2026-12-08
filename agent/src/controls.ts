@@ -45,6 +45,10 @@ export interface ControlsConfig {
   steam?: boolean;
   /** game shortcut buttons: screenshot, clip, overlay, Discord mute (fixed key chords, default off) */
   gameKeys?: boolean;
+  /** Mirror: the phone may watch this PC's screen (live, only while someone is looking) */
+  screen?: boolean;
+  /** touch on the Screen page moves and clicks the mouse on the second display */
+  screenInput?: boolean;
   /** FPS on the game page, measured by Intel's PresentMon while a Steam game runs (default off) */
   fps?: boolean;
   /** power buttons for the PC (default off): which of shutdown, restart, sleep and lock the phone may use (default: all four once enabled) */
@@ -124,6 +128,8 @@ export class PcControls {
   private dockerTimes: number[] = [];
   private readonly audioOn: boolean;
   private readonly cameraOn: boolean;
+  private readonly screenOn: boolean;
+  private readonly screenInputOn: boolean;
   private readonly dockerOn: boolean;
   private readonly steamOn: boolean;
   private readonly gameKeysOn: boolean;
@@ -160,6 +166,8 @@ export class PcControls {
     this.confirmMs = o.confirmMs ?? 5000;
     this.audioOn = o.config.audio === true;
     this.cameraOn = o.config.cameraAccess === true && !!o.cameraAccess;
+    this.screenOn = o.config.screen === true;
+    this.screenInputOn = this.screenOn && o.config.screenInput === true;
     this.dockerOn = o.config.docker?.enabled === true;
     this.steamOn = o.config.steam === true;
     this.gameKeysOn = o.config.gameKeys === true;
@@ -177,8 +185,8 @@ export class PcControls {
   }
 
   /** What the panel may offer. */
-  get info(): { media: boolean; kill: boolean; audio: boolean; cameraAccess: boolean; docker: boolean; power?: PowerAction[]; nowPlaying?: boolean; audioDevices?: boolean; steam?: boolean; gameKeys?: boolean } {
-    return { media: this.mediaOn, kill: this.killOn, audio: this.audioOn, cameraAccess: this.cameraOn, docker: this.dockerOn, ...(this.powerActions ? { power: POWER_ACTIONS.filter((a) => this.powerActions!.has(a)) } : {}), ...(this.nowOn ? { nowPlaying: true } : {}), ...(this.devicesOn ? { audioDevices: true } : {}), ...(this.steamOn ? { steam: true } : {}), ...(this.gameKeysOn ? { gameKeys: true } : {}) };
+  get info(): { media: boolean; kill: boolean; audio: boolean; cameraAccess: boolean; docker: boolean; power?: PowerAction[]; nowPlaying?: boolean; audioDevices?: boolean; steam?: boolean; gameKeys?: boolean; screen?: boolean; screenInput?: boolean } {
+    return { media: this.mediaOn, kill: this.killOn, audio: this.audioOn, cameraAccess: this.cameraOn, docker: this.dockerOn, ...(this.powerActions ? { power: POWER_ACTIONS.filter((a) => this.powerActions!.has(a)) } : {}), ...(this.nowOn ? { nowPlaying: true } : {}), ...(this.devicesOn ? { audioDevices: true } : {}), ...(this.steamOn ? { steam: true } : {}), ...(this.gameKeysOn ? { gameKeys: true } : {}), ...(this.screenOn ? { screen: true } : {}), ...(this.screenInputOn ? { screenInput: true } : {}) };
   }
 
   /** Stops the helpers (on shutdown). Closing the sound helper's input makes it re-mute a microphone held open by push-to-talk. */

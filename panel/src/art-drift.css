@@ -1,0 +1,70 @@
+/*
+ * Frosted Glass, the Drift wallpaper (the default): a slow field of soft light with a fine grain.
+ * Cheap on purpose, this runs all day on an old phone: plain gradients moved only with transform, and no backdrop blur
+ * while the light moves (it would redraw every frame, and the light is already soft). The light stops for reduced motion
+ * and is gone while the phone is a second monitor.
+ */
+:root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) {
+  --bg: #07080d; --bg-sheen: none; --tile-bg: rgba(20, 22, 36, .42); --clock-bg: transparent;
+}
+:root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) :is(.tile, .card, .toast, .bar) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) .card { background: var(--card-sheen), rgba(20, 22, 36, .55); }
+
+/* the light: two soft layers, larger than the screen, drifting against each other */
+:root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) body::before, :root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) body::after {
+  content: ""; position: fixed; inset: -30%; z-index: -1; pointer-events: none;
+}
+:root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) body::before {
+  background:
+    radial-gradient(34% 40% at 30% 34%, rgba(112, 96, 230, .6), transparent 70%),
+    radial-gradient(30% 36% at 72% 66%, rgba(36, 150, 170, .46), transparent 70%),
+    radial-gradient(26% 32% at 68% 28%, rgba(190, 90, 160, .36), transparent 70%);
+  animation: drift-a 46s ease-in-out infinite alternate;
+}
+:root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) body::after {
+  background:
+    radial-gradient(30% 34% at 36% 70%, rgba(50, 100, 220, .42), transparent 70%),
+    radial-gradient(22% 28% at 58% 46%, rgba(150, 170, 255, .2), transparent 70%);
+  animation: drift-b 62s ease-in-out infinite alternate;
+}
+@keyframes drift-a { from { transform: translate3d(-7%, -4%, 0) rotate(-8deg) scale(1); } to { transform: translate3d(7%, 5%, 0) rotate(10deg) scale(1.12); } }
+@keyframes drift-b { from { transform: translate3d(8%, 3%, 0) rotate(12deg) scale(1.1); } to { transform: translate3d(-8%, -5%, 0) rotate(-10deg) scale(1); } }
+
+/* the grain, one small still texture: it hides the banding of wide gradients */
+:root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) .shell::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .09;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* the clock, for every Glass wallpaper: no pane, thin large figures */
+:root[data-theme="glass"] .tile.clock { box-shadow: none; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-theme="glass"] .clock .time { text-shadow: 0 2px 30px rgba(0, 0, 0, .35); }
+:root[data-theme="glass"] .clock.tall.face-digital .time { font-size: max(32px, min(104px, 30cqw, 34vh)); }
+
+/* a second monitor shows only the PC; reduced motion keeps the light still */
+:root[data-theme="glass"]:has(.screen-page) body::before, :root[data-theme="glass"]:has(.screen-page) body::after { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) body::before, :root[data-theme="glass"]:is(:not([data-wallpaper]), [data-wallpaper="drift"]) body::after { animation: none; }
+}
+
+/* ---- type: Manrope (SIL Open Font License, fonts/Manrope-OFL.txt) ---- */
+@font-face { font-family: "Manrope"; src: url("./fonts/manrope.woff2") format("woff2"); font-weight: 200 800; font-style: normal; font-display: swap; }
+:root[data-theme="glass"] { --font: "Manrope", system-ui, Roboto, "Segoe UI", sans-serif; --font-num: var(--font); --clock-weight: 700; }
+:root[data-theme="glass"] .clock .time { letter-spacing: -.05em; }
+
+/* ---- motion: only when something changes or is touched ---- */
+:root[data-theme="glass"] { --spring: cubic-bezier(.3, 1.45, .5, 1); --settle: cubic-bezier(.16, 1, .3, 1); }
+/* a changed figure rises in through a soft blur */
+:root[data-theme="glass"] .flap.turn { display: inline-block; animation: gl-digit .7s var(--settle) both; }
+@keyframes gl-digit { from { opacity: 0; transform: translateY(.34em); filter: blur(.12em); } }
+/* keys give under the finger and spring back */
+:root[data-theme="glass"] :is(.shortcut, .btn, .style-card, .seg button, .tile button) { transition: transform .45s var(--spring), background-color .2s ease; }
+:root[data-theme="glass"] :is(.shortcut, .btn, .style-card, .seg button, .tile button):active:not(:disabled) { transform: scale(.94); transition-duration: .09s; transition-timing-function: ease-out; }
+/* tiles come into focus when the panel opens (not again on every swipe) */
+:root[data-theme="glass"]:not([data-settled]) .tile:not(.tile .tile) { animation: gl-arrive .75s var(--settle) backwards; }
+:root[data-theme="glass"] .toast:not(:empty) { animation: gl-arrive .5s var(--settle); }
+@keyframes gl-arrive { from { opacity: 0; filter: blur(8px); scale: .975; } }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="glass"] :is(.flap.turn, .tile, .toast) { animation: none !important; }
+  :root[data-theme="glass"] :is(.shortcut, .btn, .tile button):active { transform: none; }
+}

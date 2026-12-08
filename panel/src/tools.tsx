@@ -58,8 +58,8 @@ export function Pomodoro({ className = 'full' }: { className?: string } = {}) {
   return (
     <div className={`tile tool ${className}`} data-tone="actions">
       {cd.running && <div className="amb amb-ring" aria-hidden="true" />}
-      <TileTitle label={`Pomodoro · ${label} · ${done} done today`} />
-      <div className={finished && !cd.running ? 'timer done' : 'timer'}>{mmss(shown)}</div>
+      <TileTitle label={`Pomodoro · ${label}`} />
+      <div className="timer-line"><div className={finished && !cd.running ? 'timer done' : 'timer'}>{mmss(shown)}</div><span className="dim timer-note">{done} done today</span></div>
       <div className="btnrow">
         {!cd.running && !cd.paused && <button onClick={() => { setFinished(false); cd.start(POMO[mode] * 60_000); }}>{<IconPlay size={18} />}Start</button>}
         {cd.running && <button onClick={cd.pause}>{<IconPause size={18} />}Pause</button>}
@@ -126,9 +126,9 @@ export function Breathing({ className = 'full' }: { className?: string } = {}) {
   const big = on && (step === 0 || step === 1);
   return (
     <div className={`tile ${className}`} data-tone="prayer">
-      <TileTitle label="Breathing · box (4-4-4-4)" />
+      <TileTitle label="Breathing" />
       <div className="breath" aria-hidden="true"><div className="orb" style={{ transform: big ? 'scale(1.9)' : 'scale(1)' }} /></div>
-      <div style={{ textAlign: 'center', minHeight: 24 }} role="status" aria-live="polite">{on ? PHASES[step] : 'Ready'}</div>
+      <div style={{ textAlign: 'center', minHeight: 24 }} role="status" aria-live="polite">{on ? PHASES[step] : 'Box, 4-4-4-4'}</div>
       <div className="btnrow">
         <button className={on ? 'on' : ''} onClick={() => { setStep(0); setOn((v) => !v); }}>{on ? <IconPause size={18} /> : <IconPlay size={18} />}{on ? 'Stop' : 'Start'}</button>
       </div>
@@ -141,6 +141,11 @@ const NOTES_KEY = 'phonebox.notes';
 /** A scratchpad stored only in this phone's browser. */
 export function Notes({ className = 'full hero' }: { className?: string } = {}) {
   const [text, setText] = useState(() => localStorage.getItem(NOTES_KEY) ?? '');
+  useEffect(() => {
+    const read = (e: StorageEvent) => { if (e.key === NOTES_KEY) setText(localStorage.getItem(NOTES_KEY) ?? ''); };
+    window.addEventListener('storage', read);
+    return () => window.removeEventListener('storage', read);
+  }, []);
   useEffect(() => {
     const id = window.setTimeout(() => localStorage.setItem(NOTES_KEY, text), 400);
     return () => window.clearTimeout(id);

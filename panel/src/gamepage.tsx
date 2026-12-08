@@ -25,6 +25,17 @@ export function useArt(id: number | undefined, kind: 'hero' | 'logo' | 'icon'): 
   return key ? art.get(key) ?? null : null;
 }
 
+/** The game's artwork. Art that was already here is simply shown; art that arrives after the page fades in. */
+function Art({ src }: { src: string | null }) {
+  const [first] = useState(src);
+  return src ? <div key={src} className={`gh-art${src !== first ? ' late' : ''}`} style={{ backgroundImage: `url("${src}")` }} /> : null;
+}
+/** The game's name as its own logo, the same way. */
+function Name({ src, name }: { src: string | null; name: string }) {
+  const [first] = useState(src);
+  return src ? <img className={`gh-logo${src !== first ? ' late' : ''}`} src={src} alt={name} /> : <h1 className="gh-name">{name}</h1>;
+}
+
 /** The page dot for the game page: the running game's own icon, or a game controller when nothing is playing. */
 export function GameDot({ state }: { state: State | null }) {
   const icon = useArt(state?.game?.id, 'icon');
@@ -73,6 +84,14 @@ function useSession() {
   const [, redraw] = useState(0);
   useEffect(() => { const f = () => redraw((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
   return session;
+}
+
+/** The session so far, thinned to what a small chart can show: the app's own game page draws it. */
+export function sessionSamples(id: number | undefined) {
+  const all = session && session.id === id ? session.samples : [];
+  const some = all.filter((_, i) => i % Math.ceil(all.length / 60 || 1) === 0);
+  const nums = (f: (s: Sample) => number | null) => some.map(f).filter((x): x is number => x !== null);
+  return { cpu: nums((s) => s.cpu), gpu: nums((s) => s.gpu), temp: nums((s) => s.temp), fps: nums((s) => s.fps) };
 }
 
 /** A small line of the session so far, drawn in the cell's own colour. */
@@ -134,7 +153,7 @@ function Perf({ state, samples, playing }: { state: State; samples: Sample[]; pl
   const fpsCell = f && f.status !== 'off' ? [{
     icon: <IconPulse size={18} />, label: f.status === 'live' && f.low1 ? `FPS · 1% low ${f.low1}` : 'FPS',
     value: f.status === 'live' ? String(f.fps ?? '–') : '–',
-    note: f.status === 'blocked' ? 'Off for this game' : f.status === 'missing' ? 'Needs setup' : f.status === 'no-permission' ? 'Not allowed yet' : f.status === 'waiting' ? 'Waiting…' : f.frameMs ? `${f.frameMs} ms a frame` : undefined,
+    note: f.status === 'blocked' ? 'Turned off' : f.status === 'missing' ? 'Needs setup' : f.status === 'no-permission' ? 'Not allowed yet' : f.status === 'waiting' ? 'Waiting…' : f.frameMs ? `${f.frameMs} ms a frame` : undefined,
     warn: f.status === 'live' && (f.fps ?? 99) < 30, spark: samples.map((s) => s.fps), max: Math.max(60, ...samples.map((s) => s.fps ?? 0)),
   }] : [];
   const cells: { icon: ReactNode; label: string; value: string; unit?: string; warn?: boolean; spark?: (number | null)[]; max?: number; note?: string }[] = [
@@ -196,7 +215,7 @@ function QuickKeys({ game, example, onToast }: { game: NonNullable<State['game']
     }
     onToast('Pressed, but no new Steam screenshot was found', true);
   };
-  if (!game.input && !example) return <section className="tile game-off"><b>Buttons are off for this game</b><p>Turn them on in Settings on the PC: Layout, Game page.</p></section>;
+  if (!game.input && !example) return <section className="tile game-off"><b>Buttons are off for this game</b><p>In Settings: Layout, Game page</p></section>;
   return (
     <section className="game-keys" aria-label="Game shortcuts">
       {(game.buttons ?? EXAMPLE).map((b) => <button key={b.id} className="gk" onClick={() => void press(b)}>{ICONS[b.id] ?? <IconPulse size={18} />}<span>{b.label}</span></button>)}
@@ -330,11 +349,12 @@ export function GamePage({ state: live, onToast, breakEvery = 0, previewAs, draf
     <div className="game-page" style={tint ? ({ '--game-tint': tint } as CSSProperties) : undefined}>
       <div className="gp-main">
         {game ? (
-          <section className="game-hero" style={hero && show('art') ? { backgroundImage: `url("${hero}")` } : undefined}>
+          <section className="game-hero">
+            <Art src={show('art') ? hero : null} />
             <div className="gh-shade" />
             {c?.steam && <div className="gh-quit"><HoldButton icon={<IconClose size={16} />} s={{ id: 'quit-game', label: 'Quit game', danger: 'confirm' }} onRun={(_s, hold) => quit(hold)} />{canForce && <HoldButton icon={<IconClose size={16} />} s={{ id: 'force-quit', label: 'Force quit: may lose progress', danger: 'confirm' }} onRun={(_s, hold) => force(hold)} />}</div>}
             <div className="gh-body">
-              {logo ? <img className="gh-logo" src={logo} alt={game.name} /> : <h1 className="gh-name">{game.name}</h1>}
+              <Name src={logo} name={game.name} />
               <div className="gh-facts">
                 <span className="gh-live"><i />{playedFor(now - game.since)}</span>
                 {game.playtime ? <span>{totalHours(game.playtime)}</span> : null}
@@ -345,11 +365,12 @@ export function GamePage({ state: live, onToast, breakEvery = 0, previewAs, draf
             </div>
           </section>
         ) : last ? (
-          <section className="game-hero last" style={lastHero && show('art') ? { backgroundImage: `url("${lastHero}")` } : undefined}>
+          <section className="game-hero last">
+            <Art src={show('art') ? lastHero : null} />
             <div className="gh-shade" />
             <div className="gh-body">
-              <span className="gh-kicker">Last played · {new Date(last.lastPlayed * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' })}{last.playtime ? ` · ${totalHours(last.playtime)}` : ''}</span>
-              {lastLogo ? <img className="gh-logo" src={lastLogo} alt={last.name} /> : <h1 className="gh-name">{last.name}</h1>}
+              <Name src={lastLogo} name={last.name} />
+              <div className="gh-facts"><span>Last played {new Date(last.lastPlayed * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span>{last.playtime ? <span>{totalHours(last.playtime)}</span> : null}</div>
               <div className="gh-facts"><button className="btn primary gh-play" onClick={() => void play()}>Play</button><button className="btn gh-all" onClick={() => setAllGames(true)}>All games</button></div>
             </div>
           </section>

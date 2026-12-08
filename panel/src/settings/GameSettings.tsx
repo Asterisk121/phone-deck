@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { WIDGETS, type Cfg } from '../catalog';
+import { IconArrowDown, IconArrowUp, IconClose } from '../icons';
 import { api } from './SettingsApp';
 
 /** Everything the owner sets for games (config.games). The whole object is written at once, without empty parts. */
@@ -34,9 +35,9 @@ function OrderList({ items, label, onChange }: { items: string[]; label: (id: st
       {items.map((id, i) => (
         <li key={id} draggable data-drag={drag === i || undefined} onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (drag !== null) move(drag, i); setDrag(null); }}>
           <span>{label(id)}</span>
-          <button className="btn quiet" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${label(id)} up`}>↑</button>
-          <button className="btn quiet" disabled={i === items.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${label(id)} down`}>↓</button>
-          <button className="btn quiet" onClick={() => onChange(items.filter((x) => x !== id))} aria-label={`Remove ${label(id)}`}>✕</button>
+          <button className="btn quiet icon" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${label(id)} up`}><IconArrowUp size={18} /></button>
+          <button className="btn quiet icon" disabled={i === items.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${label(id)} down`}><IconArrowDown size={18} /></button>
+          <button className="btn quiet icon" onClick={() => onChange(items.filter((x) => x !== id))} aria-label={`Remove ${label(id)}`}><IconClose size={18} /></button>
         </li>
       ))}
     </ol>

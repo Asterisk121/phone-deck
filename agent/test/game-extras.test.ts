@@ -140,6 +140,25 @@ test('a running value Steam left behind is not believed when none of the game\'s
   assert.equal((await steam([]).now())?.id, 1245620, 'if programs cannot be listed, Steam is believed');
 });
 
+test('a game Steam marks as running is seen even when RunningAppID stays 0, but only with its program there', async () => {
+  const { root } = steamWithGame('0');
+  const dir = join(root, 'steamapps', 'common', 'ELDEN RING', 'Game');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'eldenring.exe'), '');
+  const steam = (names: string[], apps = [1245620], id = '0') => new Steam({ root, reg: async (_k, v) => (v === 'RunningAppID' ? id : null), running: async () => new Set(names), apps: async () => apps });
+  assert.equal((await steam(['eldenring.exe']).now())?.id, 1245620);
+  assert.equal(await steam(['explorer.exe']).now(), null);
+  assert.equal(await steam(['eldenring.exe'], []).now(), null);
+  assert.equal(await steam(['eldenring.exe'], [999]).now(), null, 'not a game in the library');
+});
+
+test('reads which games Steam marks as running', async () => {
+  const { parseRunningApps } = await import('../src/steam.ts');
+  const out = '\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\\Apps\\10\r\n    Running    REG_DWORD    0x0\r\n\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\\Apps\\1282100\r\n    Running    REG_DWORD    0x1\r\n\r\nEnd of search: 2 match(es) found.\r\n';
+  assert.deepEqual(parseRunningApps(out), [1282100]);
+  assert.deepEqual(parseRunningApps(''), []);
+});
+
 test('scanning a folder finds one likely game per folder and skips helpers and Steam itself', async () => {
   const { scanFolder } = await import('../src/game-scan.ts');
   if (process.platform !== 'win32') return;

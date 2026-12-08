@@ -1,10 +1,14 @@
 import { Steam } from './steam.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { execFile } from 'node:child_process';
 import { join } from 'node:path';
+import { lookAtUsb } from './usb-look.ts';
+import { slowExec } from './exec.ts';
 import { AdbTunnel, adbCandidates, resolveAdb } from './adb.ts';
 import { ConfigStore } from './config.ts';
-import { CameraHub } from './cameras.ts';
+import { CameraHub, screenArgs } from './cameras.ts';
+import { ScreenInput } from './screen-input.ts';
 import { PcControls } from './controls.ts';
 import { CameraAccess, DeviceBatteries } from './devices.ts';
 import { LocalExtras } from './local-extras.ts';
@@ -60,8 +64,31 @@ extras.start();
 const devices = new DeviceBatteries({ log: (m) => console.log(m) });
 if (statsCfg.deviceBatteries === true) devices.start();
 
+// per-monitor DPI aware, so a display scaled to 175% still reports its real pixels
+const DISPLAY_WIDTH = String.raw`Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);' -Name Dpi -Namespace Pd
+[void][Pd.Dpi]::SetProcessDpiAwarenessContext([IntPtr]-4)
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Screen]::AllScreens | ? { -not $_.Primary } | % { $_.Bounds.Width }`;
+/** The second monitor's width, when Windows has one (DXGI output 1 follows the main screen here; checked on this PC). */
+function secondDisplay(): Promise<{ width: number } | null> {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  return new Promise((done) => {
+    execFile(join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(DISPLAY_WIDTH, 'utf16le').toString('base64')], { windowsHide: true, timeout: 15_000 }, (err, out) => {
+      const w = Number(String(out).trim().split(/\s+/)[0]);
+      done(!err && Number.isInteger(w) && w >= 320 ? { width: w } : null);
+    });
+  });
+}
+
 // Live cameras on your own network (off unless some are set up in config.json).
 const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg: config.cameras?.path ?? undefined, log: (m) => console.log(m) });
+// Mirror: the PC's own screen, as one more picture source (off unless controls.screen is on)
+// the phone's own monitor: only the second display (the virtual display driver), captured at its full size, never the main screen
+const screenDef = { id: 'screen', name: 'PC screen', url: '', args: screenArgs(1, 1280, 30) };
+/** asked before each viewing, since Windows can gain or lose the display while Phone Deck runs */
+const screenReady = async () => { const d = await secondDisplay(); if (d) screenDef.args = screenArgs(1, d.width, 30); return !!d; };
+const screen = config.controls?.screen ? new CameraHub({ items: [screenDef], ffmpeg: config.cameras?.path ?? undefined, maxStreams: 1, log: (m) => console.log(m) }) : undefined;
+if (screen) console.log('screen: the phone may watch this PC\'s screen (Mirror)');
 if (cameras.size) console.log(`cameras: ${cameras.size} configured (pulled by the agent only while someone is watching)`);
 
 // Actions on the PC (media keys, ending programs, sound, camera privacy switch, containers): off unless enabled in config.json.
@@ -130,6 +157,9 @@ const agent = createAgent({
   steamWeb: steamGames && config.feeds?.steam?.key ? new SteamWeb({ key: config.feeds.steam.key, steamId: () => steamGames.steamId() }) : undefined,
   fps: config.controls?.steam && config.controls.fps && steamGames ? new FpsReader({ dataDir, findPid: () => steamGames.gamePid(), allowed: canReadFrames }) : undefined,
   cameras,
+  screen,
+  screenReady,
+  screenInput: screen && config.controls?.screenInput ? new ScreenInput({ log: (m) => console.log(m) }) : undefined,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),
     gameTools: { pick: pickPath, scan: scanFolder },
     fpsSetup: {
@@ -169,6 +199,17 @@ if (wifi) {
   }
 }
 
+/** The phone app that came with this copy of Phone Deck (app\PhoneDeck.apk and its version.json), when there is one. */
+function bundledApp(): { apk: string; code: number; name: string } | null {
+  const dir = join(import.meta.dirname, '..', '..', 'app');
+  try {
+    const v = JSON.parse(readFileSync(join(dir, 'version.json'), 'utf8')) as { code?: unknown; name?: unknown };
+    const apk = join(dir, 'PhoneDeck.apk');
+    if (!existsSync(apk) || !Number.isInteger(v.code) || (v.code as number) < 1 || typeof v.name !== 'string') return null;
+    return { apk, code: v.code as number, name: v.name.slice(0, 40) };
+  } catch { return null; }
+}
+
 // Phone tunnel: plug the phone in and it just works (adb reverse for this one port, nothing else).
 // Started again by the Settings page after it fetches adb, so no restart is needed.
 async function startUsb(): Promise<void> {
@@ -188,6 +229,9 @@ async function startUsb(): Promise<void> {
       openOnConnect: adbCfg.openOnConnect,
       fullscreen: adbCfg.fullscreen,
       browser: adbCfg.browser,
+      look: lookAtUsb,
+      app: bundledApp(),
+      slowExec,
       log: (m) => console.log(m),
       pairCode: (serial) => agent.pairCode(`Phone ${serial.slice(0, 12)}`),
     });

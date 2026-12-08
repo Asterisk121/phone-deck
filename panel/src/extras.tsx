@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Notice, State } from './api';
+import { leave } from './motion';
 import { IconBolt, IconClose } from './icons';
 import { level, Meter, Tile } from './tiles';
 import { formatRate } from './widgets';
@@ -42,7 +43,7 @@ export function TrendsTile({ state, className = '' }: { state: State; className?
     { name: 'Memory', tint: 'm-mem', values: h.mem, max: 100, now: `${state.metrics.memUsedPercent}%`, label: 'Memory over the last minutes' },
     ...(state.net ? [{ name: 'Down', tint: 'm-net', values: rx, now: rate(state.net.rxBps), label: 'Download speed over the last minutes' }] : []),
   ];
-  const mins = Math.round((h.cpu.length * h.stepSec) / 60);
+  const mins = Math.max(1, Math.round((h.cpu.length * h.stepSec) / 60));
   return (
     <Tile label={`Trends · last ${mins} min`} className={`trends ${className}`} amb="scan" lv={state.metrics.cpuPercent / 100}>
       {rows.map((r) => (
@@ -83,7 +84,7 @@ export function ProgressTile({ rows = 4, className = '' }: { rows?: number; clas
           <div className="prog" key={unit}>
             <span className="name">{name}</span>
             <Meter value={v} level="" label={`${name} progress`} />
-            <span className="now">{Math.round(v)}%</span>
+            <span className="now">{Math.floor(v)}%</span>
           </div>
         );
       })}
@@ -184,7 +185,7 @@ export function NoticeChips({ notices, onDismiss }: { notices: Notice[]; onDismi
   return (
     <>
       {notices.slice(0, 2).map((n) => (
-        <button key={n.id} className={`chip notice ${n.level === 'crit' ? 'crit' : n.level === 'warn' ? 'warn' : 'info'}`} onClick={() => onDismiss(n.id)} aria-label={`${n.title}. Tap to dismiss.`}>
+        <button key={n.id} className={`chip notice ${n.level === 'crit' ? 'crit' : n.level === 'warn' ? 'warn' : 'info'}`} onClick={(e) => leave([e.currentTarget], () => onDismiss(n.id), false)} aria-label={`${n.title}. Tap to dismiss.`}>
           <span className="t">{n.title}</span>
           <IconClose size={16} />
         </button>
@@ -202,10 +203,10 @@ export function MessagesTile({ notices, onDismiss, onClear, limit, className = '
         <div className="msg" key={n.id}>
           <i className={`dot ${n.level}`} aria-hidden="true" />
           <div className="mt"><b>{n.title}</b>{n.body && <span className="dim">{n.body}</span>}<small>{ago(n.at)}</small></div>
-          <button className="endbtn" aria-label={`Dismiss ${n.title}`} onClick={() => onDismiss(n.id)}><IconClose /></button>
+          <button className="endbtn" aria-label={`Dismiss ${n.title}`} onClick={(e) => leave([e.currentTarget.closest<HTMLElement>('.msg')], () => onDismiss(n.id))}><IconClose /></button>
         </div>
       ))}
-      {notices.length > 1 && !limit && <button className="btn quiet" onClick={onClear}>Clear all</button>}
+      {notices.length > 1 && !limit && <button className="btn quiet" onClick={(e) => leave([...e.currentTarget.parentElement!.querySelectorAll<HTMLElement>('.msg')], onClear, false)}>Clear all</button>}
     </Tile>
   );
 }

@@ -1,6 +1,6 @@
 /*
  * Phone Deck: styles. Every colour, radius and type voice the app uses is a token defined here, per style.
- * Graphite Desk Radio is the default; Glazed Tile and the four art styles (Ink Wash, Surreal, Manga, Dot Matrix) are alternates picked in settings.
+ * Graphite Desk Radio is the default; Glazed Tile and the four art styles (Signal, Dot Matrix) are alternates picked in settings.
  * Components never contain a literal colour: they read these tokens, so a new style is only a new block of tokens.
  */
 
@@ -12,24 +12,20 @@
 @import "./art-widgets.css";
 @import "./art-fit.css";
 @import "./art-ambient.css";
-@import "./art-ink.css";
-@import "./art-ink-frame.css";
-@import "./art-ink-paper.css"; /* EXPERIMENT (Ink Wash): delete this line to revert; backup in panel/backup/ink-2026-11-18 */
 @import "./art-midnight.css";
+@import "./art-glass.css";
+@import "./art-glass-motion.css";
+@import "./art-drift.css";
+@import "./art-signal.css";
 
 /* Self-hosted, open-licence (SIL OFL) fonts, Latin letters and numbers only. Each style picks its own voice. */
 @font-face { font-family: "Archivo Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2") format("woff2-variations"); }
 @font-face { font-family: "Bricolage Grotesque Variable"; font-style: normal; font-display: swap; font-weight: 200 800; src: url("../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2") format("woff2-variations"); }
 
-@font-face { font-family: "Zen Old Mincho"; font-style: normal; font-display: swap; font-weight: 400; src: url("../node_modules/@fontsource/zen-old-mincho/files/zen-old-mincho-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Zen Old Mincho"; font-style: normal; font-display: swap; font-weight: 700; src: url("../node_modules/@fontsource/zen-old-mincho/files/zen-old-mincho-latin-700-normal.woff2") format("woff2"); }
 
 @font-face { font-family: "Doto"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/doto/files/doto-latin-wght-normal.woff2") format("woff2-variations"); }
 @font-face { font-family: "JetBrains Mono"; font-style: normal; font-display: swap; font-weight: 100 800; src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations"); }
 @font-face { font-family: "Onest"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2") format("woff2-variations"); }
-@font-face { font-family: "Zen Kaku Gothic New"; font-style: normal; font-display: swap; font-weight: 400; src: url("../node_modules/@fontsource/zen-kaku-gothic-new/files/zen-kaku-gothic-new-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Zen Kaku Gothic New"; font-style: normal; font-display: swap; font-weight: 500; src: url("../node_modules/@fontsource/zen-kaku-gothic-new/files/zen-kaku-gothic-new-latin-500-normal.woff2") format("woff2"); }
-@font-face { font-family: "Zen Kaku Gothic New"; font-style: normal; font-display: swap; font-weight: 700; src: url("../node_modules/@fontsource/zen-kaku-gothic-new/files/zen-kaku-gothic-new-latin-700-normal.woff2") format("woff2"); }
 
 /* ---------------------------------------------------------------- Graphite Desk Radio (default)
    A 1960s clock-radio in warm graphite. One orange means "live": the dial pointer, the current tab, the main action. */

@@ -22,13 +22,6 @@ button.pager { pointer-events: auto; left: 50%; right: auto; transform: translat
 .stack-dots { position: absolute; z-index: 3; left: 50%; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border: 0; background: none; color: var(--tile-fg, var(--text)); }
 .stack-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .3; transition: opacity 200ms var(--ease-out); }
 .stack-dots i[data-on] { opacity: .95; }
-
-/* one colour per metric, in the styles that use colour; Dot Matrix and Ink Wash stay monochrome, Glazed Tile already colours tiles by job */
-:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-cpu, .tile .m-cpu) { --tile-fill: #4fd1c5; }
-:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-mem, .tile .m-mem) { --tile-fill: #b79cff; }
-:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-gpu, .tile .m-gpu) { --tile-fill: #7ddc7a; }
-:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-net, .tile .m-net) { --tile-fill: #f2b84b; }
-:root:not([data-theme="matrix"], [data-theme="ink"], [data-theme="glaze"]) :is(.tile.m-disk, .tile .m-disk) { --tile-fill: #7fb4ff; }
 .trend[class*="m-"] .s-line { stroke: var(--tile-fill); }
 
 /* gauge */
@@ -118,7 +111,6 @@ button.pager { pointer-events: auto; left: 50%; right: auto; transform: translat
 :root[data-theme="matrix"] .count-keys button, :root[data-theme="matrix"] .todo-add button, :root[data-theme="matrix"] .todo-t i { border-radius: 0; }
 :root[data-theme="matrix"] .mc[data-today] { border-radius: 0; background: #c42c32; color: #fff; }
 :root[data-theme="glaze"] .count-keys button, :root[data-theme="glaze"] .todo-add button { border-radius: 2px; }
-:root[data-theme="ink"] .mc[data-today] { background: var(--tile-live, #aa3827); color: #f1ead9; }
 
 @media (prefers-reduced-motion: reduce) {
   .ov-page, .count-keys button, .stack-dots i { transition: none; }

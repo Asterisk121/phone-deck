@@ -282,8 +282,23 @@ describe('failure lockout', () => {
     const port = await agent.listen();
     const admin = readFileSync(join(dir, 'admin.key'), 'utf8').trim();
     try {
-      for (let i = 0; i < 8; i++) await call(port, { path: '/api/state', token: 'x'.repeat(30) });
+      for (let i = 0; i < 8; i++) await call(port, { path: '/api/state', token: `${i}`.repeat(30) });
       assert.equal((await call(port, { path: '/api/state', token: admin })).status, 429);
+    } finally {
+      await agent.close();
+    }
+  });
+  it('does not lock out for one old key sent again and again, or for requests with no key', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pbsafe-stale-'));
+    const agent = createAgent({ dataDir: dir, shortcuts: [], runner: async () => {} });
+    const port = await agent.listen();
+    const admin = readFileSync(join(dir, 'admin.key'), 'utf8').trim();
+    try {
+      for (let i = 0; i < 20; i++) {
+        assert.equal((await call(port, { path: '/api/state', token: 'x'.repeat(30) })).status, 401);
+        assert.equal((await call(port, { path: '/api/state' })).status, 401);
+      }
+      assert.equal((await call(port, { path: '/api/state', token: admin })).status, 200);
     } finally {
       await agent.close();
     }

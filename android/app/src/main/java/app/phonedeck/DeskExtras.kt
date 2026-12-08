@@ -1,5 +1,8 @@
 package app.phonedeck
 
+import android.view.MotionEvent
+import android.os.Looper
+import android.os.Handler
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -67,17 +70,35 @@ class DarkRoomDimmer(context: Context, private val window: Window) : SensorEvent
 
     val available get() = light != null
 
+    private val later = Handler(Looper.getMainLooper())
+    private val dimAgain = Runnable { if (listening && darkSince != 0L) setDim(true) }
+    private var swallowing = false
+
+    /**
+     * A touch on a dimmed screen only brightens it: the whole gesture is swallowed, so it can't press anything.
+     * Returns true when the event is used up.
+     */
+    fun onTouch(action: Int): Boolean {
+        if (action == MotionEvent.ACTION_DOWN) {
+            swallowing = dim
+            if (dim) setDim(false)
+            later.removeCallbacks(dimAgain)
+            if (darkSince != 0L) later.postDelayed(dimAgain, AWAKE_MS)
+        }
+        return swallowing
+    }
+
     fun enable(on: Boolean) {
         if (on == listening || light == null) return
         listening = on
         if (on) sensors.registerListener(this, light, SensorManager.SENSOR_DELAY_NORMAL)
-        else { sensors.unregisterListener(this); setDim(false) }
+        else { sensors.unregisterListener(this); later.removeCallbacks(dimAgain); setDim(false) }
     }
 
     override fun onSensorChanged(e: SensorEvent) {
         val lux = e.values.firstOrNull() ?: return
         val now = System.currentTimeMillis()
-        if (lux < DARK_LUX) { brightSince = 0; if (darkSince == 0L) darkSince = now; if (!dim && now - darkSince > SETTLE_MS) setDim(true) }
+        if (lux < DARK_LUX) { brightSince = 0; if (darkSince == 0L) darkSince = now; if (!dim && !later.hasCallbacks(dimAgain) && now - darkSince > SETTLE_MS) setDim(true) }
         else if (lux > BRIGHT_LUX) { darkSince = 0; if (brightSince == 0L) brightSince = now; if (dim && now - brightSince > SETTLE_MS / 3) setDim(false) }
     }
 
@@ -95,5 +116,6 @@ class DarkRoomDimmer(context: Context, private val window: Window) : SensorEvent
         private const val BRIGHT_LUX = 12f
         private const val SETTLE_MS = 6_000L
         private const val DIM_LEVEL = 0.04f
+        private const val AWAKE_MS = 30_000L
     }
 }
