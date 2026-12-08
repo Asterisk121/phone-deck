@@ -413,6 +413,7 @@ class MainActivity : ComponentActivity() {
                     j.optInt("at"),
                     j.optJSONArray("items")?.let { placedFrom(it, false) } ?: homeView.items,
                     j.optDouble("night", 0.0).toFloat(),
+                    j.optBoolean("screenDot"),
                 )
                 j.optJSONArray("zones")?.let { a -> homeZones = (0 until a.length()).map { a.optString(it) } }
                 homeCache?.zones = homeZones

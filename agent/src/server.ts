@@ -63,7 +63,7 @@ export interface AgentOptions {
   /** Mirror: this PC's screen as a picture stream, present only while controls.screen is on */
   screen?: CameraHub;
   /** false when there is no second display to show; asked before each viewing */
-  screenReady?: () => Promise<boolean>;
+  screenReady?: () => Promise<boolean | 'main'>;
   /** touch on the Screen page, present only while controls.screen and controls.screenInput are both on */
   screenInput?: { send: (events: InputEvent[]) => void };
   /**
@@ -1094,7 +1094,8 @@ export function createAgent(opts: AgentOptions): Agent {
         need(principal, 'admin', 'device');
         const hub = isScreen ? opts.screen : opts.cameras;
         if (!hub?.size) throw new HttpError(404, isScreen ? 'screen sharing is off on this PC' : 'not found');
-        if (isScreen && opts.screenReady && !(await opts.screenReady())) throw new HttpError(404, 'this PC has no second display');
+        const ready = isScreen && opts.screenReady ? await opts.screenReady() : true;
+        if (!ready) throw new HttpError(404, 'this PC has no second display');
         const BOUNDARY = 'pbframe';
         let timer: NodeJS.Timeout | undefined;
         let ended = false;
@@ -1117,7 +1118,7 @@ export function createAgent(opts: AgentOptions): Agent {
         }
         if (!res.headersSent) res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         res.flushHeaders();
-        audit.record(principal.id, isScreen ? 'screen.view' : 'camera.view', cam[1]!);
+        audit.record(principal.id, isScreen ? 'screen.view' : 'camera.view', ready === 'main' ? 'main screen' : cam[1]!);
         req.on('close', finish);
         timer = setTimeout(finish, 10 * 60_000); // the phone reconnects if it is still watching
         timer.unref();

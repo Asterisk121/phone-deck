@@ -49,6 +49,7 @@ public static class PdIn {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);
   public static int Count() { return GetSystemMetrics(80); }
+  public static string Size() { return GetSystemMetrics(78) + "x" + GetSystemMetrics(79); }
   public static void Send(double fx, double fy, int L, int T, int W, int H, uint extra, int data) {
     int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
     double px = L + fx * (W - 1), py = T + fy * (H - 1);
@@ -63,15 +64,17 @@ public static class PdIn {
 # per-monitor aware, so a display scaled differently from the main one gives its real pixels
 try { if (-not [PdIn]::SetProcessDpiAwarenessContext([IntPtr]-4)) { [void][PdIn]::SetProcessDPIAware() } } catch { [void][PdIn]::SetProcessDPIAware() }
 Add-Type -AssemblyName System.Windows.Forms
-# only ever the second display: with none, there is nothing to touch
+# the second display; the main one only when it is allowed (__MAIN__) and is the one display there is
 $s = [System.Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1
+if (-not $s -and __MAIN__) { $s = [System.Windows.Forms.Screen]::PrimaryScreen }
 if (-not $s) { exit }
+$count = [PdIn]::Count(); $size = [PdIn]::Size()
 $L = $s.Bounds.X; $T = $s.Bounds.Y; $W = $s.Bounds.Width; $H = $s.Bounds.Height
 [Console]::Out.WriteLine("ready $L $T $W $H"); [Console]::Out.Flush()
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $p = $line.Split(' '); if ($p.Length -lt 3) { continue }
-  # the display can be taken away while this runs; leaving lets the next touch look again
-  if ([PdIn]::Count() -lt 2) { exit }
+  # displays can change while this runs; leaving lets the next touch look again
+  if ([PdIn]::Count() -ne $count -or [PdIn]::Size() -ne $size) { exit }
   $x = [double]::Parse($p[1], [Globalization.CultureInfo]::InvariantCulture); $y = [double]::Parse($p[2], [Globalization.CultureInfo]::InvariantCulture)
   switch ($p[0]) {
     'm' { [PdIn]::Send($x, $y, $L, $T, $W, $H, 0, 0) }
@@ -86,13 +89,17 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 export class ScreenInput {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private readonly log: (m: string) => void;
-  constructor(o: { log?: (m: string) => void } = {}) { this.log = o.log ?? (() => {}); }
+  private readonly helper: string;
+  constructor(o: { main?: boolean; log?: (m: string) => void } = {}) {
+    this.log = o.log ?? (() => {});
+    this.helper = HELPER.replace('and __MAIN__', o.main ? 'and $true' : 'and $false').replace('(__MAIN__)', '(controls.screenMain)');
+  }
 
   send(events: InputEvent[]): void {
     if (!events.length || process.platform !== 'win32') return;
     if (!this.proc || this.proc.exitCode !== null) {
       const ps = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      this.proc = spawn(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(HELPER, 'utf16le').toString('base64')], { windowsHide: true });
+      this.proc = spawn(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(this.helper, 'utf16le').toString('base64')], { windowsHide: true });
       this.proc.stdout.once('data', (d) => this.log(`screen input: ${String(d).trim()}`));
       this.proc.on('exit', () => { this.proc = null; });
       this.proc.on('error', () => { this.proc = null; });

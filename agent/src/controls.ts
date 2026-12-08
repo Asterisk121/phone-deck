@@ -49,6 +49,8 @@ export interface ControlsConfig {
   screen?: boolean;
   /** touch on the Screen page moves and clicks the mouse on the second display */
   screenInput?: boolean;
+  /** with only one display (Duplicate, Second screen only, PC screen only) the Screen page shows that main screen (default off) */
+  screenMain?: boolean;
   /** FPS on the game page, measured by Intel's PresentMon while a Steam game runs (default off) */
   fps?: boolean;
   /** power buttons for the PC (default off): which of shutdown, restart, sleep and lock the phone may use (default: all four once enabled) */

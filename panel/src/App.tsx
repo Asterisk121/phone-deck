@@ -513,9 +513,9 @@ export function App() {
   const shown = PREVIEW && state ? { ...withSamples(state, pv?.controls), ...(pv?.display ? { display: pv.display } : {}) } : state;
   const owned = (draft ?? liveLayout) ? resolveFull(draft ?? liveLayout, state?.cameras) : null;
   const basePages: { id: PageId }[] = owned ? owned.order.map((id) => ({ id })) : PAGES.filter((p) => p.id !== 'devices' || hasDevices(state));
-  // the game page comes last, whenever Steam games are turned on in Settings
+  // then the game page (Steam games on in Settings) and, last of all, the second-monitor page
   const sizePages = appHome && !PREVIEW && (!certMode() || !!appHome.wifi) && settings.nativeHome && settings.sizePages ? SIZE_PAGES.map((id) => ({ id })) : [];
-  const pages: { id: PageId }[] = [...basePages, ...sizePages, ...(state?.controls?.screen ? [{ id: 'screen' as PageId }] : []), ...(state?.controls?.steam ? [{ id: GAME_PAGE }] : [])];
+  const pages: { id: PageId }[] = [...basePages, ...sizePages, ...(state?.controls?.steam ? [{ id: GAME_PAGE }] : []), ...(state?.controls?.screen ? [{ id: 'screen' as PageId }] : [])];
   // the Settings preview can ask for the game page as it looks while playing ('game') or with nothing playing ('game:idle')
   const previewAs: 'playing' | 'idle' | undefined = PREVIEW && pv?.page?.startsWith('game') ? (pv.page === 'game:idle' ? 'idle' : 'playing') : undefined;
   const want = PREVIEW && pv?.page ? (previewAs ? GAME_PAGE : pv.page) : settings.page;
@@ -566,7 +566,7 @@ export function App() {
     const order = pages.map((p) => p.id);
     const dir = order.indexOf(page) < order.indexOf(sent.current.page) ? -1 : 1;
     sent.current.page = page;
-    const msg = { show, theme: document.documentElement.dataset.theme ?? 'graphite', gameDot: pages.some((p) => p.id === GAME_PAGE), page: page === GAME_PAGE ? 'game' : page === 'screen' || page.startsWith('size:') || (laid && appHome.layoutPages) ? page : 'home', items: laid && appHome.layoutPages ? layout : undefined, at: pages.findIndex((p) => p.id === page), breakEvery: settings.breakEvery, samples: sessionSamples(state?.game?.id), pages: pages.length, haptics: settings.haptics, burn: settings.burnShift, favs: loadFavs(), zones: settings.worldClocks, kept: Object.fromEntries(['notes', 'checklist', 'counter'].map((k) => [k, localStorage.getItem(`phonebox.${k}`) ?? ''])), toast: toast?.text ?? '', bad: !!toast?.bad, night: dark ? settings.nightLevel : 0 };
+    const msg = { show, theme: document.documentElement.dataset.theme ?? 'graphite', gameDot: pages.some((p) => p.id === GAME_PAGE), screenDot: pages.some((p) => p.id === 'screen'), page: page === GAME_PAGE ? 'game' : page === 'screen' || page.startsWith('size:') || (laid && appHome.layoutPages) ? page : 'home', items: laid && appHome.layoutPages ? layout : undefined, at: pages.findIndex((p) => p.id === page), breakEvery: settings.breakEvery, samples: sessionSamples(state?.game?.id), pages: pages.length, haptics: settings.haptics, burn: settings.burnShift, favs: loadFavs(), zones: settings.worldClocks, kept: Object.fromEntries(['notes', 'checklist', 'counter'].map((k) => [k, localStorage.getItem(`phonebox.${k}`) ?? ''])), toast: toast?.text ?? '', bad: !!toast?.bad, night: dark ? settings.nightLevel : 0 };
     const json = JSON.stringify(msg);
     if (json === sent.current.json) return;
     sent.current.json = json;
@@ -613,6 +613,7 @@ export function App() {
     else if (what === 'wake') void wake.toggle();
     else if (what === 'unpair' && !certMode()) unpair();
     else if (what === 'overview') setOverview(true);
+    else if (what === 'home' && pages[0]) go(pages[0].id);
     else if (what === 'edit' && state) startEdit();
     else if (what === 'touch') setWakeUntil(Date.now() + 30_000);
   };
@@ -739,7 +740,7 @@ export function App() {
             </div>
           </PageActive.Provider>
         ))}
-        {page === 'screen' && !(nativeFits && appHome?.screen) && <ScreenPage touch={!!state?.controls?.screenInput} onLeave={() => { const back = nextPage(1); if (back) go(back); }} />}
+        {page === 'screen' && !(nativeFits && appHome?.screen) && <ScreenPage touch={!!state?.controls?.screenInput} onLeave={() => { if (pages[0]) go(pages[0].id); }} />}
         {!arranged && page === GAME_PAGE && <GamePage state={shown} onToast={notify} breakEvery={view.breakEvery} previewAs={previewAs} draft={PREVIEW ? pv?.games ?? {} : undefined} ctx={ctx} />}
         {!arranged && page === 'home' && <HomePage state={shown} updatedAt={lastOk} face={view.clockFace} onDismissNotice={onDismissNotice} clock24={view.clock24} clocks={view.worldClocks} shortcuts={shortcuts} onRun={onRun} onMedia={onMedia} />}
         {!arranged && page === 'system' && <SystemPage state={shown} onEnd={setKillTarget} onContainer={setBoxTarget} />}

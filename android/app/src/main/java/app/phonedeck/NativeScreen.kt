@@ -129,8 +129,8 @@ internal fun NativeScreen(look: Look, deck: Deck, client: PcClient, touch: Boole
             if (down) "No picture from the PC. Check that screen sharing is on and the second display is connected." else "Connecting to the PC screen…",
             look.font, 400, 16.sp, 0xFFC9C9C9, Modifier.widthIn(max = 420.dp).padding(24.dp),
         )
-        if (touch) Key(Modifier.align(Alignment.TopStart).padding(12.dp).size(48.dp).alpha(.55f), Color(0xFF141414), false, deck, "screen-leave", { ask("next") }) {
-            Icon("back", 0xFFE6E6E6, "Back to your other pages", 18)
+        if (touch) Key(Modifier.align(Alignment.TopStart).padding(12.dp).size(48.dp).alpha(.55f), Color(0xFF141414), false, deck, "screen-leave", { ask("home") }) {
+            Icon("back", 0xFFE6E6E6, "Back to Home", 18)
         }
     }
 }

@@ -1642,7 +1642,8 @@ function SettingsPage(p: SectionProps & { notify: (m: string) => void; ask: (a: 
         <h2>Phone as a second monitor</h2>
         <p className="help">The phone shows this PC’s second display, so you can drag windows onto it (Windows + P, Extend). It needs a virtual display driver; the phone gets a Screen page. Everything on that display is visible on the phone, so turn this on only for phones you trust.</p>
         <Sw d={p.d} set={p.set} path="controls.screen" label="Show the second display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
-        <Sw d={p.d} set={p.set} path="controls.screenInput" label="Let the phone use the mouse on that display" help="Tap to click, press and hold to right-click, drag to move windows, two fingers to scroll. Only on the second display, never the main one; no typing. Each stretch of use is logged. Save and restart after turning it on." />
+        <Sw d={p.d} set={p.set} path="controls.screenInput" label="Let the phone use the mouse on that display" help="Tap to click, press and hold to right-click, drag to move windows, two fingers to scroll. Only on what the phone is shown; no typing. Each stretch of use is logged. Save and restart after turning it on." />
+        <Sw d={p.d} set={p.set} path="controls.screenMain" label="Also show your main screen when there is only one display" help="For Duplicate and Second screen only. It also applies to PC screen only and to a missing second display. The phone then sees everything on your desktop, and can click anywhere on it if the mouse is on. Save and restart after turning it on." />
       </section>
       <Advanced d={p.d} set={p.set} notify={p.notify} only={['rules', 'webhooks']} />
       <section className="card wide" data-card="system" tabIndex={-1}>

@@ -23,6 +23,8 @@ test('touch control is off unless both switches are on, and turning it on needs 
   const { validateConfig, describeChanges } = await import('../src/config.ts');
   assert.equal(validateConfig({ controls: { screenInput: true } }, { mainPort: 8765 }).config.controls?.screenInput, true);
   assert.ok(describeChanges({}, { controls: { screenInput: true } }).some((c) => c.danger));
+  assert.equal(validateConfig({ controls: { screenMain: true } }, { mainPort: 8765 }).config.controls?.screenMain, true);
+  assert.ok(describeChanges({}, { controls: { screenMain: true } }).some((c) => c.danger));
   const { PcControls: Controls } = await import('../src/controls.ts');
   const info = (cfg: object) => new Controls({ config: cfg } as never).info;
   assert.equal(info({ screenInput: true }).screenInput, undefined, 'touch alone, without the screen, does nothing');

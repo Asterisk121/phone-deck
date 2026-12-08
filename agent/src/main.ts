@@ -68,14 +68,16 @@ if (statsCfg.deviceBatteries === true) devices.start();
 const DISPLAY_WIDTH = String.raw`Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);' -Name Dpi -Namespace Pd
 [void][Pd.Dpi]::SetProcessDpiAwarenessContext([IntPtr]-4)
 Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.Screen]::AllScreens | ? { -not $_.Primary } | % { $_.Bounds.Width }`;
-/** The second monitor's width, when Windows has one (DXGI output 1 follows the main screen here; checked on this PC). */
-function secondDisplay(): Promise<{ width: number } | null> {
+$all = [System.Windows.Forms.Screen]::AllScreens
+$second = $all | ? { -not $_.Primary } | Select-Object -First 1
+if ($second) { "1 $($second.Bounds.Width)" } else { "0 $($all[0].Bounds.Width)" }`;
+/** The display to show: the second one (DXGI output 1 follows the main screen here; checked on this PC), else the only one (0). */
+function displayToShow(): Promise<{ output: number; width: number } | null> {
   if (process.platform !== 'win32') return Promise.resolve(null);
   return new Promise((done) => {
     execFile(join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(DISPLAY_WIDTH, 'utf16le').toString('base64')], { windowsHide: true, timeout: 15_000 }, (err, out) => {
-      const w = Number(String(out).trim().split(/\s+/)[0]);
-      done(!err && Number.isInteger(w) && w >= 320 ? { width: w } : null);
+      const [output, w] = String(out).trim().split(/\s+/).map(Number) as [number, number];
+      done(!err && (output === 0 || output === 1) && Number.isInteger(w) && w >= 320 ? { output, width: w } : null);
     });
   });
 }
@@ -83,10 +85,16 @@ function secondDisplay(): Promise<{ width: number } | null> {
 // Live cameras on your own network (off unless some are set up in config.json).
 const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg: config.cameras?.path ?? undefined, log: (m) => console.log(m) });
 // Mirror: the PC's own screen, as one more picture source (off unless controls.screen is on)
-// the phone's own monitor: only the second display (the virtual display driver), captured at its full size, never the main screen
+// the phone's own monitor: the second display (the virtual display driver), captured at its full size; the main screen only
+// with controls.screenMain, and only while it is the one display Windows has
 const screenDef = { id: 'screen', name: 'PC screen', url: '', args: screenArgs(1, 1280, 30) };
 /** asked before each viewing, since Windows can gain or lose the display while Phone Deck runs */
-const screenReady = async () => { const d = await secondDisplay(); if (d) screenDef.args = screenArgs(1, d.width, 30); return !!d; };
+const screenReady = async () => {
+  const d = await displayToShow();
+  if (!d || (d.output === 0 && !config.controls?.screenMain)) return false;
+  screenDef.args = screenArgs(d.output, d.width, 30);
+  return d.output === 0 ? 'main' as const : true;
+};
 const screen = config.controls?.screen ? new CameraHub({ items: [screenDef], ffmpeg: config.cameras?.path ?? undefined, maxStreams: 1, log: (m) => console.log(m) }) : undefined;
 if (screen) console.log('screen: the phone may watch this PC\'s screen (Mirror)');
 if (cameras.size) console.log(`cameras: ${cameras.size} configured (pulled by the agent only while someone is watching)`);
@@ -159,7 +167,7 @@ const agent = createAgent({
   cameras,
   screen,
   screenReady,
-  screenInput: screen && config.controls?.screenInput ? new ScreenInput({ log: (m) => console.log(m) }) : undefined,
+  screenInput: screen && config.controls?.screenInput ? new ScreenInput({ main: config.controls?.screenMain === true, log: (m) => console.log(m) }) : undefined,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),
     gameTools: { pick: pickPath, scan: scanFolder },
     fpsSetup: {

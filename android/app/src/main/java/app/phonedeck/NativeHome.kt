@@ -78,7 +78,7 @@ data class HomeView(
     /** the widgets of the layout page last turned to; none from an older panel, which only ever asks for Home */
     val items: List<Placed>? = null,
     /** how grey the clock of the night screen is; 0 while the screen is not dimmed */
-    val night: Float = 0f,
+    val night: Float = 0f, val screenDot: Boolean = false,
 )
 /** The running game's session so far, one value every few seconds, as the panel records it. */
 data class Samples(val cpu: List<Float> = emptyList(), val gpu: List<Float> = emptyList(), val temp: List<Float> = emptyList(), val fps: List<Float> = emptyList())
@@ -242,7 +242,7 @@ fun NativeHome(theme: String, clock24: Boolean, cache: HomeCache, view: HomeView
         if (view.page.startsWith("size:") && s != null) Box(frame) { SizePage(deckFor(view.page), view.page.removePrefix("size:"), s, cache, s.clock24 ?: clock24, say) }
         // like the panel: the running game's own icon, or a controller while nothing runs
         val playing = if (view.gameDot) art(cache, s?.game?.id, "icon") else null
-        Dots(look, view.pages, view.at, view.gameDot, playing, Modifier.align(Alignment.BottomCenter)) { ask("overview") }
+        Dots(look, view.pages, view.at, view.gameDot, view.screenDot, playing, Modifier.align(Alignment.BottomCenter)) { ask("overview") }
         // the second monitor covers the page and its dots; the gear stays, faintly
         if (view.page == "screen") NativeScreen(look, deckFor("screen"), client, s?.raw?.optJSONObject("controls")?.optBoolean("screenInput") == true, ask)
         Gear(look, Modifier.align(Alignment.BottomEnd).alpha(if (view.page == "screen") .35f else 1f)) { ask("settings") }
@@ -314,22 +314,29 @@ private fun Modifier.pageGestures(ask: (String) -> Unit) = pointerInput(Unit) {
 }
 
 @Composable
-private fun Dots(look: Look, count: Int, at: Int, game: Boolean, playing: ImageBitmap?, modifier: Modifier, open: () -> Unit) {
+private fun Dots(look: Look, count: Int, at: Int, game: Boolean, screen: Boolean, playing: ImageBitmap?, modifier: Modifier, open: () -> Unit) {
     Canvas(modifier.size(if (count > 6) 360.dp else 200.dp, 28.dp).pointerInput(Unit) { detectTapGestures { open() } }) {
-        // the house and the controller are wider than a dot, so each keeps its own room however many pages there are
+        val gameAt = if (game) count - (if (screen) 2 else 1) else -1
+        // the house, the controller and the monitor are wider than a dot, so each keeps its own room however many pages there are
         val gap = 6.dp.toPx()
-        val step = minOf(30.dp.toPx(), (size.width - 20.dp.toPx() - gap * 2) / maxOf(1, count - 1))
+        val step = minOf(30.dp.toPx(), (size.width - 20.dp.toPx() - gap * 3) / maxOf(1, count - 1))
         val side = minOf(8.dp.toPx(), step * .75f) // the grid above ends 31 dp up, clear of these
-        var x = (size.width - step * (count - 1) - gap * (if (game) 2 else 1)) / 2
+        var x = (size.width - step * (count - 1) - gap * (1 + (if (game) 1 else 0) + (if (screen) 1 else 0))) / 2
         val y = size.height - 14.dp.toPx()
         repeat(count) { i ->
             if (i == 1) x += gap
-            if (game && i > 0 && i == count - 1) x += gap
+            if (i > 0 && (i == gameAt || (screen && i == count - 1))) x += gap
             if (i == 0) {
                 val r = side * .75f
                 val roof = Path().apply { moveTo(x - r, y); lineTo(x, y - r); lineTo(x + r, y); lineTo(x + r * .7f, y); lineTo(x + r * .7f, y + r); lineTo(x - r * .7f, y + r); lineTo(x - r * .7f, y); close() }
                 drawPath(roof, Color(if (at == 0) look.accent else 0x60FFFFFF), style = Stroke(1.6.dp.toPx()))
-            } else if (game && i == count - 1) gameDot(Offset(x, y), Color(if (i == at) look.accent else 0x60FFFFFF), playing)
+            } else if (screen && i == count - 1) {
+                val u = 1.dp.toPx()
+                val ink = Color(if (i == at) look.accent else 0x60FFFFFF)
+                drawRoundRect(ink, Offset(x - 7 * u, y - 6 * u), Size(14 * u, 9.5f * u), CornerRadius(1.5f * u), style = Stroke(1.6f * u))
+                drawLine(ink, Offset(x - 3.5f * u, y + 6.5f * u), Offset(x + 3.5f * u, y + 6.5f * u), 1.6f * u, StrokeCap.Round)
+                drawLine(ink, Offset(x, y + 3.5f * u), Offset(x, y + 6.5f * u), 1.6f * u)
+            } else if (i == gameAt) gameDot(Offset(x, y), Color(if (i == at) look.accent else 0x60FFFFFF), playing)
             else drawRoundRect(Color(if (i == at) look.accent else 0x30FFFFFF), Offset(x - side / 2, y - side / 2), Size(side, side * .75f), CornerRadius(2.dp.toPx()))
             x += step
         }
