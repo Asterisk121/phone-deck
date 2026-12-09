@@ -46,7 +46,7 @@ Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup t
 
 ## 4. Make it yours
 
-- **Style:** tap the sliders icon at the bottom right of the panel and pick one of five styles. Each phone keeps
+- **Style:** tap the sliders icon at the bottom right of the panel and pick one of six styles. Each phone keeps
   its own choice. The Settings page on the PC has a Style button too.
 - **Tiles and pages:** on the PC, Settings has a **Layout** page for arranging tiles and a **Widgets** page for
   what each tile shows. Weather, calendar and the other internet widgets stay off until you set them up.
@@ -56,15 +56,15 @@ Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup t
 - **Daily phone:** Phone Deck keeps the screen on only while the phone is charging, and does nothing in the
   background.
 
-## The five styles
+## The six styles
 
-| Graphite Desk Radio | Glazed Tile |
+| Graphite | Glazed |
 |---|---|
-| ![Graphite](screenshots/graphite.png) | ![Glazed Tile](screenshots/glaze.png) |
-| **Ink Wash** | **Dot Matrix** |
-| ![Ink Wash](screenshots/ink.png) | ![Dot Matrix](screenshots/matrix.png) |
-| **Midnight Deck** | |
-| ![Midnight Deck](screenshots/midnight.png) | |
+| ![Graphite](screenshots/graphite.png) | ![Glazed](screenshots/glaze.png) |
+| **Dot matrix** | **Midnight** |
+| ![Dot matrix](screenshots/matrix.png) | ![Midnight](screenshots/midnight.png) |
+| **Glass** | **Signal** |
+| ![Glass](screenshots/glass.png) | ![Signal](screenshots/signal.png) |
 
 ## If something's wrong
 
