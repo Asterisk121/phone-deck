@@ -6,9 +6,9 @@ changed and why. MIT licence (LICENSE); see also PRIVACY.md, SECURITY.md and CHA
 
 **New here?** [docs/SETUP.md](docs/SETUP.md) is the one-page setup guide, with screenshots of the five styles.
 
-![Phone Deck in the Graphite style](docs/screenshots/graphite.png)
+![The Phone Deck app on an Android phone: clock, CPU, GPU, memory, power buttons, network, sound and shortcuts](docs/screenshots/phone-home.png)
 
-- `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 255 tests.
+- `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 315 tests.
 - `panel/` — React + Vite phone UI. The agent serves its production build, so one process is enough.
 
 ## Run (production: one process)
