@@ -4,7 +4,7 @@ A hardened re-design of the [PhoneBox](https://github.com/ersinkoc/phonebox) ide
 phone as a desk panel for your PC), based on a static analysis of PhoneBox v0.9.5. See the risk table for what
 changed and why. MIT licence (LICENSE); see also PRIVACY.md, SECURITY.md and CHANGELOG.md.
 
-**New here?** [docs/SETUP.md](docs/SETUP.md) is the one-page setup guide, with screenshots of the five styles.
+**New here?** [docs/SETUP.md](docs/SETUP.md) is the one-page setup guide, with screenshots of the six styles.
 
 ![The Phone Deck app on an Android phone: clock, CPU, GPU, memory, power buttons, network, sound and shortcuts](docs/screenshots/phone-home.png)
 
@@ -100,7 +100,7 @@ for 30 seconds and is swallowed, so it cannot press a button underneath).
 
 Power buttons (off by default): under Settings > PC actions, "Power buttons" adds a Power widget (Devices page) with Shut down, Restart, Sleep and Lock, each of which you can switch on or off. Shut down, restart and sleep need a 1.5 s hold on the phone plus a separate single-use confirmation; a shutdown or restart waits 30 seconds and shows a Cancel button, which runs `shutdown /a`. Lock is one tap. Every program and argument is fixed in the agent, requests are rate limited (4 a minute), and each one is written to the audit log. Windows only.
 
-Styles: the panel and the Settings page come in five looks, picked from the Style control (the phone's settings sheet, and the Style button at the top of the Settings page): Graphite Desk Radio (default, with a Day Dial under the clock showing prayer times, events and now), Glazed Tile, Ink Wash, Dot Matrix and Midnight Deck (Surreal and Manga are archived in panel/archive). Every style draws the widgets in its own way, not just in its own colours: its own bars, charts, clock face and animated effects. Each style has its own colours, background, font, and motion (how tiles arrive, the idle background layer, the stat liquid and the page-swipe feel), all switched off for reduced motion. Fonts (Archivo, Bricolage Grotesque, Zen Old Mincho, Potta One, Reggae One, Gloock, Zen Kaku Gothic New, Dela Gothic One, Onest, Doto; open-licence) are bundled into the panel and served by the agent, so nothing loads from the internet. Each device remembers its own choice.
+Styles: the panel and the Settings page come in six looks, picked from the Style control (the phone's settings sheet, and the Style button at the top of the Settings page): Graphite Desk Radio (default, with a Day Dial under the clock showing prayer times, events and now), Glazed Tile, Dot Matrix, Midnight Deck, Glass and Signal (Ink Wash, Surreal and Manga are archived in panel/archive). Every style draws the widgets in its own way, not just in its own colours: its own bars, charts, clock face and animated effects. Each style has its own colours, background, font, and motion (how tiles arrive, the idle background layer, the stat liquid and the page-swipe feel), all switched off for reduced motion. Fonts (Archivo, Bricolage Grotesque, Zen Old Mincho, Potta One, Reggae One, Gloock, Zen Kaku Gothic New, Dela Gothic One, Onest, Doto; open-licence) are bundled into the panel and served by the agent, so nothing loads from the internet. Each device remembers its own choice.
 
 Glanceable by design: a banner says when the PC is unreachable (and since when) and the numbers dim so stale
 data is never mistaken for live; CPU, memory and battery have meters, and a chip row flags a full disk, low
