@@ -9,7 +9,8 @@ changed and why. MIT licence (LICENSE); see also PRIVACY.md, SECURITY.md and CHA
 ![The Phone Deck app on an Android phone: clock, CPU, GPU, memory, power buttons, network, sound and shortcuts](docs/screenshots/phone-home.png)
 
 - `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 315 tests.
-- `panel/` — React + Vite phone UI. The agent serves its production build, so one process is enough.
+- `panel/` — React + Vite: the Settings page on this PC, and a web version of the phone screen. The agent serves its production build, so one process is enough.
+- `android/` — the native Android app (`app.phonedeck`, Kotlin). It shows the phone screens and talks to the agent.
 
 ## Run (production: one process)
 
@@ -59,12 +60,12 @@ scripts\settings.cmd
 It opens `http://127.0.0.1:8765/settings.html` already signed in. The sections are written for anyone, not
 just the owner of the code:
 
-- **Home**: whether a phone is connected (and how), what is left to set up, and what the phone can do.
-- **Phone layout**: drag widgets into place, per page.
-- **Widgets**: what the PC shows, and what comes from the internet. Weather has a town search, so nobody types coordinates.
-- **Buttons**: shortcuts, added from a list of the PC's Start-menu apps (Store apps included), and what else the phone may control (media, sound, power, camera switch, closing programs).
-- **Connect a phone**: USB steps and status, Wi-Fi set up and phones added with buttons (the certificates are downloaded, or copied to a plugged-in phone), and every phone that can connect, with Remove.
-- **Advanced**: ping, Docker, security cameras, automation rules, webhook keys, USB and Wi-Fi port options.
+- **Home**: whether a phone is connected (and how), the next step to set up, shortcuts to common jobs and a tip.
+- **Phone**: USB steps and status, Wi-Fi set up, every phone that can connect (with Remove), the phone as a second monitor, and USB and Wi-Fi port options. One choice is shown at a time.
+- **Layout**: drag widgets into place, per page.
+- **Widgets**: what each widget shows, grouped by kind (Games, PC performance, Data, Time, Sound and media, Tools, Buttons, Devices). Weather has a town search, so nobody types coordinates. Shortcuts are added from a list of the PC's Start-menu apps (Store apps included).
+- **Look**: the style, the wallpaper and the pill row.
+- **Automation**: rules, webhook keys and security cameras.
 - **History**: what happened, in plain words, and earlier versions to restore.
 
 The `npm.cmd run wifi -- …` commands still work, but Settings now does the same.
@@ -381,17 +382,18 @@ Create a webhook key: `POST /api/webhooks`. Secrets are shown once; only SHA-256
 Pushing a tag such as `v1.0.0` (it must match `agent/package.json`) runs `.github/workflows/release.yml`:
 the agent tests, the Windows installer and, if the signing secrets are set, the signed APK. It ends in a
 **draft** GitHub release with `SHA256SUMS.txt`; publish it by hand after a look. Without the secrets, build
-the APK with `scriptsndroid-release.ps1` and attach it to the draft. `ci.yml` runs the tests and both builds
+the APK with `scripts\android-release.ps1` and attach it to the draft. `ci.yml` runs the tests and both builds
 on every push to main.
 
-The repository is private, so the in-app update check (Settings › About) stays off: GitHub's release API
-needs a token for private repositories, and Phone Deck keeps no tokens.
+The repository is public, so GitHub's release API needs no token and Phone Deck keeps none. The in-app update
+check (Settings › About) only tells you that a newer release exists once a public release page is published; it
+never installs anything.
 
 ## Not done yet
 
-- **Wi-Fi mode on a real phone.** Built and tested with real TLS handshakes on the PC, but the Android side (installing the certificates, Chrome's certificate chooser) has not been verified yet. See "Wi-Fi mode" for what to check.
+- **Wi-Fi mode on more phones.** Pairing and the second-monitor page over Wi-Fi work on one phone (a OnePlus Nord N10); other phones and Android versions have not been tried. See "Wi-Fi mode" for what to check.
 - **Windows file ACLs.** `chmod 600` is best effort on Windows; put the data directory under a user-only ACL.
 - **More widgets.** Only CPU/memory/shortcuts/pushed values so far. Do not add anything that reads other tools' credentials (e.g. Claude's OAuth token).
-- **Android app.** Built (`android/`, `app.phonedeck`) and tested on a Nord N10 over USB; Wi-Fi in the app and a restart with "Start with the phone" on are still to test.
+- **Android app.** Built (`android/`, `app.phonedeck`) and tested on a Nord N10 over USB; a restart with "Start with the phone" on is still to test.
 - **Wake lock and full screen** work in code and the build passes, but the embedded browser I tested with denies both. Verify them on a real phone.
 - The device key lives in the phone browser's `localStorage`; a non-extractable WebCrypto key would be stronger.

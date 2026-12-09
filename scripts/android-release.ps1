@@ -13,7 +13,7 @@
 param(
   [string]$Keystore = (Join-Path $HOME '.phonedeck-signing\phonedeck-release.jks'),
   [string]$Alias = 'phonedeck',
-  [string]$Sdk = $(if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { 'C:\Users\aslam\tools\android-sdk' })
+  [string]$Sdk = $(if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { (Join-Path $env:USERPROFILE 'tools\android-sdk') })
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
