@@ -2,7 +2,7 @@
 
 Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup takes about ten minutes.
 
-![Phone Deck in the Graphite style](screenshots/graphite.png)
+![The Phone Deck app on an Android phone](screenshots/phone-home.png)
 
 ## 1. On the PC
 
@@ -12,8 +12,8 @@ Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup t
    installer isn't code-signed yet, so Windows SmartScreen may warn you: choose **More info › Run anyway**.
 3. Leave **Start Phone Deck when I sign in** ticked if the panel should always be there. The Phone Deck icon
    appears in the system tray.
-4. Open **Phone Deck Settings** from the Start menu or the tray icon. The next steps happen on its
-   **Settings** page, under **Phone connection**.
+4. Open **Phone Deck Settings** from the Start menu or the tray icon. The next steps are in its
+   **Phone** section.
 
 ## 2. On the phone
 
@@ -34,7 +34,7 @@ Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup t
 
 ### Over home Wi-Fi (no cable)
 
-1. In Settings › **Over Wi-Fi**, press **Set up Wi-Fi**, turn on **Let phones connect over Wi-Fi**, then save.
+1. In Settings › **Phone › Wi-Fi**, press **Set up Wi-Fi**, turn on **Let phones connect over Wi-Fi**, then save.
 2. If Windows Firewall would block it, press **Allow on home networks** and approve the Windows prompt.
 3. Under **Add a phone**, type a name and press **Add phone**. If the phone is plugged in, its two files go
    straight into its Download folder. Note the password, which is shown only once.
@@ -70,6 +70,6 @@ Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup t
 
 - **"Waiting for the PC":** check that Phone Deck is running (the tray icon). For USB, check that the cable carries
   data and that USB debugging is on. For Wi-Fi, check that both are on the same network.
-- **Remove a phone:** Settings › Your phones › Remove. Its key or certificate stops working at once.
+- **Remove a phone:** Settings › Phone › Your phones › Remove. Its key or certificate stops working at once.
 - **Uninstall:** Windows Settings › Apps › Phone Deck. It asks whether to keep your settings, and whether to
   remove the Wi-Fi firewall rule.
