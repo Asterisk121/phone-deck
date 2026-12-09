@@ -28,6 +28,8 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
   const [over, setOver] = useState<string | null>(null);
   // the preview shows a landscape screen (8 x 4 cells) or a phone held upright (4 wide); the choice is remembered
   const [wide, setWideNow] = useState(() => localStorage.getItem('phonebox.layoutPreview') !== 'upright');
+  // the arranging grid and the live picture take the same place, so the page is never shown twice
+  const [looking, setLooking] = useState(false);
   const setWide = (v: boolean) => { setWideNow(v); try { localStorage.setItem('phonebox.layoutPreview', v ? 'landscape' : 'upright'); } catch { /* private mode */ } };
   const q: string = '';
   const [pick, setPick] = useState('');
@@ -221,9 +223,17 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
           {order.length < MAX_PAGES && <button className="lp add" onClick={addPage} aria-label="Add a page">+ Page</button>}
           {gameOn && <button role="tab" aria-selected={onGame} className="lp game" onClick={() => { setGameTab(true); setSel(null); }}>Game page</button>}
         </div>
+        <div className="lay-views">
+        {!onGame && preview && (
+          <div className="seg" role="radiogroup" aria-label="View">
+            <button role="radio" aria-checked={!looking} onClick={() => setLooking(false)}>Arrange</button>
+            <button role="radio" aria-checked={looking} onClick={() => setLooking(true)}>Preview</button>
+          </div>
+        )}
         <div className="seg" role="radiogroup" aria-label="Phone held">
           <button role="radio" aria-checked={wide} onClick={() => setWide(true)}>Landscape</button>
           <button role="radio" aria-checked={!wide} onClick={() => setWide(false)}>Upright</button>
+        </div>
         </div>
       </div>
       {onGame ? <GameLayout d={d} set={set} preview={preview} idle={gameIdle} setIdle={setGameIdle} /> : (<>
@@ -245,8 +255,8 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
           <button className="btn primary" disabled={!pick} onClick={() => { move(pick, page); setSel(pick); setPick(''); }}>Add</button>
         </div>
       </div>
-      {preview}
-      <div className="lay-body" data-side={!!(selMeta && selItem) || undefined}>
+      {looking && preview}
+      <div hidden={looking} className="lay-body" data-side={!!(selMeta && selItem) || undefined}>
         <div className="lay-phone" data-wide={wide}>
           <div
             ref={gridRef} className="lay-grid" data-wide={wide} aria-label={`${title(page)}`}

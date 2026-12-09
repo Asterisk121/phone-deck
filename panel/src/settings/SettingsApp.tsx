@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import qrcode from 'qrcode-generator';
 import { Dialog } from '../a11y';
 import { LayoutEditor } from './LayoutEditor';
@@ -71,12 +71,45 @@ function makeId(name: string, taken: string[]): string {
 // ----------------------------------------------------------------------------------------------- the sections, and which one a setting lives in
 const TABS: { id: string; label: string; group?: string }[] = [
   { id: 'home', label: 'Home' },
+  { id: 'phone', label: 'Phone' },
   { id: 'layout', label: 'Layout' },
   { id: 'widgets', label: 'Widgets' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'look', label: 'Look' },
+  { id: 'automation', label: 'Automation' },
+  { id: 'system', label: 'History' },
 ];
+/** Each section with more than one card shows one at a time; these are the choices, and which cards each shows. */
+const SUBS: Record<string, { id: string; label: string; cards: string[] }[]> = {
+  phone: [
+    { id: 'usb', label: 'USB cable', cards: ['usb'] },
+    { id: 'wifi', label: 'Wi-Fi', cards: ['wifi'] },
+    { id: 'phones', label: 'Your phones', cards: ['phones'] },
+    { id: 'screen', label: 'Second screen', cards: ['screen'] },
+    { id: 'options', label: 'Connection options', cards: ['usb-adv', 'wifi-adv'] },
+  ],
+  look: [
+    { id: 'style', label: 'Style', cards: ['style'] },
+    { id: 'wallpaper', label: 'Wallpaper', cards: ['wallpaper'] },
+    { id: 'pills', label: 'Pill row', cards: ['pills'] },
+  ],
+  automation: [
+    { id: 'rules', label: 'Rules', cards: ['rules'] },
+    { id: 'webhooks', label: 'Webhook keys', cards: ['webhooks'] },
+    { id: 'cameras', label: 'Cameras', cards: ['cameras'] },
+  ],
+  system: [
+    { id: 'activity', label: 'What happened', cards: ['activity'] },
+    { id: 'backups', label: 'Earlier versions', cards: ['backups'] },
+    { id: 'about', label: 'About', cards: ['about'] },
+  ],
+};
+/** Where a card lives now: its section and which choice shows it. */
+const placeOf = (card: string): { tab: string; sub: string } | null => {
+  for (const [tab, subs] of Object.entries(SUBS)) { const sub = subs.find((x) => x.cards.includes(card)); if (sub) return { tab, sub: sub.id }; }
+  return null;
+};
 /** Old section names (still used by the layout editor's "set it up" links) mapped to the new ones. */
-const OLD_TAB: Record<string, string> = { stats: 'widgets', feeds: 'widgets', controls: 'widgets', shortcuts: 'widgets', buttons: 'widgets', cameras: 'settings', rules: 'settings', network: 'settings', phones: 'settings', connect: 'settings', advanced: 'settings', backups: 'settings', history: 'settings', activity: 'settings' };
+const OLD_TAB: Record<string, string> = { stats: 'widgets', feeds: 'widgets', controls: 'widgets', shortcuts: 'widgets', buttons: 'widgets', settings: 'phone', cameras: 'automation', rules: 'automation', network: 'phone', phones: 'phone', connect: 'phone', advanced: 'phone', backups: 'system', history: 'system', activity: 'system' };
 /** The widget whose settings hold this setting (for jumping to a problem), or '' when it is on the Settings page. */
 function widgetFor(path: string): string {
   const rules: [RegExp, string][] = [
@@ -90,7 +123,10 @@ function widgetFor(path: string): string {
 }
 function tabFor(path: string): string {
   if (/^layout\b/.test(path)) return 'layout';
-  return widgetFor(path) ? 'widgets' : 'settings';
+  if (/^controls\.screen(Input|Main)?$/.test(path)) return 'phone';
+  if (/^display\.(wallpaper|pills)\b/.test(path)) return 'look';
+  if (/^(rules|cameras)\b/.test(path)) return 'automation';
+  return widgetFor(path) ? 'widgets' : 'phone';
 }
 
 // ----------------------------------------------------------------------------------------------- validation errors, shown where they happen
@@ -239,14 +275,23 @@ function useStatus(): Status | null {
   return s;
 }
 
-function Home({ d, meta, go, addShortcut, onSetup }: { d: Cfg; meta: Meta; go: (tab: string, card?: string) => void; addShortcut: () => void; onSetup: () => void }) {
+const TIPS = [
+  'Tip: Ctrl+S shows exactly what will change before it saves, and the last ten versions are kept.',
+  'Tip: night dimming and keep-awake are set on each phone, under the gear.',
+  'Tip: mark a risky shortcut “Hold to run”, so a stray tap cannot start it.',
+  'Tip: plug in a USB cable to charge and connect at once, with nothing going over your network.',
+  'Tip: drag a tile onto another page tab in Layout to move it.',
+];
+function Home({ d, set, theme, go, addShortcut, onSetup }: { d: Cfg; set: (path: string, value: unknown) => void; theme: string; go: (tab: string, card?: string) => void; addShortcut: () => void; onSetup: () => void }) {
   const st = useStatus();
+  const [recent, setRecent] = useState<Cfg[] | null>(null);
+  useEffect(() => { void api<Cfg>('GET', '/api/audit').then((r) => setRecent(r.data.entries ?? [])).catch(() => setRecent([])); }, []);
   const phoneNow = st?.phone && st.phone.secondsAgo < 30;
   const phoneLine = !st ? 'Checking…'
     : phoneNow ? `Your phone is connected ${st.phone!.via === 'usb' ? 'by USB cable' : 'over Wi-Fi'}`
     : st.phone ? `Your phone was last connected ${ago(st.phone.secondsAgo)}, ${st.phone.via === 'usb' ? 'by USB cable' : 'over Wi-Fi'}`
     : 'No phone has connected since the PC started';
-  const cable = !st?.usb ? 'The USB connection is turned off (Settings, System).'
+  const cable = !st?.usb ? 'The USB connection is turned off (Settings, Phone connection).'
     : !st.usb.found ? 'The USB tool (adb) was not found on this PC, so the cable connection cannot work yet.'
     : st.usb.phones.length ? `${st.usb.phones.length === 1 ? 'A phone is' : `${st.usb.phones.length} phones are`} plugged in by USB.`
     : 'No phone is plugged in by USB right now.';
@@ -258,52 +303,35 @@ function Home({ d, meta, go, addShortcut, onSetup }: { d: Cfg; meta: Meta; go: (
     { done: !!d.layout, title: 'Arrange the phone screen', text: 'Pick which widgets show, and where.', action: 'Arrange', run: () => go('layout') },
   ];
   const left = steps.filter((s) => !s.done).length;
+  const next = steps.find((s) => !s.done);
+  const tip = useMemo(() => Math.floor(Math.random() * TIPS.length), []);
+  const lastE = [...(recent ?? [])].reverse().find((e) => !/^(auth\.fail|settings\.(code|session)|media\.now)$/.test(e.action));
+  const last = lastE ? `${(ACTION[lastE.action] ?? ((x: string) => `${lastE.action.replace(/[._]/g, ' ')}${x ? `: ${x}` : ''}`))(lastE.action === 'run' ? (((d.shortcuts ?? []) as Cfg[]).find((x) => x.id === lastE.detail)?.label ?? lastE.detail ?? '') : lastE.detail ?? '')}, ${local(lastE.ts)}` : '';
   const c: Cfg = d.controls ?? {};
   const allowed = [c.media && 'media keys', c.audio && 'volume', c.nowPlaying && 'now playing', c.audioDevices && 'sound devices', c.power?.enabled && 'power', c.cameraAccess && 'camera switch', c.kill?.enabled && 'closing programs'].filter(Boolean) as string[];
   return (
     <>
-      <section className="card wide hero-status" data-card="status" tabIndex={-1}>
-        <div className="hs-main">
-          <Dot tone={phoneNow ? 'good' : st?.phone ? 'warn' : 'off'} />
-          <div>
-            <h2>{phoneLine}</h2>
-            <p className="help">{cable}{st?.wifi.setUp ? ` Wi-Fi: ${st.wifi.listening ? 'on' : 'set up, not on'}, ${st.wifi.enrolled === 1 ? '1 phone' : `${st.wifi.enrolled} phones`} added.` : ''}</p>
-          </div>
-        </div>
-        <button className="btn" onClick={() => go('settings', 'usb')}>Connect a phone</button>
+      <section className="card wide home-hero" data-card="status" tabIndex={-1}>
+        <Dot tone={phoneNow ? 'good' : st?.phone ? 'warn' : 'off'} />
+        <h2>{phoneLine}</h2>
+        <p className="help">{cable}{st?.wifi.setUp ? ` Wi-Fi: ${st.wifi.listening ? 'on' : 'set up, not on'}, ${st.wifi.enrolled === 1 ? '1 phone' : `${st.wifi.enrolled} phones`} added.` : ''}</p>
+        {last && <p className="home-last">Last thing it did: {last}</p>}
       </section>
 
-      {left > 0 && (
-        <Card wide title={left === steps.length ? 'Get started' : `${left} thing${left > 1 ? 's' : ''} left to set up`}>
-          <ol className="steps">
-            {steps.map((s) => (
-              <li key={s.title} data-done={s.done || undefined}>
-                <span className="tick" aria-hidden="true">{s.done && <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}</span>
-                <span className="st-text"><b>{s.title}</b><small>{s.done ? 'Done' : s.text}</small></span>
-                {!s.done && <button className="btn" onClick={s.run}>{s.action}</button>}
-              </li>
-            ))}
-          </ol>
-        </Card>
+      {next && (
+        <section className="card wide home-next" data-card="next" tabIndex={-1}>
+          <div><small>{left === steps.length ? 'First step' : `Next step, ${left} to go`}</small><h2>{next.title}</h2><p className="help">{next.text}</p></div>
+          <button className="btn primary" onClick={next.run}>{next.action}</button>
+        </section>
       )}
 
-      <Card title="On your phone">
-        <dl className="facts">
-          <div><dt>Shortcuts</dt><dd>{shortcuts ? `${shortcuts} button${shortcuts > 1 ? 's' : ''}` : 'None yet'}</dd></div>
-          <div><dt>The phone can control</dt><dd>{allowed.length ? allowed.join(', ') : 'Nothing beyond shortcuts'}</dd></div>
-          <div><dt>From the internet</dt><dd>{(['weather', 'prayer', 'currency', 'crypto', 'news', 'calendar'] as const).filter((k) => d.feeds?.[k]).map((k) => ({ weather: 'weather', prayer: 'prayer times', currency: 'currency', crypto: 'crypto', news: 'headlines', calendar: 'calendar' })[k]).join(', ') || 'Nothing'}</dd></div>
-        </dl>
-        <div className="row-btns">
-          <button className="btn" onClick={() => go('layout')}>Arrange the screen</button>
-          <button className="btn quiet" onClick={() => go('widgets', 'shortcuts')}>Shortcuts</button>
-        </div>
-      </Card>
+      <div className="home-tiles">
+        <button className="home-tile" onClick={() => go('layout')}><b>Arrange the screen</b><span>Choose which widgets show, and where.</span></button>
+        <button className="home-tile" onClick={addShortcut}><b>Add a shortcut</b><span>Open a program on this PC with one tap.</span></button>
+        <button className="home-tile" onClick={() => go('phone', 'usb')}><b>Connect a phone</b><span>By USB cable or over Wi-Fi.</span></button>
+      </div>
 
-      <Card title="Safe by design">
-        <p className="help">The phone can only press the buttons you set up here. Every change is checked and shown to you before it is saved, and the last ten versions are kept.</p>
-        <p className="help">{meta.backups[0] ? `Last saved ${local(meta.backups[0].at)}.` : 'Nothing has been saved yet.'}</p>
-        <div className="row-btns"><button className="btn quiet" onClick={() => go('settings', 'activity')}>See history and backups</button><button className="btn quiet" onClick={onSetup}>Run setup again</button></div>
-      </Card>
+      <p className="home-tip" role="note">{TIPS[tip]}</p>
     </>
   );
 }
@@ -351,7 +379,7 @@ function WallpaperPicker({ value, onChange }: { value: string; onChange: (v: str
 type UsbLine = { tone: 'good' | 'warn' | 'off'; text: string };
 function usbLine(st: Status | null): UsbLine {
   const u = st?.usb;
-  if (!u) return { tone: 'off', text: 'The USB connection is turned off under Advanced.' };
+  if (!u) return { tone: 'off', text: 'The USB connection is turned off. Turn it on under USB connection, further down.' };
   if (!u.found) return { tone: 'warn', text: 'One thing is missing on this PC: the USB tool (adb, part of Android platform-tools). Get it below.' };
   if (u.phones.length && u.app === 'other-signature') return { tone: 'warn', text: 'A phone is connected, but its Phone Deck app came from a different build, so this PC cannot update it. Uninstall Phone Deck on the phone once and install the APK from the same release as this PC.' };
   if (u.phones.length) return { tone: 'good', text: 'A phone is plugged in and connected.' };
@@ -566,7 +594,7 @@ function Shortcuts({ d, set, pickFor, setPickFor }: SectionProps & { pickFor: nu
                       <Field label="Program path" help="Filled in when you choose an app." path={`shortcuts[${i}].file`}><Text value={s.file} onChange={(v) => upd(i, { file: v })} /></Field>
                       <Field label="Arguments (one per line)" path={`shortcuts[${i}].args`}><Lines value={s.args} onChange={(v) => upd(i, { args: v })} /></Field>
                       <Field label="Id" help="Made for you from the name. Lowercase letters, digits and dashes." path={`shortcuts[${i}].id`}><Text value={s.id} onChange={(v) => upd(i, { id: v })} /></Field>
-                      {s.danger !== 'confirm' && <Toggle label="Let an automation rule press it" help="Only for rules under Advanced, which react to a signal from another service." value={!!s.webhookSafe} onChange={(v) => upd(i, { webhookSafe: v })} />}
+                      {s.danger !== 'confirm' && <Toggle label="Let an automation rule press it" help="Only for rules under Settings, Automation, which react to a signal from another service." value={!!s.webhookSafe} onChange={(v) => upd(i, { webhookSafe: v })} />}
                     </More>
                     <div className="row-btns end"><button className="btn danger" onClick={() => { put(list.filter((_, j) => j !== i)); setOpen(null); }}>Remove this shortcut</button></div>
                   </div>
@@ -1087,7 +1115,7 @@ function Cameras({ d, set }: SectionProps) {
   const put = (next: Cfg[]) => set('cameras.items', next.length ? next : undefined);
   const upd = (i: number, patch: Cfg) => put(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
-    <Card wide id="cameras" title="Security cameras" help="Live pictures from cameras on your home network, on the phone’s Devices page. The PC reads the video (it needs the free program ffmpeg) and the camera’s password never leaves this PC." path="cameras.items">
+    <Card wide id="cameras" title="Security cameras" help="Live pictures from cameras on your home network, on any phone page you add them to in Layout. The PC reads the video (it needs the free program ffmpeg) and the camera’s password never leaves this PC." path="cameras.items">
       {items.map((c, i) => (
         <Item key={i} path={`cameras.items[${i}]`} title={c.name || `Camera ${i + 1}`} onRemove={() => put(items.filter((_, j) => j !== i))}>
           <div className="row2">
@@ -1371,12 +1399,14 @@ function WidgetSizes({ d, theme, item, meta }: { d: Cfg; theme: string; item: It
 
 // ----------------------------------------------------------------------------------------------- per-widget settings
 const GROUPS: [string, string[]][] = [
+  ['Games', ['steam', 'game-now', 'play-history', 'steam-friends']],
+  ['PC performance', ['cpu', 'memory', 'cores', 'trends', 'gauge', 'stat', 'gpu', 'drive', 'disks', 'network', 'wifi', 'uptime', 'battery', 'top-cpu', 'top-memory', 'ping', 'containers']],
+  ['Data', ['weather', 'forecast', 'air', 'prayer', 'currency', 'crypto', 'news']],
   ['Time', ['clock', 'world', 'events', 'progress', 'sun', 'moon', 'month', 'countdown']],
-  ['This PC', ['cpu', 'memory', 'cores', 'trends', 'gauge', 'stat', 'gpu', 'drive', 'disks', 'network', 'wifi', 'uptime', 'battery', 'top-cpu', 'top-memory', 'ping', 'containers', 'phone-battery', 'device-batteries']],
-  ['Internet', ['weather', 'forecast', 'air', 'prayer', 'currency', 'crypto', 'news']],
   ['Sound and media', ['media', 'sound', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk']],
-  ['Buttons and controls', ['shortcuts', 'power', 'camera-access', 'steam', 'game-now', 'play-history', 'steam-friends']],
   ['Tools', ['pomodoro', 'timer', 'stopwatch', 'breathing', 'notes', 'checklist', 'counter', 'messages', 'pushed', 'stack']],
+  ['Buttons', ['shortcuts', 'power', 'camera-access']],
+  ['Devices', ['phone-battery', 'device-batteries']],
 ];
 /** Settings that several widgets share, so the page can say so. */
 const SHARED: Record<string, string[]> = {
@@ -1535,6 +1565,7 @@ function WidgetsPage(p: SectionProps & { theme: string; sel: string; setSel: (id
   const cameras: { id: string; name: string }[] = (d.cameras?.items ?? []).filter((c: Cfg) => c.id).map((c: Cfg) => ({ id: c.id, name: c.name || c.id }));
   const res = resolveFull(d.layout, cameras);
   const [q, setQ] = useState('');
+  const [cat, setCat] = useState('');
   const all: WidgetMeta[] = WIDGETS.concat(cameras.map((c) => metaFor(`cam-${c.id}`, cameras)!));
   const findAt = (id: string) => { for (const pg of res.order) { const i = (res.pages[pg] ?? []).findIndex((x) => x.w === id); if (i >= 0) return { pg, i, hidden: !!res.pages[pg]![i]!.hidden }; } return null; };
   const where = (id: string) => { const at = findAt(id); return !at || at.hidden ? 'Not on the phone' : `On ${pageTitle(res, at.pg)}`; };
@@ -1552,22 +1583,38 @@ function WidgetsPage(p: SectionProps & { theme: string; sel: string; setSel: (id
     ['Cameras', all.filter((m) => m.id.startsWith('cam-'))],
     ['Other', all.filter((m) => !m.id.startsWith('cam-') && !GROUPS.some(([, ids]) => ids.includes(m.id)))],
   ];
+  const shown = groups.filter(([, l]) => l.length);
+  const mine = shown.find(([, l]) => l.some((m) => m.id === sel))?.[0] ?? shown[0]![0];
+  const here = q.trim() ? '' : (shown.some(([g]) => g === cat) ? cat : mine);
   const match = (m: WidgetMeta) => !q.trim() || `${m.title} ${m.blurb}`.toLowerCase().includes(q.trim().toLowerCase());
   const blocks = widgetBlocks(meta.id, p);
   const needs = meta.needs && !meta.needs.test(d);
   const others = sharedWith(meta.id).map((x) => metaFor(x, cameras)?.title).filter(Boolean);
   return (
     <>
-      <section className="card wide picker-bar" data-card="pick" tabIndex={-1}>
-        <label className="f grow"><span className="lab">Widget</span>
-          <select value={meta.id} onChange={(e) => setSel(e.target.value)} aria-label="Choose a widget">
-            {groups.map(([g, list]) => list.filter(match).length > 0 && (
-              <optgroup key={g} label={g}>{list.filter(match).map((m) => <option key={m.id} value={m.id}>{m.title} · {where(m.id)}</option>)}</optgroup>
-            ))}
-          </select>
-        </label>
-        <label className="f"><span className="lab">Find</span><input type="search" value={q} onChange={(e) => { setQ(e.target.value); const first = all.find((m) => `${m.title} ${m.blurb}`.toLowerCase().includes(e.target.value.trim().toLowerCase())); if (first && e.target.value.trim()) setSel(first.id); }} placeholder="Type a name" /></label>
-      </section>
+      <div className="w-split">
+      <nav className="card w-list" data-card="pick" tabIndex={-1} aria-label="Widgets">
+        <input type="search" value={q} aria-label="Find a widget" placeholder="Find a widget" onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { const first = groups.flatMap(([, list]) => list).find(match); if (e.key === 'Enter' && first) setSel(first.id); }} />
+        {!q.trim() && (
+          <div className="w-cats" role="tablist" aria-label="Kinds of widget">
+            {shown.map(([g, l]) => <button key={g} role="tab" aria-selected={g === here} onClick={() => setCat(g)}>{g}<small>{l.length}</small></button>)}
+          </div>
+        )}
+        <div className="w-items">
+          {groups.map(([g, list]) => (here === '' || g === here) && list.filter(match).length > 0 && (
+            <div key={g} role="group" aria-label={g}>
+              {here === '' && <h3>{g}</h3>}
+              {list.filter(match).map((m) => {
+                const on = where(m.id) !== 'Not on the phone';
+                return <button key={m.id} aria-current={m.id === meta.id || undefined} data-on={on || undefined} title={where(m.id)} onClick={() => setSel(m.id)}>{m.title}{on && <span className="sr">, on the phone</span>}</button>;
+              })}
+            </div>
+          ))}
+          {!all.some(match) && <p className="help">No widget matches “{q}”.</p>}
+        </div>
+        <p className="help w-key">A dot means it is on the phone.</p>
+      </nav>
       <section className="card wide" data-card={meta.id} tabIndex={-1}>
         <div className="w-head">
           <div><h2>{meta.title}</h2><p className="help">{meta.blurb}.</p></div>
@@ -1580,12 +1627,15 @@ function WidgetsPage(p: SectionProps & { theme: string; sel: string; setSel: (id
         <div className="w-preview">
           <WidgetSizes d={d} theme={p.theme} meta={meta} item={(() => { const it: Cfg = at ? { ...res.pages[at.pg]![at.i]! } : { w: meta.id }; delete it.hidden; return it as Item; })()} />
         </div>
+        <div className="w-main">
         {needs && <div className="warnline">Not set up yet, so the phone leaves it out and the preview shows sample data. {meta.needs!.text.replace(/ under .*$| on the .*$/, '')} below.</div>}
         {others.length > 0 && <p className="help shared-note">These settings are shared with {others.join(', ')}.</p>}
         <div className="w-body">{blocks}</div>
         <TileOptions d={d} set={set} meta={meta} cameras={cameras} />
         {!blocks && !meta.options?.length && <p className="empty">The {meta.title} widget has nothing to set.</p>}
+        </div>
       </section>
+      </div>
     </>
   );
 }
@@ -1621,42 +1671,43 @@ function About() {
   );
 }
 
-// ----------------------------------------------------------------------------------------------- Settings: one page
-function SettingsPage(p: SectionProps & { notify: (m: string) => void; ask: (a: Ask) => void; meta: Meta; onRestore: (n: string) => void; theme: string; setTheme: (t: string) => void }) {
-  const toc: [string, string][] = [['usb', 'Phone connection'], ['style', 'Style'], ['rules', 'Automation'], ['system', 'System'], ['activity', 'History'], ['about', 'About']];
-  const jump = (id: string) => document.querySelector<HTMLElement>(`main section[data-card="${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+// ----------------------------------------------------------------------------------------------- sections with a few cards, one at a time
+function Subs({ tab, active, onPick, children }: { tab: string; active: string; onPick: (id: string) => void; children: ReactNode }) {
+  const items = SUBS[tab]!;
+  const on = items.find((i) => i.id === active) ?? items[0]!;
+  const box = useRef<HTMLDivElement>(null);
+  // the cards stay built; only the chosen one is shown, so nothing is lost when you switch
+  useLayoutEffect(() => { box.current?.querySelectorAll<HTMLElement>(':scope > section[data-card]').forEach((el) => { el.hidden = !on.cards.includes(el.dataset.card ?? ''); }); });
   return (
     <>
-      <nav className="toc wide-note" aria-label="On this page">{toc.map(([id, label]) => <button key={id} className="btn quiet" onClick={() => jump(id)}>{label}</button>)}</nav>
-      <Connect d={p.d} set={p.set} notify={p.notify} ask={p.ask} />
-      <Card wide id="style" title="Style" help="How this page and the phone look on this device. Each device keeps its own choice.">
-        <StylePicker value={p.theme} onChange={p.setTheme} />
-        <WallpaperPicker value={(p.d.display as { wallpaper?: string } | undefined)?.wallpaper ?? 'drift'} onChange={(v) => p.set('display.wallpaper', v === 'drift' ? undefined : v)} />
-      </Card>
-      <section className="card wide" data-card="pills" tabIndex={-1}>
-        <h2>Pill row</h2>
-        <p className="help">A thin row of small capsules above every page on the phone, each showing one live thing. Tap one to open it. A pill appears only when its feature is set up. None ticked means no row.</p>
-        <PillPicker value={(p.d.display as { pills?: string[] } | undefined)?.pills ?? []} onChange={(v) => p.set('display.pills', v.length ? v : undefined)} />
-      </section>
-      <section className="card wide" data-card="screen" tabIndex={-1}>
-        <h2>Phone as a second monitor</h2>
-        <p className="help">The phone shows this PC’s second display, so you can drag windows onto it (Windows + P, Extend). It needs a virtual display driver; the phone gets a Screen page. Everything on that display is visible on the phone, so turn this on only for phones you trust.</p>
-        <Sw d={p.d} set={p.set} path="controls.screen" label="Show the second display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
-        <Sw d={p.d} set={p.set} path="controls.screenInput" label="Let the phone use the mouse on that display" help="Tap to click, press and hold to right-click, drag to move windows, two fingers to scroll. Only on what the phone is shown; no typing. Each stretch of use is logged. Save and restart after turning it on." />
-        <Sw d={p.d} set={p.set} path="controls.screenMain" label="Also show your main screen when there is only one display" help="For Duplicate and Second screen only. It also applies to PC screen only and to a missing second display. The phone then sees everything on your desktop, and can click anywhere on it if the mouse is on. Save and restart after turning it on." />
-      </section>
-      <Advanced d={p.d} set={p.set} notify={p.notify} only={['rules', 'webhooks']} />
-      <section className="card wide" data-card="system" tabIndex={-1}>
-        <h2>System</h2>
-        <p className="help">Most people never need these.</p>
-        <Sw d={p.d} set={p.set} path="stats.processes" def label="Show the busiest programs on the phone" help="Turn off if you would rather not show what is running." />
-      </section>
-      <Advanced d={p.d} set={p.set} notify={p.notify} only={['usb-adv', 'wifi-adv', 'cameras']} />
-      <History d={p.d} meta={p.meta} onRestore={p.onRestore} />
-      <About />
+      <div className="subnav" role="tablist" aria-label="Choose what to see">
+        {items.map((i) => <button key={i.id} role="tab" aria-selected={i.id === on.id} onClick={() => onPick(i.id)}>{i.label}</button>)}
+      </div>
+      <div ref={box} style={{ display: 'contents' }}>{children}</div>
     </>
   );
 }
+function SecondScreen({ d, set }: SectionProps) {
+  return (
+    <section className="card wide" data-card="screen" tabIndex={-1}>
+      <h2>Phone as a second monitor</h2>
+      <p className="help">The phone shows this PC’s second display, so you can drag windows onto it (Windows + P, Extend). It needs a virtual display driver; the phone gets a Screen page. Everything on that display is visible on the phone, so turn this on only for phones you trust.</p>
+      <Sw d={d} set={set} path="controls.screen" label="Show the second display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
+      <Sw d={d} set={set} path="controls.screenInput" label="Let the phone use the mouse on that display" help="Tap to click, press and hold to right-click, drag to move windows, two fingers to scroll. Only on what the phone is shown; no typing. Each stretch of use is logged. Save and restart after turning it on." />
+      <Sw d={d} set={set} path="controls.screenMain" label="Also show your main screen when there is only one display" help="For Duplicate and Second screen only. It also applies to PC screen only and to a missing second display. The phone then sees everything on your desktop, and can click anywhere on it if the mouse is on. Save and restart after turning it on." />
+    </section>
+  );
+}
+function PillsCard({ d, set }: SectionProps) {
+  return (
+    <section className="card wide" data-card="pills" tabIndex={-1}>
+      <h2>Pill row</h2>
+      <p className="help">A thin row of small capsules above every page on the phone, each showing one live thing. Tap one to open it. A pill appears only when its feature is set up. None ticked means no row.</p>
+      <PillPicker value={(d.display as { pills?: string[] } | undefined)?.pills ?? []} onChange={(v) => set('display.pills', v.length ? v : undefined)} />
+    </section>
+  );
+}
+
 // ----------------------------------------------------------------------------------------------- search
 interface Hit { tab: string; card: string; label: string; words: string }
 /** Every setting a person might look for: where it lives (section and card), what it is called, and the words they may type. */
@@ -1689,7 +1740,11 @@ const INDEX: Hit[] = [
   { tab: 'widgets', card: 'gpu', label: 'Graphics card', words: 'gpu nvidia video' },
   { tab: 'widgets', card: 'ping', label: 'Ping (latency)', words: 'latency router internet host' },
   { tab: 'widgets', card: 'containers', label: 'Docker containers', words: 'docker container' },
-  { tab: 'widgets', card: 'device-batteries', label: 'Bluetooth batteries', words: 'headphones mouse keyboard bluetooth' },
+  { tab: 'widgets', card: 'device-batteries', label: 'Bluetooth batteries', words: 'headphones mouse keyboard bluetooth battery batteries' },
+  { tab: 'widgets', card: 'battery', label: 'PC battery', words: 'battery laptop charge power level' },
+  { tab: 'widgets', card: 'phone-battery', label: 'Phone battery', words: 'battery charge' },
+  { tab: 'settings', card: 'screen', label: 'Phone as a second monitor', words: 'screen monitor second display extend duplicate mirror main screen mouse touch only' },
+  { tab: 'settings', card: 'pills', label: 'Pill row above the phone’s pages', words: 'pill capsule strip top row weather prayer' },
   { tab: 'settings', card: 'usb', label: 'Connect with a USB cable', words: 'cable usb debugging adb platform-tools install plug android connect phone' },
   { tab: 'settings', card: 'wifi', label: 'Connect over Wi-Fi', words: 'wifi wireless certificate network lan' },
   { tab: 'settings', card: 'phones', label: 'Your phones (remove a lost phone)', words: 'devices remove revoke lost phone keys pair' },
@@ -1767,7 +1822,7 @@ function SearchBox({ onPick }: { onPick: (h: Hit) => void }) {
         <ul id={`${uid}l`} role="listbox" className="results">
           {hits.map((h, n) => (
             <li key={h.label} id={`${uid}o${n}`} role="option" aria-selected={n === i} tabIndex={-1} className={n === i ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(h)}>
-              <b>{h.label}</b><small>{TABS.find((t) => t.id === h.tab)?.label}</small>
+              <b>{h.label}</b><small>{TABS.find((t) => t.id === (placeOf(h.card)?.tab ?? h.tab))?.label}</small>
             </li>
           ))}
           {!hits.length && <li className="none" role="option" aria-selected="false" aria-disabled="true">Nothing matches “{q}”. Try a plainer word, like “wifi” or “weather”.</li>}
@@ -1792,6 +1847,8 @@ export function SettingsApp() {
   const [styleOpen, setStyleOpen] = useState(false);
   const [pickFor, setPickFor] = useState<number | 'new' | null>(null);
   const [widget, setWidget] = useState('clock');
+  const [sub, setSub] = useState<Record<string, string>>({});
+  const mainRef = useRef<HTMLElement>(null);
   const [setup, setSetup] = useState(false);
   const [view, setView] = useState<{ page: PageId; wide: boolean }>({ page: 'home', wide: true });
   const [layoutSel, setLayoutSel] = useState<string | null>(null);
@@ -1809,6 +1866,21 @@ export function SettingsApp() {
     if (location.hash.slice(1) !== id && !/code=/.test(location.hash)) history.replaceState(null, '', `#${id}`);
     window.scrollTo({ top: 0 });
   }, []);
+
+  // switching pages: each card first shows as a faint outline, one after another, then fills in with its content
+  const swapKey = `${tab}:${sub[tab] ?? ''}`;
+  const lastSwap = useRef(swapKey);
+  useLayoutEffect(() => {
+    const el = mainRef.current;
+    if (!el || lastSwap.current === swapKey) { lastSwap.current = swapKey; return; }
+    lastSwap.current = swapKey;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let n = 0;
+    el.querySelectorAll<HTMLElement>(':scope > .card:not([hidden]), :scope > div > .card:not([hidden]), :scope > .w-split > .card').forEach((c) => c.style.setProperty('--i', String(n++)));
+    el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap');
+    const t = window.setTimeout(() => el.classList.remove('swap'), 380 + n * 90);
+    return () => window.clearTimeout(t);
+  }, [swapKey]);
 
   const notify = useCallback((msg: string, undo?: () => void) => {
     setNotice({ msg, undo });
@@ -1890,6 +1962,10 @@ export function SettingsApp() {
     const w = widgetFor(path);
     if (w && !/^layout\b/.test(path)) setWidget(w);
     setTab(tabFor(path));
+    const cardOf = [[/^controls\.screen/, 'screen'], [/^display\.pills/, 'pills'], [/^display\.wallpaper/, 'style'], [/^rules\b/, 'rules'], [/^cameras\b/, 'cameras'], [/^adb\b/, 'usb-adv'], [/^wifi\b/, 'wifi-adv']] as [RegExp, string][];
+    const hit = cardOf.find(([re]) => re.test(path));
+    const where2 = hit && placeOf(hit[1]);
+    if (where2) setSub((cur) => ({ ...cur, [where2.tab]: where2.sub }));
     window.setTimeout(() => {
       let p = path;
       let el: HTMLElement | null = null;
@@ -1907,8 +1983,10 @@ export function SettingsApp() {
   /** Open the section, then bring the card into view and flash it so the eye lands on it. */
   const goToCard = (t: string, card?: string) => {
     const tabId = OLD_TAB[t] ?? t;
-    if (tabId === 'widgets' && card && metaFor(card)) { setWidget(card); setTab('widgets'); return; }
-    setTab(t);
+    const place = card ? placeOf(card) : null;
+    if (place) { setSub((cur) => ({ ...cur, [place.tab]: place.sub })); setTab(place.tab); }
+    else if (tabId === 'widgets' && card && metaFor(card)) { setWidget(card); setTab('widgets'); return; }
+    else setTab(t);
     if (!card) return;
     window.setTimeout(() => {
       const el = [...document.querySelectorAll<HTMLElement>('main section[data-card]')].find((c) => c.dataset.card === card);
@@ -1994,7 +2072,7 @@ export function SettingsApp() {
     return (
       <div className="center card">
         <h1>Open Settings from this PC</h1>
-        <p className="help">For your safety, Settings only opens from this PC. Use <b>Phone Deck Settings</b> in the Start menu, or run <span className="mono">scripts\settings.cmd</span>.</p>
+        <p className="help">For your safety, Settings only opens from this PC. Use <b>Phone Deck Settings</b> in the Start menu.</p>
       </div>
     );
   }
@@ -2013,7 +2091,7 @@ export function SettingsApp() {
           </div>
           <div className="tools">
             <SearchBox onPick={(h) => goToCard(h.tab, h.card)} />
-            <button className="btn" onClick={() => goToCard('settings', 'style')} aria-label={`Style: ${current.name}`}><span className="swatches" aria-hidden="true">{current.swatches.map((c) => <i key={c} style={{ background: c }} />)}</span>Style</button>
+            <button className="btn" onClick={() => goToCard('look', 'style')} aria-label={`Style: ${current.name}`}><span className="swatches" aria-hidden="true">{current.swatches.map((c) => <i key={c} style={{ background: c }} />)}</span>Style</button>
             <button className="btn quiet" onClick={() => setAsking({ title: 'Sign out?', body: dirty ? 'Your unsaved changes will be lost.' : 'To come back, open Phone Deck Settings from the Start menu again.', label: 'Sign out', run: async () => { sessionStorage.removeItem(TOKEN_KEY); setAuth('signedout'); } })}>Sign out</button>
           </div>
         </header>
@@ -2036,10 +2114,10 @@ export function SettingsApp() {
             ))}
             <p className="nav-note">Night dimming and keeping the screen on are set on each phone, under the gear.</p>
           </nav>
-          <main>
+          <main ref={mainRef}>
             <h1 className="page-title">{TABS.find((t) => t.id === tab)?.label}</h1>
             {tab === 'home' && setup && <SetupFlow {...body} theme={theme} setTheme={setTheme} onSave={() => void openReview()} onDone={() => setSetup(false)} />}
-            {tab === 'home' && !setup && <Home onSetup={() => setSetup(true)} d={draft} meta={meta} go={goToCard} addShortcut={() => { setWidget('shortcuts'); setTab('widgets'); setPickFor('new'); }} />}
+            {tab === 'home' && !setup && <Home onSetup={() => setSetup(true)} d={draft} set={set} theme={theme} go={goToCard} addShortcut={() => { setWidget('shortcuts'); setTab('widgets'); setPickFor('new'); }} />}
             {tab === 'layout' && (
               <LayoutEditor
                 d={draft} set={set} onSettings={(id) => { setWidget(id); setTab('widgets'); }} onView={(page, wide) => setView({ page, wide })} select={layoutSel}
@@ -2047,7 +2125,35 @@ export function SettingsApp() {
               />
             )}
             {tab === 'widgets' && <WidgetsPage {...body} theme={theme} sel={widget} setSel={setWidget} notify={notify} pickFor={pickFor} setPickFor={setPickFor} showInLayout={(id) => { setLayoutSel(id); setTab('layout'); }} />}
-            {tab === 'settings' && <SettingsPage {...body} notify={notify} ask={setAsking} meta={meta} onRestore={(n) => void openRestore(n)} theme={theme} setTheme={setTheme} />}
+            {tab === 'phone' && (
+              <Subs tab="phone" active={sub.phone ?? ''} onPick={(id) => setSub((c) => ({ ...c, phone: id }))}>
+                <Connect d={draft} set={set} notify={notify} ask={setAsking} />
+                <Advanced d={draft} set={set} notify={notify} only={['usb-adv', 'wifi-adv']} />
+                <SecondScreen {...body} />
+              </Subs>
+            )}
+            {tab === 'look' && (
+              <Subs tab="look" active={sub.look ?? ''} onPick={(id) => setSub((c) => ({ ...c, look: id }))}>
+                <Card wide id="style" title="Style" help="How this page and the phone look on this device. Each device keeps its own choice.">
+                  <StylePicker value={theme} onChange={setTheme} />
+                </Card>
+                <Card wide id="wallpaper" title="Wallpaper" help="The picture behind the widgets on the phone.">
+                  <WallpaperPicker value={(draft.display as { wallpaper?: string } | undefined)?.wallpaper ?? 'drift'} onChange={(v) => set('display.wallpaper', v === 'drift' ? undefined : v)} />
+                </Card>
+                <PillsCard {...body} />
+              </Subs>
+            )}
+            {tab === 'automation' && (
+              <Subs tab="automation" active={sub.automation ?? ''} onPick={(id) => setSub((c) => ({ ...c, automation: id }))}>
+                <Advanced d={draft} set={set} notify={notify} only={['rules', 'webhooks', 'cameras']} />
+              </Subs>
+            )}
+            {tab === 'system' && (
+              <Subs tab="system" active={sub.system ?? ''} onPick={(id) => setSub((c) => ({ ...c, system: id }))}>
+                <History d={draft} meta={meta} onRestore={(n) => void openRestore(n)} />
+                <About />
+              </Subs>
+            )}
           </main>
         </div>
       </div>

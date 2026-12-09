@@ -561,7 +561,7 @@ function HomeFit({ state, clock24, shortcuts, onRun, onMedia, updatedAt, face, o
             <div className="shortcuts">{shortcuts.map((s) => <HoldButton key={s.id} s={s} onRun={onRun} />)}</div>
           </section>
         ) : state ? (
-          <Tile label="Shortcuts" className="fit-shortcuts"><div className="dim">None yet. Add some on your PC: run <b>scripts\settings.cmd</b> and open Shortcuts.</div></Tile>
+          <Tile label="Shortcuts" className="fit-shortcuts"><div className="dim">None yet. Add some in Phone Deck Settings on your PC.</div></Tile>
         ) : null}
         {state?.controls?.media && <MediaTile onAction={onMedia} className="fit-media" />}
       </div>
@@ -583,7 +583,7 @@ export function HomePage(props: HomeProps) {
       </section>
     ) });
   } else if (state) {
-    cells.push({ key: 'shortcuts', units: 2, render: (cls) => <Tile label="Shortcuts" className={cls}><div className="dim">None yet. Add some on your PC: run <b>scripts\settings.cmd</b> and open Shortcuts.</div></Tile> });
+    cells.push({ key: 'shortcuts', units: 2, render: (cls) => <Tile label="Shortcuts" className={cls}><div className="dim">None yet. Add some in Phone Deck Settings on your PC.</div></Tile> });
   }
   if (state?.controls?.media) cells.push({ key: 'media', units: 2, render: (cls) => <MediaTile onAction={onMedia} className={cls} /> });
   if (state?.weather) cells.push({ key: 'weather', units: 1, render: (cls) => <WeatherTile state={state} compact className={cls} /> });
@@ -762,7 +762,7 @@ export function InfoPage({ state, clock24, clocks, onDismissNotice, onClearNotic
       <div className="empty">
         <h2>No online widgets yet</h2>
         <p>Weather, prayer times, currency, crypto, headlines and your calendar can appear here.</p>
-        <p>On your PC run <b>scripts\settings.cmd</b> and open <b>Online widgets</b>.</p>
+        <p>Set them up in <b>Phone Deck Settings</b> on your PC, under <b>Widgets</b>.</p>
       </div>
     );
   }
