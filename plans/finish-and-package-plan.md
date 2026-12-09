@@ -95,7 +95,7 @@ Someone who has never seen a terminal must be able to set it up.
 ## Phase 4: Android app (about 4–5 days)
 
 **Status, 25 Nov, about to start.** Decided:
-- Gradle + Kotlin. The Android SDK goes into `C:\Users\aslam\tools\android-sdk`. Already on this PC: JDK 21 (`JAVA_HOME`) and adb.
+- Gradle + Kotlin. The Android SDK goes into `%USERPROFILE%\tools\android-sdk`. Already on this PC: JDK 21 (`JAVA_HOME`) and adb.
 - QR pairing is in the first version, using ZXing (Apache 2.0).
 - The phone is Android 11 (API 30) with WebView 157.
 - **Done, 25 Nov:**

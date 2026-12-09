@@ -32,10 +32,10 @@ test('the helper is kept only when it matches the pinned file', async () => {
 
 test('allowing frame reading asks Windows for admin and only adds this account to the fixed group', async () => {
   const ran: string[][] = [];
-  await allowFrameReading('PC\\aslam', { exec: async (_f, a) => { ran.push(a); return ''; } });
+  await allowFrameReading('PC\\tester', { exec: async (_f, a) => { ran.push(a); return ''; } });
   const outer = Buffer.from(ran[0]!.at(-1)!, 'base64').toString('utf16le');
   assert.match(outer, /-Verb RunAs/);
   const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(outer)![1]!, 'base64').toString('utf16le');
-  assert.equal(inner, "Add-LocalGroupMember -SID 'S-1-5-32-559' -Member 'PC\\aslam' -ErrorAction SilentlyContinue");
+  assert.equal(inner, "Add-LocalGroupMember -SID 'S-1-5-32-559' -Member 'PC\\tester' -ErrorAction SilentlyContinue");
   await assert.rejects(allowFrameReading("x'; Remove-Item C:\\ -Recurse #"), /bad account/);
 });
