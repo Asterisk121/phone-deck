@@ -6,7 +6,7 @@ import { lookAtUsb } from './usb-look.ts';
 import { slowExec } from './exec.ts';
 import { AdbTunnel, adbCandidates, resolveAdb } from './adb.ts';
 import { ConfigStore } from './config.ts';
-import { CameraHub, screenArgs } from './cameras.ts';
+import { CameraHub, findFfmpeg, screenArgs } from './cameras.ts';
 import { ScreenInput } from './screen-input.ts';
 import { listDisplays, pickDisplay } from './displays.ts';
 import { driverState, installDriver } from './vdd.ts';
@@ -69,7 +69,8 @@ const devices = new DeviceBatteries({ log: (m) => console.log(m) });
 if (statsCfg.deviceBatteries === true) devices.start();
 
 // Live cameras on your own network (off unless some are set up in config.json).
-const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg: config.cameras?.path ?? undefined, log: (m) => console.log(m) });
+const ffmpeg = () => findFfmpeg(config.cameras?.path ?? undefined) ?? config.cameras?.path ?? 'ffmpeg';
+const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg, log: (m) => console.log(m) });
 // Mirror: the PC's own screen, as one more picture source (off unless controls.screen is on)
 // the phone's own monitor: the second display (the virtual display driver), captured at its full size; the main screen only
 // with controls.screenMain, and only while it is the one display Windows has
@@ -86,7 +87,7 @@ const screenReady = async () => {
   screenDef.args = screenArgs(d.output, d.width, 30, d.card);
   return d.primary ? 'main' as const : true;
 };
-const screen = config.controls?.screen ? new CameraHub({ items: [screenDef], ffmpeg: config.cameras?.path ?? undefined, maxStreams: 1, log: (m) => console.log(m) }) : undefined;
+const screen = config.controls?.screen ? new CameraHub({ items: [screenDef], ffmpeg, maxStreams: 1, onNoPicture: (why) => reports.add('error', 'pc', `screen: no picture: ${why}`), log: (m) => console.log(m) }) : undefined;
 if (screen) console.log('screen: the phone may watch this PC\'s screen (Mirror)');
 if (cameras.size) console.log(`cameras: ${cameras.size} configured (pulled by the agent only while someone is watching)`);
 
@@ -177,6 +178,7 @@ const agent = createAgent({
   screen,
   screenReady,
   displays: listDisplays,
+  ffmpegFound: () => findFfmpeg(config.cameras?.path ?? undefined) !== null,
   driver: { state: () => driverState(join(import.meta.dirname, '..', '..')), install: () => installDriver(join(import.meta.dirname, '..', '..')) },
   screenInput: screen && config.controls?.screenInput ? new ScreenInput({ display: () => shownDisplay, log: (m) => console.log(m) }) : undefined,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),

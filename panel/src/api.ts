@@ -322,7 +322,7 @@ export async function dockerAction(name: string, action: 'start' | 'stop' | 'res
  * The agent sends a multipart stream of JPEGs; they are cut out by their start and end markers.
  * Resolves with why it stopped.
  */
-export async function watchCamera(id: string, onFrame: (url: string) => void, signal: AbortSignal, onJpeg?: (jpeg: Blob) => void): Promise<'ended' | 'busy' | 'unavailable' | 'stopped'> {
+export async function watchCamera(id: string, onFrame: (url: string) => void, signal: AbortSignal, onJpeg?: (jpeg: Blob) => void, onError?: (why: string) => void): Promise<'ended' | 'busy' | 'unavailable' | 'stopped'> {
   const cert = certMode();
   const key = getKey();
   if (!cert && !key) return 'unavailable';
@@ -336,6 +336,7 @@ export async function watchCamera(id: string, onFrame: (url: string) => void, si
     });
   } catch { return signal.aborted ? 'stopped' : 'unavailable'; }
   if (res.status === 503) return 'busy';
+  if (res.status === 502 && onError) onError(String(((await res.json().catch(() => ({}))) as { error?: unknown }).error ?? ''));
   if (res.status !== 200 || !res.body) return 'unavailable';
   const reader = res.body.getReader();
   let buf = new Uint8Array(0);

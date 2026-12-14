@@ -72,6 +72,8 @@ export interface AgentOptions {
   screen?: CameraHub;
   /** false when there is no second display to show; asked before each viewing */
   screenReady?: () => Promise<boolean | 'main'>;
+  /** whether the program that takes the screen's picture is there */
+  ffmpegFound?: () => boolean;
   /** the PC's displays, for choosing in Settings which one the phone shows */
   displays?: () => Promise<Display[]>;
   /** the bundled virtual display driver: whether it is there, and installing it */
@@ -861,7 +863,7 @@ export function createAgent(opts: AgentOptions): Agent {
         throw new HttpError(502, 'the release page did not answer');
       }
     }
-    if (m === 'GET' && path === '/api/settings/displays') return [200, { displays: opts.displays ? await opts.displays() : [], driver: opts.driver ? await opts.driver.state() : null }];
+    if (m === 'GET' && path === '/api/settings/displays') return [200, { displays: opts.displays ? await opts.displays() : [], driver: opts.driver ? await opts.driver.state() : null, ffmpeg: opts.ffmpegFound ? opts.ffmpegFound() : true }];
     if (m === 'POST' && path === '/api/settings/displays/install') {
       if (!opts.driver || !(await opts.driver.state()).canInstall) throw new HttpError(404, 'there is nothing to install');
       const { result, code } = await opts.driver.install();
@@ -1172,7 +1174,19 @@ export function createAgent(opts: AgentOptions): Agent {
         const BOUNDARY = 'pbframe';
         let timer: NodeJS.Timeout | undefined;
         let ended = false;
-        const finish = () => { if (ended) return; ended = true; if (timer) clearTimeout(timer); sub?.unsubscribe(); try { res.end(); } catch { /* closed */ } };
+        // the screen's answer waits for its first picture, so that without one the phone is told why
+        let waiting: NodeJS.Timeout | undefined;
+        const finish = (why?: string) => {
+          if (ended) return;
+          ended = true;
+          if (timer) clearTimeout(timer);
+          if (waiting) clearTimeout(waiting);
+          sub?.unsubscribe();
+          try {
+            if (isScreen && !res.headersSent) send(res, 502, { error: why ?? 'the PC screen gave no picture' }, origin);
+            else res.end();
+          } catch { /* closed */ }
+        };
         const sub = (() => {
           const r = hub.subscribe(cam[1]!, (frame) => {
             if (ended || res.writableLength > Math.max(300_000, frame.length * 2)) return; // a slow phone skips frames instead of falling behind
@@ -1182,6 +1196,7 @@ export function createAgent(opts: AgentOptions): Agent {
             res.write(`--${BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`);
             res.write(frame);
             res.write('\r\n');
+            if (waiting) { clearTimeout(waiting); waiting = undefined; }
           }, finish);
           return r.ok ? r : null;
         })();
@@ -1189,11 +1204,13 @@ export function createAgent(opts: AgentOptions): Agent {
           const busy = hub.list().some((c) => c.id === cam[1]);
           throw new HttpError(busy ? 503 : 404, busy ? 'too many cameras are being watched, try again in a moment' : 'unknown camera');
         }
-        if (!res.headersSent) res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-        res.flushHeaders();
+        if (!isScreen) {
+          if (!res.headersSent) res.writeHead(200, { 'Content-Type': `multipart/x-mixed-replace; boundary=${BOUNDARY}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          res.flushHeaders();
+        } else if (!res.headersSent && !ended) waiting = setTimeout(() => finish(), 10_000);
         audit.record(principal.id, isScreen ? 'screen.view' : 'camera.view', ready === 'main' ? 'main screen' : cam[1]!);
-        req.on('close', finish);
-        timer = setTimeout(finish, 10 * 60_000); // the phone reconnects if it is still watching
+        req.on('close', () => finish());
+        timer = setTimeout(() => finish(), 10 * 60_000); // the phone reconnects if it is still watching
         timer.unref();
         return;
       }

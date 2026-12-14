@@ -1711,9 +1711,10 @@ const DRIVER_SAID: Record<string, string> = {
 function SecondScreen({ d, set }: SectionProps) {
   const [all, setAll] = useState<PcDisplay[] | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
+  const [ffmpeg, setFfmpeg] = useState(true);
   const [installing, setInstalling] = useState(false);
   const [said, setSaid] = useState('');
-  const load = () => void api<{ displays: PcDisplay[]; driver: Driver | null }>('GET', '/api/settings/displays').then((r) => { if (r.status === 200) { setAll(r.data.displays); setDriver(r.data.driver); } });
+  const load = () => void api<{ displays: PcDisplay[]; driver: Driver | null; ffmpeg?: boolean }>('GET', '/api/settings/displays').then((r) => { if (r.status === 200) { setAll(r.data.displays); setDriver(r.data.driver); setFfmpeg(r.data.ffmpeg !== false); } });
   useEffect(load, []);
   const install = async () => {
     setInstalling(true); setSaid('');
@@ -1740,6 +1741,7 @@ function SecondScreen({ d, set }: SectionProps) {
       <h2>Phone as a second monitor</h2>
       <p className="help">The phone shows one of this PC’s displays on a Screen page, and you drag windows onto it (Windows + P, Extend). Everything on the display shown is visible on the phone, so turn this on only for phones you trust.</p>
       <Sw d={d} set={set} path="controls.screen" label="Show a display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
+      {!ffmpeg && <div className="warnline">ffmpeg isn’t installed, so the phone gets no picture. In PowerShell, run <code>winget install Gyan.FFmpeg</code>.<div className="row-btns"><button className="btn" onClick={load}>Check again</button></div></div>}
       <Field label="Which display the phone shows" help="The mouse from the phone goes to the same one. Save and restart after changing it.">
         <select value={chosen} onChange={(e) => set('controls.screenDisplay', e.target.value || undefined)}>
           <option value="">{made ? 'Automatic: the virtual display' : 'Automatic: the second screen'}</option>

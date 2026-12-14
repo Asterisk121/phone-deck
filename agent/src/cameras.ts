@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * Live video from cameras on your own network.
@@ -15,24 +17,60 @@ export interface CameraInfo { id: string; name: string }
 /** A running ffmpeg, reduced to what the hub needs (so tests can stand in for it). */
 export interface CamProc {
   onData(cb: (chunk: Buffer) => void): void;
-  onExit(cb: () => void): void;
+  /** `why` is the program's own last words, for a picture that never came */
+  onExit(cb: (why?: string) => void): void;
   kill(): void;
 }
 export type CamSpawner = (file: string, args: string[]) => CamProc;
 
 export const realCamSpawner: CamSpawner = (file, args) => {
-  const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, shell: false });
+  const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: false });
   let exited = false;
-  const exitCbs: (() => void)[] = [];
-  const done = () => { if (exited) return; exited = true; exitCbs.forEach((f) => f()); };
-  child.on('exit', done);
-  child.on('error', done); // e.g. ffmpeg is not installed
+  let said = '';
+  let why: string | undefined;
+  const exitCbs: ((why?: string) => void)[] = [];
+  const done = (reason: string | undefined) => { if (exited) return; exited = true; why = reason; exitCbs.forEach((f) => f(why)); };
+  child.stderr?.on('data', (d: Buffer) => { said = (said + d.toString()).slice(-1000); });
+  // 'close', not 'exit', so everything ffmpeg wrote has been read
+  child.on('close', () => done(lastLine(said)));
+  child.on('error', (e: NodeJS.ErrnoException) => done(e.code === 'ENOENT' ? NO_FFMPEG : e.message));
   return {
     onData: (cb) => { child.stdout?.on('data', cb); },
-    onExit: (cb) => { exitCbs.push(cb); if (exited) cb(); },
+    onExit: (cb) => { exitCbs.push(cb); if (exited) cb(why); },
     kill: () => { try { child.kill(); } catch { /* already gone */ } },
   };
 };
+
+export const NO_FFMPEG = 'ffmpeg is not installed on this PC';
+
+/** The last thing ffmpeg complained about, without the memory addresses that differ on every run. */
+export function lastLine(said: string): string | undefined {
+  return said.split(/[\r\n]+/).map((l) => l.replace(/ @ (0x)?[0-9a-f]{8,}/gi, '').trim()).filter(Boolean).slice(-2).join(' | ').slice(0, 300) || undefined;
+}
+
+/**
+ * Where ffmpeg is: the configured path, else on PATH, else where winget puts it (a running agent does not see a PATH
+ * changed by an install until the next sign-in). Null when there is none.
+ */
+export function findFfmpeg(configured?: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (configured) return existsSync(configured) || !/[\\/]/.test(configured) ? configured : null;
+  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const onPath = (env.PATH ?? env.Path ?? '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean).map((d) => join(d, exe));
+  const found = onPath.find((f) => existsSync(f));
+  if (found) return found;
+  const winget = env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'Microsoft', 'WinGet') : '';
+  if (!winget) return null;
+  if (existsSync(join(winget, 'Links', exe))) return join(winget, 'Links', exe);
+  try {
+    for (const pkg of readdirSync(join(winget, 'Packages')).filter((n) => n.startsWith('Gyan.FFmpeg'))) {
+      for (const build of readdirSync(join(winget, 'Packages', pkg))) {
+        const f = join(winget, 'Packages', pkg, build, 'bin', exe);
+        if (existsSync(f)) return f;
+      }
+    }
+  } catch { /* no winget packages */ }
+  return null;
+}
 
 /** Fixed arguments; the only variable part is the address taken from config.json. Small, low-rate frames keep a phone and Wi-Fi happy. */
 export function ffmpegArgs(url: string): string[] {
@@ -90,8 +128,10 @@ export class FrameSplitter {
 
 export interface CameraHubOptions {
   items: CameraDef[];
-  /** the ffmpeg program (default "ffmpeg") */
-  ffmpeg?: string;
+  /** the ffmpeg program (default "ffmpeg"), or asked each time a picture starts */
+  ffmpeg?: string | (() => string);
+  /** told why a stream gave no picture at all. Never for cameras: ffmpeg's words can repeat an address with its password */
+  onNoPicture?: (why: string) => void;
   spawn?: CamSpawner;
   maxStreams?: number;
   /** how long a camera keeps running with nobody watching (default 3 s) */
@@ -103,7 +143,7 @@ export type Subscription = { ok: true; unsubscribe: () => void } | { ok: false; 
 
 interface Running {
   proc: CamProc;
-  subs: Set<{ frame: (f: Buffer) => void; end: () => void }>;
+  subs: Set<{ frame: (f: Buffer) => void; end: (why?: string) => void }>;
   last: Buffer | null;
   idle: NodeJS.Timeout | undefined;
   gotFrame: boolean;
@@ -111,7 +151,8 @@ interface Running {
 
 export class CameraHub {
   private readonly items: Map<string, CameraDef>;
-  private readonly ffmpeg: string;
+  private readonly ffmpeg: () => string;
+  private readonly onNoPicture: ((why: string) => void) | undefined;
   private readonly spawnFn: CamSpawner;
   private readonly maxStreams: number;
   private readonly idleMs: number;
@@ -120,7 +161,9 @@ export class CameraHub {
 
   constructor(o: CameraHubOptions) {
     this.items = new Map(o.items.map((c) => [c.id, c]));
-    this.ffmpeg = o.ffmpeg ?? 'ffmpeg';
+    const f = o.ffmpeg ?? 'ffmpeg';
+    this.ffmpeg = typeof f === 'function' ? f : () => f;
+    this.onNoPicture = o.onNoPicture;
     this.spawnFn = o.spawn ?? realCamSpawner;
     this.maxStreams = o.maxStreams ?? 2;
     this.idleMs = o.idleMs ?? 3000;
@@ -132,7 +175,7 @@ export class CameraHub {
   get size(): number { return this.items.size; }
   get active(): number { return this.running.size; }
 
-  subscribe(id: string, frame: (f: Buffer) => void, end: () => void): Subscription {
+  subscribe(id: string, frame: (f: Buffer) => void, end: (why?: string) => void): Subscription {
     const def = this.items.get(id);
     if (!def) return { ok: false, reason: 'unknown' };
     let r = this.running.get(id);
@@ -158,7 +201,7 @@ export class CameraHub {
   }
 
   private start(def: CameraDef): Running {
-    const proc = this.spawnFn(this.ffmpeg, def.args ?? ffmpegArgs(def.url));
+    const proc = this.spawnFn(this.ffmpeg(), def.args ?? ffmpegArgs(def.url));
     const r: Running = { proc, subs: new Set(), last: null, idle: undefined, gotFrame: false };
     const splitter = new FrameSplitter();
     this.running.set(def.id, r);
@@ -169,12 +212,15 @@ export class CameraHub {
         for (const s of r.subs) { try { s.frame(f); } catch { /* a dead viewer must not stop the others */ } }
       }
     });
-    proc.onExit(() => {
+    proc.onExit((said) => {
       if (r.idle) clearTimeout(r.idle);
       if (this.running.get(def.id) === r) this.running.delete(def.id);
       // never log the address: it can hold a password
       this.log(`camera "${def.id}": stream ended${r.gotFrame ? '' : ' before the first picture (check the address, or that ffmpeg is installed)'}`);
-      for (const s of r.subs) { try { s.end(); } catch { /* ignore */ } }
+      // only the screen says why (see onNoPicture); a camera's words stay here
+      const why = !r.gotFrame && this.onNoPicture ? (said ?? 'ffmpeg stopped without a picture') : undefined;
+      if (why) this.onNoPicture!(why);
+      for (const s of r.subs) { try { s.end(why); } catch { /* ignore */ } }
       r.subs.clear();
     });
     return r;
