@@ -134,11 +134,11 @@ export function cameraUrlOk(raw: string): boolean {
 export function validateDisplay(input: unknown, p: Problems, at = 'display'): DisplayConfig | undefined {
   if (!isObj(input)) { p.err(at, 'must be an object'); return undefined; }
   onlyKeys(input, ['clock24', 'clockFace', 'worldClocks', 'game', 'wallpaper', 'pills', 'shortcutLook'], at, p);
+  const out: DisplayConfig = {};
   if (input.shortcutLook !== undefined) {
     if (input.shortcutLook === 'icon' || input.shortcutLook === 'label') out.shortcutLook = input.shortcutLook;
     else p.err(`${at}.shortcutLook`, 'must be icon or label');
   }
-  const out: DisplayConfig = {};
   if (input.pills !== undefined) {
     if (Array.isArray(input.pills) && input.pills.every((x) => (PILLS as readonly unknown[]).includes(x))) out.pills = PILLS.filter((x) => (input.pills as unknown[]).includes(x));
     else p.err(`${at}.pills`, `must be a list of ${PILLS.join(', ')}`);

@@ -49,13 +49,16 @@ export function ffmpegArgs(url: string): string[] {
  * The PC's own screen (Mirror): Desktop Duplication through ffmpeg's ddagrab, scaled for a phone. Every value is a number
  * this code chooses, so nothing from a phone reaches the command line. `monitor` is the DXGI output (0 = the first).
  */
-export function screenArgs(monitor = 0, width = 1280, fps = 12): string[] {
+export function screenArgs(monitor = 0, width = 1280, fps = 12, card = 0): string[] {
   const m = Math.max(0, Math.min(7, Math.trunc(monitor)));
   const w = Math.max(320, Math.min(2560, Math.trunc(width / 2) * 2));
   const f = Math.max(2, Math.min(30, Math.trunc(fps)));
+  const c = Math.max(0, Math.min(7, Math.trunc(card)));
+  const grab = `ddagrab=output_idx=${m}:framerate=${f},hwdownload,format=bgra,scale=${w}:-2`;
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
-    '-f', 'lavfi', '-i', `ddagrab=output_idx=${m}:framerate=${f},hwdownload,format=bgra,scale=${w}:-2`,
+    // ddagrab takes the first graphics adapter unless it is handed another, which needs it as a filter graph
+    ...(c ? ['-init_hw_device', `d3d11va=pd:${c}`, '-filter_hw_device', 'pd', '-filter_complex', grab] : ['-f', 'lavfi', '-i', grab]),
     '-an', '-q:v', '6',
     '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1',
   ];

@@ -192,6 +192,10 @@ describe('the PC screen (Mirror)', () => {
     assert.deepEqual(a.slice(-5), ['-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1']);
     assert.ok(screenArgs(99, 99999, 999).includes('ddagrab=output_idx=7:framerate=30,hwdownload,format=bgra,scale=2560:-2'));
     assert.ok(screenArgs(-3, 10, 0).includes('ddagrab=output_idx=0:framerate=2,hwdownload,format=bgra,scale=320:-2'));
+    // a display on another graphics card: the card is handed to ddagrab, output numbers count within that card
+    const other = screenArgs(0, 1280, 30, 1).join(' ');
+    assert.match(other, /-init_hw_device d3d11va=pd:1 -filter_hw_device pd -filter_complex ddagrab=output_idx=0:/);
+    assert.ok(!screenArgs(0).includes('-init_hw_device'));
   });
   it('is off unless turned on in the config, and turning it on needs confirming', async () => {
     assert.equal(validateConfig({ controls: { screen: true } }, { mainPort: 8765 }).config.controls?.screen, true);

@@ -13,8 +13,10 @@ export interface Display {
   primary: boolean;
   /** made by a virtual display driver, not a real screen */
   virtual: boolean;
-  /** its number for screen capture (DXGI output on the first graphics adapter), or -1 when capture cannot reach it */
+  /** its number for screen capture (DXGI output of its graphics adapter), or -1 when capture cannot reach it */
   output: number;
+  /** the DXGI adapter (graphics card) it is on; a virtual display is often not on the first one */
+  card: number;
 }
 
 export const DISPLAY_NAME = /^\\\\\.\\DISPLAY\d{1,4}$/;
@@ -47,8 +49,9 @@ public static class PdDisp {
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);
   public static string[] Outputs() {
     var names = new List<string>(); var id = new Guid("770aae78-f26f-4dba-a829-253c83d1b387"); Factory f; Adapter1 a; Output0 o; OD d;
-    if (CreateDXGIFactory1(ref id, out f) != 0 || f.Adapter(0, out a) != 0) return names.ToArray();
-    for (uint n = 0; a.Output(n, out o) == 0; n++) { o.Desc(out d); names.Add(d.Name); }
+    if (CreateDXGIFactory1(ref id, out f) != 0) return names.ToArray();
+    for (uint c = 0; f.Adapter(c, out a) == 0; c++)
+      for (uint n = 0; a.Output(n, out o) == 0; n++) { o.Desc(out d); names.Add(c + "|" + n + "|" + d.Name); }
     return names.ToArray();
   }
 }
@@ -61,9 +64,10 @@ for ($n = 0; ; $n++) {
   if (-not [PdDisp]::EnumDisplayDevices($null, $n, [ref]$d, 0)) { break }
   $adapters[$d.Name] = $d.Adapter
 }
-$out = @([PdDisp]::Outputs())
+$out = @{}
+foreach ($line in [PdDisp]::Outputs()) { $c, $n, $name = $line.Split('|'); if (-not $out.ContainsKey($name)) { $out[$name] = @([int]$c, [int]$n) } }
 ConvertTo-Json -Compress @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object {
-  @{ name = $_.DeviceName; width = $_.Bounds.Width; height = $_.Bounds.Height; primary = $_.Primary; adapter = $adapters[$_.DeviceName]; output = [array]::IndexOf($out, $_.DeviceName) }
+  @{ name = $_.DeviceName; width = $_.Bounds.Width; height = $_.Bounds.Height; primary = $_.Primary; adapter = $adapters[$_.DeviceName]; card = $(if ($out[$_.DeviceName]) { $out[$_.DeviceName][0] } else { 0 }); output = $(if ($out[$_.DeviceName]) { $out[$_.DeviceName][1] } else { -1 }) }
 })
 `;
 
@@ -74,7 +78,7 @@ export function parseDisplays(text: string): Display[] {
     if (!Array.isArray(list)) return [];
     return (list as Record<string, unknown>[])
       .filter((d) => typeof d?.name === 'string' && DISPLAY_NAME.test(d.name) && Number.isInteger(d.width) && (d.width as number) >= 320 && Number.isInteger(d.height))
-      .map((d) => ({ name: d.name as string, width: d.width as number, height: d.height as number, primary: d.primary === true, virtual: /virtual|idd/i.test(String(d.adapter ?? '')), output: Number.isInteger(d.output) ? (d.output as number) : -1 }));
+      .map((d) => ({ name: d.name as string, width: d.width as number, height: d.height as number, primary: d.primary === true, virtual: /virtual|idd/i.test(String(d.adapter ?? '')), output: Number.isInteger(d.output) ? (d.output as number) : -1, card: Number.isInteger(d.card) ? (d.card as number) : 0 }));
   } catch { return []; }
 }
 

@@ -77,10 +77,13 @@ const screenDef = { id: 'screen', name: 'PC screen', url: '', args: screenArgs(1
 /** asked before each viewing, since Windows can gain or lose the display while Phone Deck runs */
 let shownDisplay: string | null = null;
 const screenReady = async () => {
-  const d = pickDisplay(await listDisplays(), config.controls?.screenDisplay, config.controls?.screenMain === true);
+  const all = await listDisplays();
+  const d = pickDisplay(all, config.controls?.screenDisplay, config.controls?.screenMain === true);
+  // so a monitor that doesn't show up on someone else's PC says what Windows had (sizes and numbers, no names of anything)
+  if (!d || all.some((x) => x.virtual && x.output < 0)) reports.add('error', 'pc', `screen: ${d ? 'a virtual display cannot be captured' : 'no display to show'}: ${JSON.stringify(all.map((x) => [x.width, x.height, x.primary, x.virtual, x.card, x.output]))}`);
   shownDisplay = d?.name ?? null;
   if (!d) return false;
-  screenDef.args = screenArgs(d.output, d.width, 30);
+  screenDef.args = screenArgs(d.output, d.width, 30, d.card);
   return d.primary ? 'main' as const : true;
 };
 const screen = config.controls?.screen ? new CameraHub({ items: [screenDef], ffmpeg: config.cameras?.path ?? undefined, maxStreams: 1, log: (m) => console.log(m) }) : undefined;
