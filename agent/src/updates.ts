@@ -60,9 +60,10 @@ export async function checkForUpdate(current: string, repo: string, fetchFn: Fet
   if (!repo || !REPO_RE.test(repo)) return { current, configured: false };
   // /releases/latest skips drafts and pre-releases; beta builds look at the newest release of any kind
   const pre = /-/.test(current);
-  const body = await safeGet(fetchFn, `https://api.github.com/repos/${repo}/releases${pre ? '?per_page=1' : '/latest'}`, HOSTS, 512 * 1024);
+  const body = await safeGet(fetchFn, `https://api.github.com/repos/${repo}/releases${pre ? '?per_page=100' : '/latest'}`, HOSTS, 4 * 1024 * 1024);
   let rel: unknown = JSON.parse(body);
-  if (Array.isArray(rel)) rel = rel[0];
+  // GitHub's order is not by version (it lists beta.10 after beta.7), so the newest is picked here
+  if (Array.isArray(rel)) rel = (rel as { tag_name?: unknown; draft?: unknown }[]).filter((x) => !x?.draft && typeof x?.tag_name === 'string').sort((a, b) => compareVersions(String(b.tag_name), String(a.tag_name)))[0];
   const r = rel as { tag_name?: unknown; html_url?: unknown } | undefined;
   const tag = typeof r?.tag_name === 'string' ? r.tag_name.slice(0, 40) : '';
   if (!tag) return { current, configured: true };

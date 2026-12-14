@@ -41,7 +41,7 @@ export const realCamSpawner: CamSpawner = (file, args) => {
   };
 };
 
-export const NO_FFMPEG = 'ffmpeg is not installed on this PC';
+export const NO_FFMPEG = 'ffmpeg is not installed on this PC. Install it in Phone Deck Settings, under Second screen';
 
 /** The last thing ffmpeg complained about, without the memory addresses that differ on every run. */
 export function lastLine(said: string): string | undefined {

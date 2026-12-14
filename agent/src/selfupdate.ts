@@ -48,7 +48,7 @@ async function get(fetchFn: Fetch, url: string, maxBytes: number): Promise<Buffe
 interface Release { tag_name?: unknown; draft?: unknown; prerelease?: unknown; assets?: { name?: unknown; browser_download_url?: unknown }[] }
 
 export async function selfUpdate({ current, repo, dir, fetchFn = fetch as unknown as Fetch, key = RELEASE_KEY, run = runInstaller, once = false }: UpdateDeps): Promise<UpdateResult> {
-  const list = JSON.parse((await get(fetchFn, `https://api.github.com/repos/${repo}/releases?per_page=10`, 2 * 1024 * 1024)).toString('utf8')) as Release[];
+  const list = JSON.parse((await get(fetchFn, `https://api.github.com/repos/${repo}/releases?per_page=100`, 4 * 1024 * 1024)).toString('utf8')) as Release[];
   const beta = current.includes('-');
   const found = list
     .filter((r) => !r.draft && (beta || !r.prerelease) && /^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(String(r.tag_name)))

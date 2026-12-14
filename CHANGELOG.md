@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-beta.11
+
+- Settings has an Install ffmpeg button when the PC has none, so nobody needs PowerShell
+- Fixed: "Check for updates" could name an older version as the newest one
+
 ## 1.0.0-beta.10
 
 - Phone as a monitor: when there is no picture, the phone now says why instead of "Connecting" forever
