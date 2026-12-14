@@ -51,6 +51,8 @@ export interface ControlsConfig {
   screenInput?: boolean;
   /** with only one display (Duplicate, Second screen only, PC screen only) the Screen page shows that main screen (default off) */
   screenMain?: boolean;
+  /** which display the phone shows, like \\.\DISPLAY2; unset picks the virtual one, else the second */
+  screenDisplay?: string;
   /** FPS on the game page, measured by Intel's PresentMon while a Steam game runs (default off) */
   fps?: boolean;
   /** power buttons for the PC (default off): which of shutdown, restart, sleep and lock the phone may use (default: all four once enabled) */

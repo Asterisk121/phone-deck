@@ -1,7 +1,6 @@
 import { Steam } from './steam.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { lookAtUsb } from './usb-look.ts';
 import { slowExec } from './exec.ts';
@@ -9,6 +8,8 @@ import { AdbTunnel, adbCandidates, resolveAdb } from './adb.ts';
 import { ConfigStore } from './config.ts';
 import { CameraHub, screenArgs } from './cameras.ts';
 import { ScreenInput } from './screen-input.ts';
+import { listDisplays, pickDisplay } from './displays.ts';
+import { driverState, installDriver } from './vdd.ts';
 import { PcControls } from './controls.ts';
 import { CameraAccess, DeviceBatteries } from './devices.ts';
 import { LocalExtras } from './local-extras.ts';
@@ -67,24 +68,6 @@ extras.start();
 const devices = new DeviceBatteries({ log: (m) => console.log(m) });
 if (statsCfg.deviceBatteries === true) devices.start();
 
-// per-monitor DPI aware, so a display scaled to 175% still reports its real pixels
-const DISPLAY_WIDTH = String.raw`Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);' -Name Dpi -Namespace Pd
-[void][Pd.Dpi]::SetProcessDpiAwarenessContext([IntPtr]-4)
-Add-Type -AssemblyName System.Windows.Forms
-$all = [System.Windows.Forms.Screen]::AllScreens
-$second = $all | ? { -not $_.Primary } | Select-Object -First 1
-if ($second) { "1 $($second.Bounds.Width)" } else { "0 $($all[0].Bounds.Width)" }`;
-/** The display to show: the second one (DXGI output 1 follows the main screen here; checked on this PC), else the only one (0). */
-function displayToShow(): Promise<{ output: number; width: number } | null> {
-  if (process.platform !== 'win32') return Promise.resolve(null);
-  return new Promise((done) => {
-    execFile(join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(DISPLAY_WIDTH, 'utf16le').toString('base64')], { windowsHide: true, timeout: 15_000 }, (err, out) => {
-      const [output, w] = String(out).trim().split(/\s+/).map(Number) as [number, number];
-      done(!err && (output === 0 || output === 1) && Number.isInteger(w) && w >= 320 ? { output, width: w } : null);
-    });
-  });
-}
-
 // Live cameras on your own network (off unless some are set up in config.json).
 const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg: config.cameras?.path ?? undefined, log: (m) => console.log(m) });
 // Mirror: the PC's own screen, as one more picture source (off unless controls.screen is on)
@@ -92,11 +75,13 @@ const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg: conf
 // with controls.screenMain, and only while it is the one display Windows has
 const screenDef = { id: 'screen', name: 'PC screen', url: '', args: screenArgs(1, 1280, 30) };
 /** asked before each viewing, since Windows can gain or lose the display while Phone Deck runs */
+let shownDisplay: string | null = null;
 const screenReady = async () => {
-  const d = await displayToShow();
-  if (!d || (d.output === 0 && !config.controls?.screenMain)) return false;
+  const d = pickDisplay(await listDisplays(), config.controls?.screenDisplay, config.controls?.screenMain === true);
+  shownDisplay = d?.name ?? null;
+  if (!d) return false;
   screenDef.args = screenArgs(d.output, d.width, 30);
-  return d.output === 0 ? 'main' as const : true;
+  return d.primary ? 'main' as const : true;
 };
 const screen = config.controls?.screen ? new CameraHub({ items: [screenDef], ffmpeg: config.cameras?.path ?? undefined, maxStreams: 1, log: (m) => console.log(m) }) : undefined;
 if (screen) console.log('screen: the phone may watch this PC\'s screen (Mirror)');
@@ -188,7 +173,9 @@ const agent = createAgent({
   cameras,
   screen,
   screenReady,
-  screenInput: screen && config.controls?.screenInput ? new ScreenInput({ main: config.controls?.screenMain === true, log: (m) => console.log(m) }) : undefined,
+  displays: listDisplays,
+  driver: { state: () => driverState(join(import.meta.dirname, '..', '..')), install: () => installDriver(join(import.meta.dirname, '..', '..')) },
+  screenInput: screen && config.controls?.screenInput ? new ScreenInput({ display: () => shownDisplay, log: (m) => console.log(m) }) : undefined,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),
     gameTools: { pick: pickPath, scan: scanFolder },
     fpsSetup: {

@@ -1699,12 +1699,62 @@ function Subs({ tab, active, onPick, children }: { tab: string; active: string; 
     </>
   );
 }
+interface PcDisplay { name: string; width: number; height: number; primary: boolean; virtual: boolean; output: number }
+interface Driver { installed: boolean; canInstall: boolean }
+const DRIVER_SAID: Record<string, string> = {
+  cancelled: 'Windows was not given permission, so nothing was installed.',
+  damaged: 'The driver file that came with Phone Deck is damaged. Install Phone Deck again.',
+  unsigned: 'Windows could not confirm who signed the driver, so it was not installed.',
+  failed: 'Windows did not accept the driver. Nothing was added.',
+  waiting: 'Windows is still asking. Look for its window on the taskbar, answer it, then open this page again.',
+};
 function SecondScreen({ d, set }: SectionProps) {
+  const [all, setAll] = useState<PcDisplay[] | null>(null);
+  const [driver, setDriver] = useState<Driver | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [said, setSaid] = useState('');
+  const load = () => void api<{ displays: PcDisplay[]; driver: Driver | null }>('GET', '/api/settings/displays').then((r) => { if (r.status === 200) { setAll(r.data.displays); setDriver(r.data.driver); } });
+  useEffect(load, []);
+  const install = async () => {
+    setInstalling(true); setSaid('');
+    const before = all?.length ?? 0;
+    const r = await api<{ result: string; driver: Driver }>('POST', '/api/settings/displays/install');
+    setInstalling(false);
+    if (r.status !== 200) return setSaid(DRIVER_SAID.failed!);
+    setDriver(r.data.driver);
+    if (r.data.result !== 'installed') return setSaid(DRIVER_SAID[r.data.result] ?? DRIVER_SAID.failed!);
+    // Windows takes a moment to bring the new display up
+    await new Promise((done) => setTimeout(done, 4000));
+    const now = await api<{ displays: PcDisplay[] }>('GET', '/api/settings/displays');
+    if (now.status === 200) setAll(now.data.displays);
+    setSaid(now.status === 200 && now.data.displays.length > before
+      ? 'Installed. Press Windows + P and choose Extend to use the new display.'
+      : 'Installed, but no new display has appeared yet. Press Windows + P and choose Extend, or restart the PC.');
+  };
+  const others = (all ?? []).filter((x) => !x.primary && x.output >= 0);
+  const chosen: string = d.controls?.screenDisplay ?? '';
+  const made = others.some((x) => x.virtual);
+  const label = (x: PcDisplay) => `${x.virtual ? 'Virtual display' : `Display ${x.name.replace(/\D/g, '')}`}, ${x.width} × ${x.height}`;
   return (
     <section className="card wide" data-card="screen" tabIndex={-1}>
       <h2>Phone as a second monitor</h2>
-      <p className="help">The phone shows this PC’s second display, so you can drag windows onto it (Windows + P, Extend). It needs a virtual display driver; the phone gets a Screen page. Everything on that display is visible on the phone, so turn this on only for phones you trust.</p>
-      <Sw d={d} set={set} path="controls.screen" label="Show the second display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
+      <p className="help">The phone shows one of this PC’s displays on a Screen page, and you drag windows onto it (Windows + P, Extend). Everything on the display shown is visible on the phone, so turn this on only for phones you trust.</p>
+      <Sw d={d} set={set} path="controls.screen" label="Show a display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
+      <Field label="Which display the phone shows" help="The mouse from the phone goes to the same one. Save and restart after changing it.">
+        <select value={chosen} onChange={(e) => set('controls.screenDisplay', e.target.value || undefined)}>
+          <option value="">{made ? 'Automatic: the virtual display' : 'Automatic: the second screen'}</option>
+          {others.map((x) => <option key={x.name} value={x.name}>{label(x)}</option>)}
+          {chosen && !others.some((x) => x.name === chosen) && <option value={chosen}>Display {chosen.replace(/\D/g, '')}, not connected now</option>}
+        </select>
+      </Field>
+      {all && !made && !driver?.canInstall && <p className="help">{driver?.installed ? 'The virtual display driver is installed, but its display is not on. Press Windows + P and choose Extend.' : others.length ? 'No virtual display on this PC, so the phone copies a real screen you already have.' : 'This PC has one display, so there is nothing extra to show yet.'}</p>}
+      {driver?.canInstall && (
+        <div className="vdd">
+          <p className="help">{others.length ? 'Right now the phone copies a screen you already have.' : 'This PC has one display.'} Add a monitor just for the phone with the free Virtual Display Driver. Windows asks for an administrator’s permission, and may ask you to trust SignPath Foundation. The driver stays if you remove Phone Deck; remove it in Device Manager, under Display adapters.</p>
+          <button className="btn primary" disabled={installing} onClick={() => void install()}>{installing ? 'Waiting for Windows…' : 'Add a virtual display'}</button>
+        </div>
+      )}
+      {said && <p className="help" role="status">{said}</p>}
       <Sw d={d} set={set} path="controls.screenInput" label="Let the phone use the mouse on that display" help="Tap to click, press and hold to right-click, drag to move windows, two fingers to scroll. Only on what the phone is shown; no typing. Each stretch of use is logged. Save and restart after turning it on." />
       <Sw d={d} set={set} path="controls.screenMain" label="Also show your main screen when there is only one display" help="For Duplicate and Second screen only. It also applies to PC screen only and to a missing second display. The phone then sees everything on your desktop, and can click anywhere on it if the mouse is on. Save and restart after turning it on." />
     </section>

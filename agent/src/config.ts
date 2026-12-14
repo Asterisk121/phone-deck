@@ -1,4 +1,5 @@
 import { validateGames, type GamesConfig } from './games.ts';
+import { DISPLAY_NAME } from './displays.ts';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { POWER_ACTIONS, type ControlsConfig, type PowerAction } from './controls.ts';
@@ -388,7 +389,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
     if (!isObj(input.controls)) p.err('controls', 'must be an object');
     else {
       const c = input.controls;
-      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam', 'gameKeys', 'fps', 'screen', 'screenInput', 'screenMain'], 'controls', p);
+      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam', 'gameKeys', 'fps', 'screen', 'screenInput', 'screenMain', 'screenDisplay'], 'controls', p);
       let kill: ControlsConfig['kill'];
       if (c.kill !== undefined) {
         if (!isObj(c.kill)) p.err('controls.kill', 'must be an object');
@@ -428,7 +429,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
           power = clean({ enabled: bool(c.power.enabled, 'controls.power.enabled', p), actions });
         }
       }
-      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), screen: bool(c.screen, 'controls.screen', p), screenInput: bool(c.screenInput, 'controls.screenInput', p), screenMain: bool(c.screenMain, 'controls.screenMain', p), docker: dockerCtl, power });
+      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), screen: bool(c.screen, 'controls.screen', p), screenInput: bool(c.screenInput, 'controls.screenInput', p), screenMain: bool(c.screenMain, 'controls.screenMain', p), screenDisplay: typeof c.screenDisplay === 'string' && DISPLAY_NAME.test(c.screenDisplay) ? c.screenDisplay : undefined, docker: dockerCtl, power });
     }
   }
 

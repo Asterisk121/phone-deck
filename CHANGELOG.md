@@ -4,6 +4,8 @@
 
 First release of Phone Deck: a desk panel for your Windows PC, shown on an Android phone.
 
+- **Phone as a monitor:** Settings can add a virtual display (the free Virtual Display Driver, with Windows'
+  permission) and choose which display the phone shows.
 - **Feedback:** send a bug or an idea from Settings, and allow automatic bug reports (off until you say yes).
 - **Updates:** an installed copy installs new signed releases by itself (Settings › About switches this off), and
   a phone on Wi-Fi is offered the newer app.

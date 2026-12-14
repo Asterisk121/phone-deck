@@ -1,4 +1,6 @@
 import { buttonKeys, gameExtras, hasAntiCheat, type GamesConfig, type PlayHistory } from './games.ts';
+import type { Display } from './displays.ts';
+import type { DriverState, Installed } from './vdd.ts';
 import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
@@ -70,6 +72,10 @@ export interface AgentOptions {
   screen?: CameraHub;
   /** false when there is no second display to show; asked before each viewing */
   screenReady?: () => Promise<boolean | 'main'>;
+  /** the PC's displays, for choosing in Settings which one the phone shows */
+  displays?: () => Promise<Display[]>;
+  /** the bundled virtual display driver: whether it is there, and installing it */
+  driver?: { state: () => Promise<DriverState>; install: () => Promise<Installed> };
   /** touch on the Screen page, present only while controls.screen and controls.screenInput are both on */
   screenInput?: { send: (events: InputEvent[]) => void };
   /**
@@ -854,6 +860,15 @@ export function createAgent(opts: AgentOptions): Agent {
       } catch {
         throw new HttpError(502, 'the release page did not answer');
       }
+    }
+    if (m === 'GET' && path === '/api/settings/displays') return [200, { displays: opts.displays ? await opts.displays() : [], driver: opts.driver ? await opts.driver.state() : null }];
+    if (m === 'POST' && path === '/api/settings/displays/install') {
+      if (!opts.driver || !(await opts.driver.state()).canInstall) throw new HttpError(404, 'there is nothing to install');
+      const { result, code } = await opts.driver.install();
+      audit.record(p.id, 'displays.driver', result === 'failed' ? `failed ${code}` : result);
+      // so a failure on someone else's PC is not invisible (sent only if they allow reports)
+      if (result === 'failed' || result === 'unsigned' || result === 'damaged') opts.reports?.add('error', 'pc', `virtual display driver install: ${result}, code ${code}`);
+      return [200, { result, driver: await opts.driver.state() }];
     }
     if (path === '/api/settings/reports') {
       const R = opts.reports;
