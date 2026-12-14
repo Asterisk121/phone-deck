@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDisplays, pickDisplay, type Display } from '../src/displays.ts';
 
-const d = (n: number, extra: Partial<Display> = {}): Display => ({ name: `\\\\.\\DISPLAY${n}`, width: 1920, height: 1080, primary: false, virtual: false, output: n - 1, ...extra });
+const d = (n: number, extra: Partial<Display> = {}): Display => ({ name: `\\\\.\\DISPLAY${n}`, width: 1920, height: 1080, primary: false, virtual: false, output: n - 1, card: 0, ...extra });
 const main = d(1, { primary: true }), real = d(2), made = d(3, { virtual: true });
 
 test('a virtual display is preferred over a real second screen', () => {
@@ -23,7 +23,7 @@ test('the main screen only when allowed and alone', () => {
 });
 
 test('only well-formed displays are read', () => {
-  const read = parseDisplays(JSON.stringify([{ name: '\\\\.\\DISPLAY2', width: 2400, height: 1080, primary: false, adapter: 'Virtual Display Driver', output: 1 }, { name: "x'; calc", width: 1920, height: 1080 }]));
-  assert.deepEqual(read, [{ name: '\\\\.\\DISPLAY2', width: 2400, height: 1080, primary: false, virtual: true, output: 1 }]);
+  const read = parseDisplays(JSON.stringify([{ name: '\\\\.\\DISPLAY2', width: 2400, height: 1080, primary: false, adapter: 'Virtual Display Driver', card: 1, output: 0 }, { name: "x'; calc", width: 1920, height: 1080 }]));
+  assert.deepEqual(read, [{ name: '\\\\.\\DISPLAY2', width: 2400, height: 1080, primary: false, virtual: true, output: 0, card: 1 }]);
   assert.deepEqual(parseDisplays('nonsense'), []);
 });

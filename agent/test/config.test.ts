@@ -39,6 +39,12 @@ describe('validateConfig', () => {
     assert.deepEqual(v.config, GOOD);
   });
 
+  it('takes the shortcut button look (saving it once crashed the check)', () => {
+    assert.deepEqual(errs({ display: { shortcutLook: 'icon' } }), []);
+    assert.deepEqual(ok({ display: { shortcutLook: 'label' } }).config.display, { shortcutLook: 'label' });
+    assert.equal(errs({ display: { shortcutLook: 'big' } }).length, 1);
+  });
+
   it('accepts an empty configuration', () => {
     assert.deepEqual(ok({}).config, {});
     assert.deepEqual(errs({}), []);

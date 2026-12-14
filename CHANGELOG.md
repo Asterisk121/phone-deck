@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-beta.9
+
+- Fixed: choosing a shortcut button look made Settings unable to save anything
+- Phone as a monitor: a display on a second graphics card (where a virtual display can end up) can now be shown
+
 ## 1.0.0 (not released yet)
 
 First release of Phone Deck: a desk panel for your Windows PC, shown on an Android phone.
