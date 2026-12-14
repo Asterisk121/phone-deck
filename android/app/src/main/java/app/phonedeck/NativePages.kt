@@ -67,7 +67,7 @@ fun NativePages(data: JSONObject, ask: (String) -> Unit) {
                 ) {
                     val tiles = p.optJSONArray("tiles")
                     val slots = remember(tiles.toString()) {
-                        pack((0 until (tiles?.length() ?: 0)).mapNotNull { tiles?.optJSONArray(it) }.mapIndexed { i, t -> Placed("$i", null, t.optInt(0), t.optInt(1)) })
+                        pack((0 until (tiles?.length() ?: 0)).mapNotNull { tiles?.optJSONArray(it) }.mapIndexed { i, t -> Placed("$i", null, t.optInt(0), t.optInt(1), x = if (t.length() > 3) t.optInt(2) else null, y = if (t.length() > 3) t.optInt(3) else null) })
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         val gap = 3.dp

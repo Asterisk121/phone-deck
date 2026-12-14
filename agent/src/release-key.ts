@@ -1,0 +1,16 @@
+// The public half of the key that signs releases. Public by design; the private half stays on the owner's PC.
+export const RELEASE_KEY = `-----BEGIN PUBLIC KEY-----
+MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAqEI57YUTENhLqEfwPyZh
+ZLF2YjnfCn95EdRYiIwgfPtVvpiOciU7L1ra811SgTQp0sWUHvYS1hWNCVnF9UIb
+rVsyRXsWdCEMWaQDkksgGr3aYiOmz8LSWVZUCaUJ7n2ZGiBPFJ+BkomtVCyQNjzD
+86tDIsGGb3kmIfAGh/db3ydeIZwC0DTlkiCxZYKpscTEauEY5qOQ+TyfyXHfOZLe
+BUIpgoTVv5AUM1MApKj6ybpHcEVMYOyHhMxHeW58jkhZCbODvvySVBLfgiHAuR+a
+APmpM2KqRmwJ22uaop0eDJkvV8BnzbDo9i5c+4XaO6Qny4FVVsIEDVDGMX206gio
+oIP3MKY+c+yaOXP9JIHEZN6+l9SrvKT0kR0TVU2fp+XfVz/3KvK2DARRPGvMjcxZ
+lJH3aAQo6lQ3N0eJcrTTJoWVqIsQxmF3zjUP6zmt7BvIuzIWa8N7/m3cFxeHQTPx
+g3oRw+5AYDVHAfwXnDk9oL3vsN2izYUMBOsLx/rDISsLhTvWZdMt4yNgBJoJG0h8
+7Sp1pu/81YTPCAOiIMg6wN+FxU34wjL51FyCJOIAuTMT4HcsyjDqjAXfe/Pe/ySw
+uTCyHyHbC1lpVzVvX8eMAmrYFxjx9edieVjMYBMvMEoFJpacavCUerUH0+exyPVz
+I2cxlhR9iWXSli8xMKYNvacCAwEAAQ==
+-----END PUBLIC KEY-----
+`;

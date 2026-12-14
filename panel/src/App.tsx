@@ -36,7 +36,7 @@ import './compact.css';
 import './nowplaying.css';
 import './polish.css';
 
-import { metaFor, pageTitle, resolveFull, spanOf, type Layout, type PageId } from './catalog';
+import { isArranged, metaFor, pageTitle, place, resolveFull, spanOf, type Item, type Layout, type PageId } from './catalog';
 const PAGES: { id: PageId; label: string; icon: ReactNode }[] = [
   { id: 'home', label: 'Home', icon: <IconHome /> },
   { id: 'system', label: 'System', icon: <IconGauge /> },
@@ -237,6 +237,12 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
 
 /** Arranging widgets on the phone is switched off for now (the owner's choice): pages are set up in Settings on the PC. */
 const PHONE_ARRANGE: boolean = false;
+
+/** The app's own grid knows few default sizes, so every widget goes to it with its columns and rows spelled out. */
+const sized = (items: Item[] | undefined, cameras: State['cameras']) => items?.map((it) => {
+  const m = metaFor(it.w, cameras ?? []);
+  return m ? { ...it, ...spanOf(it, m) } : it;
+});
 
 export function App() {
   const fit = useFit();
@@ -553,7 +559,8 @@ export function App() {
   const nativeFits = !!appHome && !PREVIEW && (!certMode() || !!appHome.wifi) && settings.nativeHome
     && !editing && !(showSettings && !appSheet) && !(overview && !(appSheet && appHome?.overview)) && !killTarget && !boxTarget && !banner && !fsGate.open
     && (!!appHome.extras || (!(shared as { pills?: string[] } | undefined)?.pills?.length && !state?.notifications?.length))
-    && ((laid && appCanDraw(layout ?? owned?.pages[page] ?? [], view.clockFace, state?.controls))
+    // an app from before free placement would close up the gaps, so such a page stays a web page there
+    && ((laid && (!!appHome.freePlace || !isArranged(layout ?? [], state?.cameras ?? [])) && appCanDraw(layout ?? owned?.pages[page] ?? [], view.clockFace, state?.controls))
       || (page === GAME_PAGE && appCanDrawGame(state))
       || (page === 'screen' && !!appHome.screen)
       || page.startsWith('size:'));
@@ -566,7 +573,7 @@ export function App() {
     const order = pages.map((p) => p.id);
     const dir = order.indexOf(page) < order.indexOf(sent.current.page) ? -1 : 1;
     sent.current.page = page;
-    const msg = { show, theme: document.documentElement.dataset.theme ?? 'graphite', gameDot: pages.some((p) => p.id === GAME_PAGE), screenDot: pages.some((p) => p.id === 'screen'), page: page === GAME_PAGE ? 'game' : page === 'screen' || page.startsWith('size:') || (laid && appHome.layoutPages) ? page : 'home', items: laid && appHome.layoutPages ? layout : undefined, at: pages.findIndex((p) => p.id === page), breakEvery: settings.breakEvery, samples: sessionSamples(state?.game?.id), pages: pages.length, haptics: settings.haptics, burn: settings.burnShift, favs: loadFavs(), zones: settings.worldClocks, kept: Object.fromEntries(['notes', 'checklist', 'counter'].map((k) => [k, localStorage.getItem(`phonebox.${k}`) ?? ''])), toast: toast?.text ?? '', bad: !!toast?.bad, night: dark ? settings.nightLevel : 0 };
+    const msg = { show, theme: document.documentElement.dataset.theme ?? 'graphite', gameDot: pages.some((p) => p.id === GAME_PAGE), screenDot: pages.some((p) => p.id === 'screen'), page: page === GAME_PAGE ? 'game' : page === 'screen' || page.startsWith('size:') || (laid && appHome.layoutPages) ? page : 'home', items: laid && appHome.layoutPages ? sized(layout, state?.cameras) : undefined, at: pages.findIndex((p) => p.id === page), breakEvery: settings.breakEvery, samples: sessionSamples(state?.game?.id), pages: pages.length, haptics: settings.haptics, burn: settings.burnShift, favs: loadFavs(), zones: settings.worldClocks, kept: Object.fromEntries(['notes', 'checklist', 'counter'].map((k) => [k, localStorage.getItem(`phonebox.${k}`) ?? ''])), toast: toast?.text ?? '', bad: !!toast?.bad, night: dark ? settings.nightLevel : 0 };
     const json = JSON.stringify(msg);
     if (json === sent.current.json) return;
     sent.current.json = json;
@@ -584,7 +591,8 @@ export function App() {
         id,
         title: id === GAME_PAGE ? 'Game' : id === 'screen' ? 'Screen' : id.startsWith('size:') ? metaFor(id.slice(5), state?.cameras ?? [])?.title ?? id.slice(5)
           : owned ? pageTitle(owned, id) : PAGES.find((x) => x.id === id)?.label ?? id,
-        tiles: (owned?.pages[id] ?? []).flatMap((x) => { const m = x.hidden ? undefined : metaFor(x.w, state?.cameras ?? []); if (!m) return []; const s = spanOf(x, m); return [[s.cols, s.rows]]; }),
+        // [columns, rows, column, row]; an app from before free placement reads only the first two
+        tiles: [...place(owned?.pages[id] ?? [], state?.cameras ?? []).values()].map((s) => [s.cols, s.rows, s.x, s.y]),
       })),
     } : showSettings ? {
       open: true, theme, s: view, games: !!state?.controls?.steam, pages: pages.map((p) => p.id),

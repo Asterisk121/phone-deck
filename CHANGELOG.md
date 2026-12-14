@@ -4,6 +4,11 @@
 
 First release of Phone Deck: a desk panel for your Windows PC, shown on an Android phone.
 
+- **Feedback:** send a bug or an idea from Settings, and allow automatic bug reports (off until you say yes).
+- **Updates:** an installed copy installs new signed releases by itself (Settings › About switches this off), and
+  a phone on Wi-Fi is offered the newer app.
+- **Layout:** put a widget in any grid cell; it stays there instead of sliding to the top left. The phone app
+  now gives each widget the same size as the Settings preview.
 - **PC:** a Windows installer for your user account only, with no administrator rights needed. It adds a tray
   icon, an optional start at sign-in and a Settings page (Home, Layout, Widgets, Settings). An uninstaller keeps
   your settings unless you ask it to delete them.

@@ -100,6 +100,8 @@ class HomeCache(val client: PcClient) {
     val icons = HashMap<String, ImageBitmap?>()
     /** the pop-up open over the page: "mixer", "library" or none */
     var sheet by mutableStateOf<String?>(null)
+    /** a newer app the PC is offering: its version name, and what "Update" does */
+    var update by mutableStateOf<Pair<String, () -> Unit>?>(null)
     /** the world clock's cities, chosen on the phone */
     var zones by mutableStateOf(emptyList<String>())
     /** notes, checklist and counter, as the panel stores them on this phone */
@@ -125,17 +127,25 @@ private val starter = listOf("clock", "cpu", "memory", "gpu", "network").map { P
 
 internal data class Slot(val item: Placed, val col: Int, val row: Int, val cols: Int, val rows: Int)
 
-/** The panel's grid: 8 wide, each widget in saved order taking the first free space from the top left (CSS "row dense"). */
+/** The panel's grid, 8 wide: a widget with a chosen cell stays in it, the rest take the first free space from the top left. */
 internal fun pack(items: List<Placed>): List<Slot> {
     val taken = HashSet<Int>()
-    return items.map { item ->
+    fun span(item: Placed): Pair<Int, Int> {
         val base = usual[item.size ?: sizes[item.widget] ?: "s"] ?: (2 to 2)
-        val cols = (item.cols ?: base.first).coerceIn(1, 8)
-        val rows = (item.rows ?: base.second).coerceIn(1, 6)
-        fun free(at: Int) = at % 8 + cols <= 8 && (0 until rows).all { r -> (0 until cols).all { c -> at + r * 8 + c !in taken } }
-        val at = generateSequence(0) { it + 1 }.first { free(it) }
+        return (item.cols ?: base.first).coerceIn(1, 8) to (item.rows ?: base.second).coerceIn(1, 6)
+    }
+    fun free(at: Int, cols: Int, rows: Int) = at % 8 + cols <= 8 && (0 until rows).all { r -> (0 until cols).all { c -> at + r * 8 + c !in taken } }
+    fun claim(item: Placed, at: Int, cols: Int, rows: Int): Slot {
         for (r in 0 until rows) for (c in 0 until cols) taken += at + r * 8 + c
-        Slot(item, at % 8, at / 8, cols, rows)
+        return Slot(item, at % 8, at / 8, cols, rows)
+    }
+    val pinned = items.map { item ->
+        val (cols, rows) = span(item)
+        val at = if (item.x != null && item.y != null && item.x in 0..7 && item.y >= 0) item.y * 8 + item.x else null
+        if (at != null && free(at, cols, rows)) claim(item, at, cols, rows) else null
+    }
+    return items.mapIndexed { i, item ->
+        pinned[i] ?: span(item).let { (cols, rows) -> claim(item, generateSequence(0) { it + 1 }.first { free(it, cols, rows) }, cols, rows) }
     }
 }
 
@@ -171,6 +181,7 @@ fun NativeHome(theme: String, clock24: Boolean, cache: HomeCache, view: HomeView
     fun deckFor(page: String) = Deck(look, theme, slide, view.haptics, if (view.page == page) turn else -1)
     val s = cache.state
     val say: (String, Boolean) -> Unit = { text, bad -> toast = text to bad }
+    cache.update?.let { (name, install) -> UpdateOffer(deckFor(view.page), name, { cache.update = null }, install) }
     val walk = listOf(0 to 0, 1 to 0, 2 to 1, 1 to 2, 0 to 2, -1 to 1, -2 to 0, -1 to -1, 0 to -2, 1 to -1)[step % 10]
     LaunchedEffect(view.page) { cache.sheet = null }
     DisposableEffect(Unit) { onDispose { cache.sheet = null } }

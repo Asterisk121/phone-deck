@@ -4,6 +4,7 @@ import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
 import type { Steam } from './steam.ts';
 import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream, statSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
@@ -22,6 +23,8 @@ import { RuleEngine, type Rule } from './rules.ts';
 import { Shortcuts, type Runner, type ShortcutDef } from './shortcuts.ts';
 import type { FetchFn } from './online.ts';
 import type { UpdateInfo } from './updates.ts';
+import type { UpdateResult } from './selfupdate.ts';
+import type { Reports } from './reports.ts';
 import { listAllApps, searchPlaces, wifiEnrol, wifiSetup, type AppEntry } from './settings-helpers.ts';
 
 export interface AgentOptions {
@@ -46,6 +49,9 @@ export interface AgentOptions {
   panelDir?: string;
   /** Read-only machine stats for the panel widgets (CPU, memory, disks, network, top programs). */
   stats?: () => object;
+  reports?: Reports;
+  /** the phone app that came with this copy, when there is one */
+  app?: () => { apk: string; code: number; name: string } | null;
   /** Messages pushed by webhooks and shown on the panel. A fresh in-memory store is used when absent. */
   notifications?: Notifications;
   /** Media/volume keys and ending programs. Absent or switched off in config = those endpoints do not exist. */
@@ -94,7 +100,7 @@ export interface AgentOptions {
     /** the Windows Firewall rule for the Wi-Fi port: read it, or add it (Windows asks for admin rights) */
     firewall?: { state: () => Promise<'allowed' | 'missing' | 'unknown'>; allow: () => Promise<void> };
     /** this build's version, and a check of the release page that runs only when asked */
-    updates?: { version: string; configured: boolean; check: () => Promise<UpdateInfo> };
+    updates?: { version: string; configured: boolean; check: () => Promise<UpdateInfo>; install?: () => Promise<UpdateResult> };
   };
   /**
    * Wi-Fi mode: a second, HTTPS listener that accepts ONLY phones presenting a client certificate
@@ -161,6 +167,7 @@ export function createAgent(opts: AgentOptions): Agent {
   const limiter = new FailureLimiter(opts.maxAuthFailures ?? 8);
   const values = new Map<string, string>();
   const notices = opts.notifications ?? new Notifications();
+  let errorPosts: number[] = [];
   let layoutSaves: number[] = [];
   let inputHits: number[] = [];
   let lastInputAudit = 0;
@@ -292,6 +299,24 @@ export function createAgent(opts: AgentOptions): Agent {
       const fps = opts.fps ? await opts.fps.reading(!!game, !!game && opts.games?.config.per?.[String(game.id)]?.fps === true).catch(() => null) : null;
       const extra = game && opts.games ? gameExtras(opts.games.config, game, { keys: !!opts.controls?.info.gameKeys }) : null;
       return [200, { ...s, ...(game ? { game: { ...game, ...(fps ? { fps } : {}), ...(extra ?? {}) } } : {}), values: Object.fromEntries(values), notifications: notices.list(), ...(opts.cameras?.size ? { cameras: opts.cameras.list() } : {}), ...(layout ? { layout } : {}), ...(display ? { display } : {}) }];
+    }
+    if (m === 'POST' && path === '/api/errors') {
+      // a screen or a phone app saying something broke: noted here, sent only if this PC's owner allows it
+      need(p, 'admin', 'device');
+      const body = await readJson(req, 16 * 1024);
+      const now = Date.now();
+      errorPosts = errorPosts.filter((t) => now - t < 60_000);
+      if (errorPosts.length >= 10) throw new HttpError(429, 'slow down');
+      errorPosts.push(now);
+      if (typeof body.message !== 'string') throw new HttpError(400, 'bad request');
+      opts.reports?.add(body.crash === true ? 'crash' : 'error', body.where === 'phone' ? 'phone' : 'screen', body.message.slice(0, 2000), typeof body.stack === 'string' ? body.stack.slice(0, 8000) : '');
+      return [200, { ok: true }];
+    }
+    if (m === 'GET' && path === '/api/app') {
+      need(p, 'admin', 'device');
+      const app = opts.app?.();
+      if (!app) throw new HttpError(404, 'not found');
+      return [200, { code: app.code, name: app.name }];
     }
     if (m === 'GET' && path === '/api/wake') {
       // only when the owner turned on "Let phones wake this PC" in Settings; the phone itself sends the wake packet
@@ -820,7 +845,7 @@ export function createAgent(opts: AgentOptions): Agent {
       }
     }
     if (m === 'GET' && path === '/api/settings/about') {
-      return [200, { version: S.updates?.version ?? '', updates: !!S.updates?.configured }];
+      return [200, { version: S.updates?.version ?? '', updates: !!S.updates?.configured, install: !!S.updates?.install }];
     }
     if (m === 'POST' && path === '/api/settings/updates') {
       if (!S.updates) throw new HttpError(404, 'not available');
@@ -828,6 +853,39 @@ export function createAgent(opts: AgentOptions): Agent {
         return [200, await S.updates.check()];
       } catch {
         throw new HttpError(502, 'the release page did not answer');
+      }
+    }
+    if (path === '/api/settings/reports') {
+      const R = opts.reports;
+      if (!R) throw new HttpError(404, 'not available');
+      if (m === 'GET') return [200, R.view()];
+      if (m === 'POST') {
+        const body = await readJson(req, 1024);
+        if (typeof body.auto !== 'boolean') throw new HttpError(400, 'bad request');
+        R.setAuto(body.auto);
+        audit.record(p.id, 'reports.auto', body.auto ? 'on' : 'off');
+        return [200, R.view()];
+      }
+    }
+    if (m === 'POST' && path === '/api/settings/feedback') {
+      const R = opts.reports;
+      if (!R) throw new HttpError(404, 'not available');
+      const body = await readJson(req, 16 * 1024);
+      const text = typeof body.text === 'string' ? body.text.trim().slice(0, 2000) : '';
+      if (!text || (body.kind !== 'bug' && body.kind !== 'idea')) throw new HttpError(400, 'write something first');
+      // the owner's own words are cleaned too, and shown back before anything is sent
+      const report = R.make(body.kind, 'pc', text);
+      if (body.preview === true) return [200, { report }];
+      if (!(await R.feedback(report))) throw new HttpError(502, 'it could not be sent, try again later');
+      audit.record(p.id, 'reports.feedback', body.kind);
+      return [200, { report }];
+    }
+    if (m === 'POST' && path === '/api/settings/updates/install') {
+      if (!S.updates?.install) throw new HttpError(404, 'only an installed copy can update itself');
+      try {
+        return [200, await S.updates.install()];
+      } catch (e) {
+        throw new HttpError(502, (e as Error).message);
       }
     }
     if (m === 'POST' && path === '/api/settings/pair-code') {
@@ -1125,12 +1183,27 @@ export function createAgent(opts: AgentOptions): Agent {
         return;
       }
 
+      // the phone app that came with this copy, for a phone on Wi-Fi to update itself from
+      if (req.method === 'GET' && req.url === '/api/app.apk') {
+        if (principal.role !== 'admin' && principal.role !== 'device') throw new HttpError(403, 'forbidden for this credential');
+        const app = opts.app?.();
+        if (!app) throw new HttpError(404, 'not found');
+        const size = statSync(app.apk).size;
+        audit.record(principal.id, 'app.download', app.name);
+        res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        createReadStream(app.apk).pipe(res);
+        return;
+      }
+
       const url = new URL(req.url ?? '/', 'http://localhost');
       const [status, body] = await route(req, principal, url);
       send(res, status, body, origin);
     } catch (e) {
       if (e instanceof HttpError) send(res, e.status, { error: e.message }, origin);
-      else send(res, 500, { error: 'internal error' }, origin);
+      else {
+        opts.reports?.add('error', 'pc', (e as Error)?.message ?? String(e), (e as Error)?.stack);
+        send(res, 500, { error: 'internal error' }, origin);
+      }
     }
   }
 

@@ -20,14 +20,14 @@ data class Fps(val status: String, val fps: Int?, val low: Int?)
 data class Game(val id: Int, val name: String, val since: Long, val playtime: Int, val input: Boolean, val buttons: List<Pair<String, String>>, val fps: Fps?)
 
 /** A widget on a page: how many cells of the 8 by 4 grid it takes (null: the widget's usual size). */
-data class Placed(val widget: String, val size: String?, val cols: Int?, val rows: Int?, val metric: String? = null, val limit: Int? = null, val more: JSONObject? = null)
+data class Placed(val widget: String, val size: String?, val cols: Int?, val rows: Int?, val metric: String? = null, val limit: Int? = null, val more: JSONObject? = null, val x: Int? = null, val y: Int? = null)
 
 /** A page's widgets as the layout writes them. older: saved on the coarser grid, whose cells were twice as big. */
 internal fun placedFrom(a: org.json.JSONArray, older: Boolean): List<Placed> =
     (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filterNot { it.optBoolean("hidden") }.map {
         fun cells(k: String, max: Int) = if (it.has(k)) minOf(max, it.optInt(k) * if (older) 2 else 1) else null
         val opts = it.optJSONObject("opts")
-        Placed(it.optString("w"), it.optString("size").ifEmpty { null }, cells("cols", 8), cells("rows", 6), opts?.optString("metric")?.ifEmpty { null }, opts?.takeIf { o -> o.has("rows") }?.optInt("rows"), opts)
+        Placed(it.optString("w"), it.optString("size").ifEmpty { null }, cells("cols", 8), cells("rows", 6), opts?.optString("metric")?.ifEmpty { null }, opts?.takeIf { o -> o.has("rows") }?.optInt("rows"), opts, x = if (it.has("x") && it.has("y")) it.optInt("x") else null, y = if (it.has("x") && it.has("y")) it.optInt("y") else null)
     }
 data class Alert(val critical: Boolean, val text: String)
 data class Shortcut(val id: String, val label: String, val confirm: Boolean, val icon: String?)
@@ -125,6 +125,18 @@ class PcClient(private val base: String, private val key: String?, private val t
         }
         return status
     }
+
+    /** Copies a file from the PC into `into`. False unless every byte the PC announced arrived. */
+    fun download(path: String, into: java.io.OutputStream): Boolean = runCatching {
+        val c = open(path)
+        c.connectTimeout = 3_000
+        c.readTimeout = 20_000
+        c.instanceFollowRedirects = false
+        c.useCaches = false
+        if (c.responseCode != 200) return@runCatching false
+        val size = c.contentLengthLong
+        size in 1..200_000_000L && c.inputStream.use { it.copyTo(into) } == size
+    }.getOrDefault(false)
 
     fun get(path: String): JSONObject? = send(path, null).takeIf { it.status == 200 }?.body
 

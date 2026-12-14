@@ -22,7 +22,10 @@ import { canReadFrames, FpsReader, installPresentMon, presentMonPath } from './f
 import { SteamWeb } from './steamweb.ts';
 import { PlayHistory } from './games.ts';
 import { pickPath, scanFolder } from './game-scan.ts';
-import { checkForUpdate, readVersion } from './updates.ts';
+import { checkForUpdate, readReportUrl, readVersion } from './updates.ts';
+import { Reports } from './reports.ts';
+import { isInstalled, selfUpdate, type UpdateResult } from './selfupdate.ts';
+import { RELEASE_KEY } from './release-key.ts';
 import { SettingsSessions } from './sessions.ts';
 import { detectHosts, WifiPki } from './wifi.ts';
 
@@ -143,6 +146,24 @@ let tunnel: AdbTunnel | undefined;
 let adbFound = false;
 const build = readVersion(join(import.meta.dirname, '..'));
 const shortcutIcons = new ShortcutIcons({ dir: join(dataDir, 'icons'), read: powerShellIconReader, log: (m) => console.log(m) });
+// An installed copy puts new releases on by itself; the Settings page can switch that off or start it by hand.
+const canSelfUpdate = !!RELEASE_KEY && !!build.repo && isInstalled(join(import.meta.dirname, '..', '..'));
+let updating: Promise<UpdateResult> | null = null;
+function update(once = false): Promise<UpdateResult> {
+  updating ??= selfUpdate({ current: build.version, repo: build.repo!, dir: dataDir, once }).finally(() => { updating = null; });
+  return updating;
+}
+if (canSelfUpdate && config.updates?.auto !== false) {
+  const daily = () => void update(true).then((r) => { if (r.status === 'installing') console.log(`updates: installing ${r.version}`); }, (e) => console.log(`updates: ${(e as Error).message}`));
+  setTimeout(daily, 60_000).unref();
+  setInterval(daily, 24 * 3600_000).unref();
+}
+// Errors are noted as they happen and sent only after the owner says yes (Settings › Feedback).
+const reports = new Reports({ dir: dataDir, url: readReportUrl(join(import.meta.dirname, '..')), app: build.version });
+// watches without changing what a crash does: the process still ends and the tray starts it again
+process.on('uncaughtExceptionMonitor', (e: unknown) => reports.add('crash', 'pc', e instanceof Error ? e.message : String(e), e instanceof Error ? e.stack : ''));
+setTimeout(() => void reports.flush(), 15_000).unref();
+setInterval(() => void reports.flush(), 10 * 60_000).unref();
 const playHistory = new PlayHistory({ dataDir, keep: config.games?.history });
 const gameIcons = new Map<string, Promise<string | null>>();
 const gameIcon = (path: string) => {
@@ -177,7 +198,9 @@ const agent = createAgent({
     },
     installAdb: async () => { const r = await installAdb(dataDir); await startUsb(); if (!adbFound) throw new Error('adb was installed but could not be started'); return r; },
     firewall: { state: () => firewallState(wifiCfg.port ?? 8766, process.execPath), allow: () => allowFirewall(wifiCfg.port ?? 8766, process.execPath) },
-    updates: { version: build.version, configured: !!build.repo, check: () => checkForUpdate(build.version, build.repo) } },
+    updates: { version: build.version, configured: !!build.repo, check: () => checkForUpdate(build.version, build.repo), install: canSelfUpdate ? () => update() : undefined } },
+  app: bundledApp,
+  reports,
   stats: () => ({ ...sampler.latest(), ...extras.latest(), ...feeds.latest(), ...devices.latest(), controls: controls.info }),
   panelDir: existsSync(join(panelDir, 'index.html')) ? panelDir : undefined,
   shortcuts: config.shortcuts ?? [],

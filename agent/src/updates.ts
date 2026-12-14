@@ -20,6 +20,14 @@ export interface UpdateInfo {
 const HOSTS = new Set(['api.github.com']);
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 
+/** Where reports go: only the owner's own Cloudflare relay (relay/setup.ps1 writes it), or nowhere. */
+export function readReportUrl(agentDir: string): string {
+  try {
+    const url: unknown = JSON.parse(readFileSync(join(agentDir, 'package.json'), 'utf8')).reports;
+    return typeof url === 'string' && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/report$/.test(url) ? url : '';
+  } catch { return ''; }
+}
+
 export function readVersion(agentDir: string): { version: string; repo: string } {
   try {
     const pkg = JSON.parse(readFileSync(join(agentDir, 'package.json'), 'utf8'));

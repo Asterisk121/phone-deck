@@ -23,7 +23,12 @@ address. It keeps the PC's address, the CA fingerprint from the pairing code and
   receives. Each one also sees your IP address, as any website does.
 - **Getting the USB tool** downloads Google's platform-tools from Google (or winget), only when you press the
   button.
-- **Check for updates** asks GitHub for the latest release, only when you press the button.
+- **Bug reports.** Off until you answer yes. Then an error is sent with the Phone Deck version and Windows or
+  Android version, after names, file paths, addresses, keys and typed text are removed. Feedback you write is sent
+  when you press Send, after you see it. Both go to the maintainer's Cloudflare Worker and are filed in a private
+  GitHub repository. Logs and settings are never sent.
+- **Updates.** An installed copy asks GitHub for its releases once a day and downloads a newer one. Switch this off
+  in Settings › About; **Check for updates** then asks only when you press it.
 - **Get the FPS helper** downloads Intel's PresentMon from its GitHub releases page, only when you press the button.
   The file is checked against a fixed SHA-256 and thrown away if it doesn't match.
 - **A Steam Web API key** (optional, in the Steam games widget's settings) makes the PC ask Steam's servers for
