@@ -17,3 +17,6 @@ android/local.properties
 android/.kotlin/
 *.keystore
 *.jks
+
+# Cloudflare tool cache (holds the account name)
+.wrangler/

@@ -126,7 +126,7 @@ export function metaFor(id: string, cameras: { id: string; name: string }[] = []
   return BY_ID.get(id);
 }
 
-export interface Item { w: string; size?: Size; cols?: number; rows?: number; hidden?: boolean; opts?: Record<string, OptionValue> }
+export interface Item { w: string; size?: Size; cols?: number; rows?: number; /** the cell the owner put it in; without one it takes the first free space */ x?: number; y?: number; hidden?: boolean; opts?: Record<string, OptionValue> }
 /** v: 2 is the finer grid (8 columns by 4 rows on a landscape screen); an older layout counted cells twice as big. */
 export type Layout = { v?: 2; pages: Record<PageId, Item[]>; order?: PageId[]; names?: Record<PageId, string> };
 
@@ -187,6 +187,7 @@ export function newPageId(order: PageId[]): PageId {
 export const sizeOf = (it: Item, m: WidgetMeta): Size => it.size ?? m.size;
 
 export interface Span { cols: number; rows: number }
+export interface Spot extends Span { x: number; y: number }
 /** The named sizes are just shortcuts for a number of columns and rows. */
 export const SIZE_SPAN: Record<Size, Span> = { t: { cols: 1, rows: 1 }, s: { cols: 2, rows: 2 }, n: { cols: 2, rows: 4 }, w: { cols: 4, rows: 2 }, l: { cols: 4, rows: 4 }, f: { cols: 8, rows: 2 }, x: { cols: 8, rows: 4 } };
 export const SIZE_ORDER: Size[] = ['t', 's', 'n', 'w', 'l', 'f', 'x'];
@@ -211,4 +212,84 @@ export function withSpan(it: Item, m: WidgetMeta, s: Span): Item {
   void _s; void _c; void _r;
   const usual = SIZE_SPAN[m.size];
   return usual.cols === s.cols && usual.rows === s.rows ? rest : { ...rest, cols: s.cols, rows: s.rows };
+}
+
+// ---- placement: a widget with a cell stays in it; the rest fill the free cells from the top left (as the phone does)
+export const MAX_Y = 23;
+type Cams = { id: string; name: string }[];
+function board() {
+  const taken = new Set<number>();
+  const fits = (x: number, y: number, s: Span) => {
+    if (x < 0 || y < 0 || x + s.cols > GRID_COLS) return false;
+    for (let r = 0; r < s.rows; r++) for (let c = 0; c < s.cols; c++) if (taken.has((y + r) * GRID_COLS + x + c)) return false;
+    return true;
+  };
+  const claim = (x: number, y: number, s: Span): Spot => {
+    for (let r = 0; r < s.rows; r++) for (let c = 0; c < s.cols; c++) taken.add((y + r) * GRID_COLS + x + c);
+    return { x, y, cols: s.cols, rows: s.rows };
+  };
+  const free = (s: Span): Spot => { let i = 0; while (!fits(i % GRID_COLS, Math.floor(i / GRID_COLS), s)) i++; return claim(i % GRID_COLS, Math.floor(i / GRID_COLS), s); };
+  return { fits, claim, free };
+}
+/** Where every shown widget of a page sits. */
+export function place(items: Item[], cameras: Cams = []): Map<string, Spot> {
+  const b = board(), out = new Map<string, Spot>();
+  const shown = items.flatMap((it) => { const m = it.hidden ? undefined : metaFor(it.w, cameras); return m ? [{ it, s: spanOf(it, m) }] : []; });
+  for (const { it, s } of shown) if (it.x !== undefined && it.y !== undefined && b.fits(it.x, it.y, s)) out.set(it.w, b.claim(it.x, it.y, s));
+  for (const { it, s } of shown) if (!out.has(it.w)) out.set(it.w, b.free(s));
+  return out;
+}
+/**
+ * Puts one widget in a cell (and optionally resizes it). Every other widget on the page is pinned where it is. It may
+ * only land on free cells, or swap: whatever it covers must fit into the space it leaves. Otherwise nothing changes
+ * and the same list comes back, so no widget is ever pushed off the screen.
+ */
+export function moveTo(items: Item[], id: string, x: number, y: number, cameras: Cams = [], span?: Span): Item[] {
+  const spots = place(items, cameras), was = spots.get(id), meta = metaFor(id, cameras);
+  if (!was || !meta) return items;
+  const size = span ?? was, b = board(), next = new Map<string, Spot>();
+  next.set(id, b.claim(Math.min(GRID_COLS - size.cols, Math.max(0, x)), Math.min(MAX_Y, Math.max(0, y)), size));
+  const covered: [string, Spot][] = [];
+  for (const [w, s] of spots) {
+    if (w === id) continue;
+    if (b.fits(s.x, s.y, s)) next.set(w, b.claim(s.x, s.y, s)); else covered.push([w, s]);
+  }
+  for (const [w, s] of covered) {
+    let to: Spot | undefined;
+    for (let dy = 0; !to && dy + s.rows <= was.rows; dy++) for (let dx = 0; !to && dx + s.cols <= was.cols; dx++) if (b.fits(was.x + dx, was.y + dy, s)) to = b.claim(was.x + dx, was.y + dy, s);
+    if (!to) return items;
+    next.set(w, to);
+  }
+  return items.map((it) => {
+    const at = next.get(it.w);
+    if (!at) return unpin(it);
+    const sized = it.w === id && span ? withSpan(it, meta, span) : it;
+    return { ...sized, x: at.x, y: at.y };
+  });
+}
+/** One press of an arrow: the next cell that works that way, stepping over a neighbour to swap with it. */
+export function stepTo(items: Item[], id: string, dx: number, dy: number, cameras: Cams = []): Item[] {
+  const at = place(items, cameras).get(id);
+  if (!at) return items;
+  for (let k = 1; k <= MAX_Y; k++) {
+    const x = at.x + dx * k, y = at.y + dy * k;
+    if (x < 0 || y < 0 || x + at.cols > GRID_COLS || y > MAX_Y) break;
+    const next = moveTo(items, id, x, y, cameras);
+    if (next !== items) return next;
+  }
+  return items;
+}
+/** A widget leaving its page (or being hidden) forgets its cell. */
+export function unpin(it: Item): Item { const { x: _x, y: _y, ...rest } = it; void _x; void _y; return rest; }
+/** Widgets in the order they read on screen, for upright phones and keyboard use. */
+export function byCell(items: Item[], cameras: Cams = []): Item[] {
+  if (!items.some((i) => i.x !== undefined)) return items;
+  const at = place(items, cameras), key = (i: Item) => { const s = at.get(i.w); return s ? s.y * GRID_COLS + s.x : Infinity; };
+  return [...items].sort((a, b) => key(a) - key(b));
+}
+/** True when the cells chosen by hand put something where the first-free rule would not (a gap, or a swap). */
+export function isArranged(items: Item[], cameras: Cams = []): boolean {
+  if (!items.some((i) => i.x !== undefined)) return false;
+  const a = place(items, cameras), b = place(items.map(unpin), cameras);
+  return [...a].some(([w, s]) => b.get(w)!.x !== s.x || b.get(w)!.y !== s.y);
 }

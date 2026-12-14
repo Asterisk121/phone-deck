@@ -5,7 +5,7 @@ import type { State } from './api';
  * The Phone Deck app can draw the Home page itself (android NativeHome.kt). The panel stays in charge: it says when the
  * app's page may cover this one, and the app asks it to turn pages or open its sheets. Only what to show crosses over.
  */
-export const appHome = (window as unknown as { PhoneDeckHome?: { view: (json: string) => void; settings?: (json: string) => void; layoutPages?: () => boolean; overview?: () => boolean; pairing?: () => boolean; extras?: () => boolean; gameSides?: () => boolean; night?: () => boolean; banners?: () => boolean; screen?: () => boolean; wifi?: () => boolean; rest?: () => boolean; away?: (gone: boolean) => void } }).PhoneDeckHome;
+export const appHome = (window as unknown as { PhoneDeckHome?: { view: (json: string) => void; settings?: (json: string) => void; layoutPages?: () => boolean; overview?: () => boolean; pairing?: () => boolean; extras?: () => boolean; gameSides?: () => boolean; freePlace?: () => boolean; night?: () => boolean; banners?: () => boolean; screen?: () => boolean; wifi?: () => boolean; rest?: () => boolean; away?: (gone: boolean) => void } }).PhoneDeckHome;
 
 /** the widgets the app can draw; a Home page with any other stays a web page */
 const NATIVE = ['clock', 'cpu', 'memory', 'gpu', 'network', 'phone-battery', 'power', 'sound', 'shortcuts',

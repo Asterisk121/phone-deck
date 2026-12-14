@@ -22,7 +22,7 @@ export interface StatsConfig {
 export const MAX_PAGES = 8;
 const PAGE_ID = /^[a-z][a-z0-9]{0,11}$/;
 export type LayoutSize = 't' | 's' | 'n' | 'w' | 'l' | 'f' | 'x';
-export interface LayoutItem { w: string; size?: LayoutSize; /** free size in grid cells: columns (1 to 8) and rows (1 to 6); wins over `size`. An older layout without `v: 2` counted in cells twice as big. */ cols?: number; rows?: number; hidden?: boolean; opts?: Record<string, string | number | boolean> }
+export interface LayoutItem { w: string; size?: LayoutSize; x?: number; y?: number; /** free size in grid cells: columns (1 to 8) and rows (1 to 6); wins over `size`. An older layout without `v: 2` counted in cells twice as big. */ cols?: number; rows?: number; hidden?: boolean; opts?: Record<string, string | number | boolean> }
 export interface LayoutConfig {
   /** 2 = the finer grid (8 columns by 4 rows on a landscape screen) */
   v?: 2;
@@ -46,6 +46,7 @@ export interface AppConfig {
   cameras?: CamerasConfig;
   layout?: LayoutConfig;
   display?: DisplayConfig;
+  updates?: { auto?: boolean };
   games?: GamesConfig;
 }
 
@@ -192,7 +193,7 @@ export function validateLayout(input: unknown, p: Problems, at = 'layout'): Layo
     list.forEach((it, i) => {
       const ia = `${pa}[${i}]`;
       if (!isObj(it)) return p.err(ia, 'must be an object');
-      onlyKeys(it, ['w', 'size', 'cols', 'rows', 'hidden', 'opts'], ia, p);
+      onlyKeys(it, ['w', 'size', 'cols', 'rows', 'x', 'y', 'hidden', 'opts'], ia, p);
       const w = text(it.w, `${ia}.w`, p, { max: 40, re: /^[a-z0-9][a-z0-9-]{0,39}$/, what: 'must be a widget name', required: true });
       const dup = !!w && seen.has(w);
       if (dup) p.err(`${ia}.w`, `"${w}" is placed twice`);
@@ -214,7 +215,11 @@ export function validateLayout(input: unknown, p: Problems, at = 'layout'): Layo
       const size = (['t', 's', 'n', 'w', 'l', 'f', 'x'] as const).find((z) => z === it.size);
       const cols = int(it.cols, `${ia}.cols`, p, 1, 8);
       const rows = int(it.rows, `${ia}.rows`, p, 1, 6);
-      if (w && !dup) items.push(clean({ w, size, cols, rows, hidden: hidden || undefined, opts: opts && Object.keys(opts).length ? opts : undefined }) as LayoutItem);
+      // a cell the owner chose: column 0 to 7, row 0 downwards; one without the other means nothing
+      const x = int(it.x, `${ia}.x`, p, 0, 7);
+      const y = int(it.y, `${ia}.y`, p, 0, 99);
+      if ((it.x === undefined) !== (it.y === undefined)) p.err(`${ia}.x`, 'needs both "x" and "y"');
+      if (w && !dup) items.push(clean({ w, size, cols, rows, x, y, hidden: hidden || undefined, opts: opts && Object.keys(opts).length ? opts : undefined }) as LayoutItem);
     });
     out.pages[page] = items;
   }
@@ -244,7 +249,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
   const p = new Problems();
   const out: AppConfig = {};
   if (!isObj(input)) { p.err('config', 'must be a JSON object'); return { config: out, errors: p.errors, warnings: p.warnings }; }
-  onlyKeys(input, ['shortcuts', 'rules', 'adb', 'stats', 'wifi', 'controls', 'feeds', 'cameras', 'layout', 'display', 'games'], '', p);
+  onlyKeys(input, ['shortcuts', 'rules', 'adb', 'stats', 'wifi', 'controls', 'feeds', 'cameras', 'layout', 'display', 'games', 'updates'], '', p);
 
   if (input.games !== undefined) {
     const g = validateGames(input.games, (at, msg) => p.err(at, msg));
@@ -424,6 +429,15 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
         }
       }
       out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), screen: bool(c.screen, 'controls.screen', p), screenInput: bool(c.screenInput, 'controls.screenInput', p), screenMain: bool(c.screenMain, 'controls.screenMain', p), docker: dockerCtl, power });
+    }
+  }
+
+  // whether an installed copy puts new releases on by itself (on unless switched off)
+  if (input.updates !== undefined) {
+    if (!isObj(input.updates)) p.err('updates', 'must be an object');
+    else {
+      onlyKeys(input.updates, ['auto'], 'updates', p);
+      out.updates = clean({ auto: bool(input.updates.auto, 'updates.auto', p) });
     }
   }
 
@@ -608,8 +622,8 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^stats\.deviceBatteries$/, (n) => n === true],
     [/^cameras\.path$/, () => true],
   ];
-  const NICE: Record<string, string> = { 'controls.screenMain': 'let the phone see the MAIN screen when Windows has only one display', 'wifi.wake': 'let phones wake this PC', 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks', 'display.shortcutLook': 'shortcut buttons' };
-  for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds', 'display', 'games'] as const) {
+  const NICE: Record<string, string> = { 'updates.auto': 'install new versions by itself', 'controls.screenMain': 'let the phone see the MAIN screen when Windows has only one display', 'wifi.wake': 'let phones wake this PC', 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks', 'display.shortcutLook': 'shortcut buttons' };
+  for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds', 'display', 'games', 'updates'] as const) {
     const b = flat(before[area] ?? {}, area);
     const a = flat(after[area] ?? {}, area);
     for (const key of new Set([...Object.keys(b), ...Object.keys(a)])) {

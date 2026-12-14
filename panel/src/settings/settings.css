@@ -189,7 +189,6 @@ header.top .tools .btn { display: inline-flex; align-items: center; gap: 8px; }
 .lt b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt[data-sel="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
-.lt[data-over="true"] { box-shadow: -4px 0 0 var(--accent); }
 .lt[data-dim="true"] { opacity: .6; }
 .lay-empty { grid-column: 1 / -1; align-self: center; color: var(--muted); text-align: center; padding: 20px; }
 .lay-side { position: sticky; top: 12px; }
@@ -462,7 +461,7 @@ h1, h2, h3, .card > h2, .lay-panel h3, .w-head h2 { font-weight: 600; }
 
 /* first-run helpers: get adb, allow the Wi-Fi port */
 .getadb { margin: 12px 0 4px; }
-.getadb a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.getadb a, .status-line a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .warnline .row-btns { margin-top: 8px; }
 
 /* pairing QR codes for the Android app: dark modules on paper, so any camera reads them */
@@ -590,3 +589,12 @@ main > div:not(.w-split) > .card.wide { grid-column: 1 / -1; }
 .home-tile span { color: var(--muted); font-size: 14px; }
 .home-tip { grid-column: 1 / -1; margin: 4px 2px 0; color: var(--muted); font-size: 14px; }
 @media (max-width: 760px) { .home-tiles { grid-template-columns: minmax(0, 1fr); } .home-next { flex-direction: column; align-items: flex-start; } }
+/* the cell a dragged tile would land in */
+.lt-drop { z-index: 2; border: 2px dashed var(--accent); border-radius: var(--r-key); background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; }
+.lt-drop[data-no] { border-color: var(--muted); background: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--muted) 22%, transparent) 8px 10px); }
+.lay-panel .lay-move { flex-wrap: wrap; }
+.fb-text { font-family: inherit; font-size: 14px; margin-top: 12px; }
+.fb-shown { margin: 12px 0 0; padding: 12px; border-radius: var(--r-btn); background: var(--field-bg); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; max-height: 240px; overflow: auto; }
+.fb-sent summary { display: flex; gap: 12px; justify-content: space-between; align-items: center; min-height: 40px; cursor: pointer; font-size: 14px; }
+.fb-sent summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fb-sent summary time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; flex: none; }

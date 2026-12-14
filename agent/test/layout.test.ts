@@ -26,6 +26,12 @@ describe('layout in config.json', () => {
     assert.ok(validateConfig({ layout: { pages: many } }, ctx).errors.length > 0);
     assert.ok(validateConfig({ layout: { pages: { a: [] }, names: { a: 'x'.repeat(21) } } }, ctx).errors.length > 0);
   });
+  it('keeps a chosen cell, and refuses half of one or one off the grid', () => {
+    const v = validateConfig({ layout: { v: 2, pages: { home: [{ w: 'cpu', x: 6, y: 2 }] } } }, ctx);
+    assert.deepEqual(v.errors, []);
+    assert.deepEqual(v.config.layout!.pages.home![0], { w: 'cpu', x: 6, y: 2 });
+    for (const bad of [{ w: 'cpu', x: 1 }, { w: 'cpu', y: 1 }, { w: 'cpu', x: 8, y: 0 }, { w: 'cpu', x: 0, y: -1 }]) assert.ok(validateConfig({ layout: { v: 2, pages: { home: [bad] } } }, ctx).errors.length > 0, JSON.stringify(bad));
+  });
   it('accepts the narrow size', () => {
     assert.deepEqual(validateConfig({ layout: { pages: { home: [{ w: 'cpu', size: 'n' }] } } }, ctx).errors, []);
     assert.deepEqual(validateConfig({ layout: { pages: { home: [{ w: 'cpu', size: 'f' }, { w: 'memory', size: 'x' }] } } }, ctx).errors, []);

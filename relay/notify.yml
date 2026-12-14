@@ -1,0 +1,18 @@
+# Lives in the private reports repository. GitHub does not email you about issues made with your own token, so the
+# Actions bot mentions you on each new one, and that does reach you.
+name: Tell the owner
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  mention:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh issue comment "$NUMBER" --repo "$REPO" --body "@$OWNER a new report arrived."

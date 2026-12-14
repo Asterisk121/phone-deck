@@ -3,7 +3,7 @@ import { PageActive } from './active';
 import { Dialog } from './a11y';
 import { leave } from './motion';
 import type { State } from './api';
-import { metaFor, spanOf, type Item, type PageId } from './catalog';
+import { metaFor, place, spanOf, type Item, type PageId } from './catalog';
 import { Spark } from './extras';
 import { IconCheck, IconClose, IconMinus, IconMoon, IconPlus, IconSun, WeatherIcon } from './icons';
 import { level, Tile, type Level } from './tiles';
@@ -295,11 +295,13 @@ export function PageOverview({ order, title, items, cameras, page, onPick, onClo
     <Dialog title="Pages" onClose={onClose} className="sheet overview">
       <div className="ov-grid">
         {order.map((p) => {
+          const spots = place(items(p), cameras);
           const tiles: ReactNode[] = items(p).filter((x) => !x.hidden).flatMap((x) => {
             const m = metaFor(x.w, cameras);
             if (!m) return [];
             const s = spanOf(x, m);
-            return [<i key={x.w} style={{ gridColumn: `span ${s.cols}`, gridRow: `span ${s.rows}` }} />];
+            const at = x.x === undefined ? undefined : spots.get(x.w);
+            return [<i key={x.w} style={{ gridColumn: `${at ? `${at.x + 1} / ` : ''}span ${s.cols}`, gridRow: `${at ? `${at.y + 1} / ` : ''}span ${s.rows}` }} />];
           });
           return (
             <button key={p} className="ov-page" aria-current={p === page ? 'page' : undefined} onClick={() => onPick(p)}>

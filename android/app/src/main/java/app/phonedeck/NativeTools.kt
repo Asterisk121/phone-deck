@@ -227,6 +227,22 @@ private fun Breathing(deck: Deck, order: Int, place: Modifier) {
     }
 }
 
+/** asks before fetching the newer app from the PC; Android then asks again before installing it */
+@Composable
+internal fun UpdateOffer(deck: Deck, name: String, close: () -> Unit, install: () -> Unit) {
+    val look = deck.look
+    Dialog(onDismissRequest = close) {
+        Column(Modifier.width(360.dp).background(Color(look.surface), RoundedCornerShape(look.corner)).padding(16.dp)) {
+            Title(deck, "Update")
+            Label("Your PC has version $name of Phone Deck. This phone has ${BuildConfig.VERSION_NAME}.", look.font, 400, 15.sp, look.text, Modifier.padding(vertical = 12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Press(deck, "close", "Not now", false, 48.dp) { close() }
+                Press(deck, "check", "Update", true, 48.dp) { close(); install() }
+            }
+        }
+    }
+}
+
 /** a box to type in, over the page, for as long as it takes */
 @Composable
 private fun Typing(deck: Deck, title: String, first: String, limit: Int, lines: Int, close: () -> Unit, save: (String) -> Unit) {

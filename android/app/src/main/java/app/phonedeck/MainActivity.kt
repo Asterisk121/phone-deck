@@ -106,8 +106,11 @@ class MainActivity : ComponentActivity() {
         open(if (pairing.code != null) "${pairing.url}?paired=${System.currentTimeMillis()}#pair=${pairing.code}" else pairing.url)
     }
 
+    private val updater = Updater(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashNote.watch(this)
         prefs = Prefs(this)
         StartWithPhone.handle(this, intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -195,7 +198,7 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
-    override fun onDestroy() { main.removeCallbacksAndMessages(null); ticker.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { updater.close(); main.removeCallbacksAndMessages(null); ticker.removeCallbacksAndMessages(null); web.destroy(); super.onDestroy() }
 
     private fun hideBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -363,6 +366,10 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface
         fun gameSides() = true
 
+        /** Says this app puts widgets in the cells chosen on the PC, gaps and all. */
+        @JavascriptInterface
+        fun freePlace() = true
+
         /** Says this app draws the night screen itself. */
         @JavascriptInterface
         fun night() = true
@@ -428,7 +435,7 @@ class MainActivity : ComponentActivity() {
                     val usb = prefs.url.startsWith("http://127.0.0.1")
                     val tls = if (usb) null else WifiTls.factory(this@MainActivity, prefs) ?: return@evaluateJavascript
                     val way = if (usb) key ?: return@evaluateJavascript else prefs.url
-                    if (way != homeKey) { homeKey = way; homeCache = HomeCache(PcClient(prefs.url, if (usb) way else null, tls)).also { it.zones = homeZones; it.kept = homeKept; it.store = ::store } }
+                    if (way != homeKey) { homeKey = way; val pc = PcClient(prefs.url, if (usb) way else null, tls); homeCache = HomeCache(pc).also { c -> c.zones = homeZones; c.kept = homeKept; c.store = ::store; CrashNote.deliver(this@MainActivity, pc); if (!usb) updater.check(pc) { name, install -> c.update = name to install } } }
                     showHome()
                 }
             }

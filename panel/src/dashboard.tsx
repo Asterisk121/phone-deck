@@ -3,7 +3,7 @@ import { FriendsTile, GameNowTile, HistoryTile } from './gameextras';
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
 import type { MediaAction, PowerAction, Shortcut, State } from './api';
-import { metaFor, pageTitle, resolveFull, SIZE_ORDER, SIZE_SPAN, spanLabel, spanOf, WIDGETS, withSpan, type Item, type Layout, type OptionValue, type PageId, type Span } from './catalog';
+import { byCell, metaFor, moveTo, pageTitle, place, stepTo, unpin, resolveFull, SIZE_ORDER, SIZE_SPAN, spanLabel, spanOf, WIDGETS, withSpan, type Item, type Layout, type OptionValue, type PageId, type Span, type WidgetMeta } from './catalog';
 import { BatteriesTile, CameraAccessTile, CameraSheet, CameraTile, ScreenSheet, ScreenTile, SoundTile } from './devices';
 import { MessagesTile, PhoneBatteryTile, ProgressTile, TrendsTile } from './extras';
 import { PageActive } from './active';
@@ -353,12 +353,18 @@ export function Dashboard({ page, layout, ctx, editing = false, active = true, o
     const i = next[page].findIndex((x) => x.w === id);
     if (i < 0) return;
     const it = fn(next[page][i]!);
-    next[page][i] = { w: it.w, ...(it.size ? { size: it.size } : {}), ...(it.cols ? { cols: it.cols } : {}), ...(it.rows ? { rows: it.rows } : {}), ...(it.hidden ? { hidden: true } : {}), ...(it.opts ? { opts: it.opts } : {}) };
+    next[page][i] = { w: it.w, ...(it.size ? { size: it.size } : {}), ...(it.cols ? { cols: it.cols } : {}), ...(it.rows ? { rows: it.rows } : {}), ...(it.x !== undefined && it.y !== undefined && !it.hidden ? { x: it.x, y: it.y } : {}), ...(it.hidden ? { hidden: true } : {}), ...(it.opts ? { opts: it.opts } : {}) };
     commit(next);
   };
   const nudge = (id: string, dir: -1 | 1) => {
     const next = clone();
     const list = next[page];
+    // widgets with chosen cells move a cell at a time; otherwise they change places in the order
+    if (list.some((x) => x.x !== undefined)) {
+      const moved = stepTo(list, id, dir, 0, cameras);
+      if (moved !== list) { next[page] = moved; commit(next); }
+      return;
+    }
     const i = list.findIndex((x) => x.w === id);
     let j = i + dir;
     while (j >= 0 && j < list.length && !shown(list[j]!)) j += dir;
@@ -367,23 +373,40 @@ export function Dashboard({ page, layout, ctx, editing = false, active = true, o
     list.splice(j, 0, it!);
     commit(next);
   };
+  /** The next named size; a widget with a chosen cell keeps it, and what it grows over moves out of the way. */
+  const resize = (id: string, m: WidgetMeta, span: Span) => {
+    const at = SIZE_ORDER.findIndex((z) => SIZE_SPAN[z].cols === span.cols && SIZE_SPAN[z].rows === span.rows);
+    const sizeAt = (k: number) => SIZE_SPAN[SIZE_ORDER[(at + k) % SIZE_ORDER.length]!];
+    const next = clone(), it = next[page].find((x) => x.w === id);
+    if (!it) return;
+    if (it.x === undefined || it.y === undefined) return patch(id, (x) => withSpan(x, m, sizeAt(1)));
+    // with a chosen cell, the next size that fits without pushing anything away
+    for (let k = 1; k < SIZE_ORDER.length; k++) {
+      const moved = moveTo(next[page], id, it.x, it.y, cameras, sizeAt(k));
+      if (moved !== next[page]) { next[page] = moved; return commit(next); }
+    }
+  };
   const bring = (id: string) => {
     const next = clone();
     for (const p of res.order) {
       const i = next[p].findIndex((x) => x.w === id);
-      if (i >= 0) { const [it] = next[p].splice(i, 1); delete it!.hidden; next[page].push(it!); }
+      if (i >= 0) { const [it] = next[p].splice(i, 1); delete it!.hidden; next[page].push(unpin(it!)); }
     }
     commit(next);
   };
 
   const nodes: ReactNode[] = [];
   const ids: string[] = [];
-  for (const it of items) {
+  // chosen cells apply on the landscape grid; an upright screen reads them in the same order
+  const cells: string[] = [];
+  for (const it of byCell(items, cameras)) {
     if (it.hidden) continue;
     const m = metaFor(it.w, cameras);
     if (!m) continue;
     const span = spanOf(it, m);
-    const cls = classFor(span) + (CENTERED.has(it.w) ? ' ctr' : '');
+    const spot = it.x === undefined ? undefined : place(items, cameras).get(it.w);
+    if (spot) cells.push(`.fit-rows.lay > :is(.tile, .ecell).at-${it.w} { grid-area: ${spot.y + 1} / ${spot.x + 1} / span ${spot.rows} / span ${spot.cols}; }`);
+    const cls = classFor(span) + (CENTERED.has(it.w) ? ' ctr' : '') + (spot ? ` at-${it.w}` : '');
     const node = render(it, editing ? '' : cls);
     if (!node) continue;
     ids.push(it.w);
@@ -394,7 +417,7 @@ export function Dashboard({ page, layout, ctx, editing = false, active = true, o
           <b>{m.title}</b>
           <button aria-label={`Move ${m.title} earlier`} onClick={() => nudge(it.w, -1)}><IconChevronLeft size={18} /></button>
           <button aria-label={`Move ${m.title} later`} onClick={() => nudge(it.w, 1)}><IconChevronRight size={18} /></button>
-          <button aria-label={`Resize ${m.title}, now ${spanLabel(span)}`} onClick={() => patch(it.w, (x) => { const at = SIZE_ORDER.findIndex((z) => SIZE_SPAN[z].cols === span.cols && SIZE_SPAN[z].rows === span.rows); return withSpan(x, m, SIZE_SPAN[SIZE_ORDER[(at + 1) % SIZE_ORDER.length]!]); })}>{span.cols}×{span.rows}</button>
+          <button aria-label={`Resize ${m.title}, now ${spanLabel(span)}`} onClick={() => resize(it.w, m, span)}>{span.cols}×{span.rows}</button>
           <button aria-label={`Hide ${m.title}`} onClick={() => patch(it.w, (x) => ({ ...x, hidden: true }))}><IconClose size={18} /></button>
         </div>
       </div>
@@ -472,7 +495,7 @@ export function Dashboard({ page, layout, ctx, editing = false, active = true, o
       )}
       {page === 'home' && !editing && <Alerts state={ctx.state} onDismissNotice={ctx.onDismissNotice} />}
       {nodes.length
-        ? <div ref={gridRef} className={`${fit ? 'fit-rows lay' : 'bento lay'}${editing ? ' editing' : ''}`}>{nodes}</div>
+        ? <><div ref={gridRef} className={`${fit ? 'fit-rows lay' : 'bento lay'}${editing ? ' editing' : ''}`}>{nodes}</div>{cells.length > 0 && <style>{cells.join('\n')}</style>}</>
         : <div className="empty"><h2>Nothing here yet</h2>{editing ? 'Tap Add widget to put something on this page.' : 'Arrange widgets on your PC (Settings, Layout).'}</div>}
       {cam && (cam.id === '@screen' ? <ScreenSheet onClose={() => setCam(null)} /> : <CameraSheet cam={cam} onClose={() => setCam(null)} />)}
       {adding && (

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import qrcode from 'qrcode-generator';
 import { Dialog } from '../a11y';
 import { LayoutEditor } from './LayoutEditor';
+import { AskReports, FeedbackPage } from './Feedback';
 import { metaFor, pageTitle, resolveFull, spanLabel, spanOf, WIDGETS, withSpan, type Item, type OptionValue, type PageId, type Span, type WidgetMeta } from '../catalog';
 import { StylePicker, THEMES, useTheme } from '../theme';
 import '../themes.css';
@@ -77,6 +78,7 @@ const TABS: { id: string; label: string; group?: string }[] = [
   { id: 'look', label: 'Look' },
   { id: 'automation', label: 'Automation' },
   { id: 'system', label: 'History' },
+  { id: 'feedback', label: 'Feedback' },
 ];
 /** Each section with more than one card shows one at a time; these are the choices, and which cards each shows. */
 const SUBS: Record<string, { id: string; label: string; cards: string[] }[]> = {
@@ -1642,31 +1644,41 @@ function WidgetsPage(p: SectionProps & { theme: string; sel: string; setSel: (id
 
 // ----------------------------------------------------------------------------------------------- About and updates
 interface UpdateInfo { current: string; configured: boolean; latest?: string; newer?: boolean; url?: string }
-function About() {
-  const [info, setInfo] = useState<{ version: string; updates: boolean } | null>(null);
+function About({ d, set }: SectionProps) {
+  const [info, setInfo] = useState<{ version: string; updates: boolean; install?: boolean } | null>(null);
+  const [installing, setInstalling] = useState('');
   const [res, setRes] = useState<UpdateInfo | null>(null);
   const [state, setState] = useState<'' | 'busy' | 'error'>('');
-  useEffect(() => { void api<{ version: string; updates: boolean }>('GET', '/api/settings/about').then((r) => { if (r.status === 200) setInfo(r.data); }); }, []);
+  useEffect(() => { void api<{ version: string; updates: boolean; install?: boolean }>('GET', '/api/settings/about').then((r) => { if (r.status === 200) setInfo(r.data); }); }, []);
   const check = async () => {
     setState('busy');
     const r = await api<UpdateInfo>('POST', '/api/settings/updates', {});
     if (r.status !== 200) return setState('error');
     setState(''); setRes(r.data);
   };
+  const install = async () => {
+    setInstalling('Downloading and checking the new version…');
+    const r = await api<{ status: string; version?: string; error?: string }>('POST', '/api/settings/updates/install', {});
+    if (r.status !== 200) return setInstalling(`It was not installed: ${r.data.error ?? 'the release page did not answer'}.`);
+    setInstalling(r.data.status === 'installing' ? `Installing ${r.data.version}. Phone Deck restarts in a minute.` : 'You already have the newest version.');
+  };
   const safeUrl = res?.url && /^https:\/\/github\.com\//.test(res.url) ? res.url : undefined;
   return (
     <section className="card wide" data-card="about" tabIndex={-1}>
       <h2>About</h2>
-      <p className="help">Phone Deck {info?.version ?? ''}. It never updates by itself: checking only asks the release page, and you choose whether to install.</p>
+      <p className="help">Phone Deck {info?.version ?? ''}. {info?.install ? 'It only installs releases signed with the Phone Deck key.' : 'This copy does not update itself.'}</p>
+      {info?.install && <Sw d={d} set={set} path="updates.auto" label="Install new versions by itself" help="Looks once a day. Phone Deck restarts for about a minute." def />}
       {info && !info.updates ? <p className="help">Update checks start once Phone Deck has a public release page.</p> : (
         <>
           <div className="row-btns"><button className="btn" disabled={state === 'busy' || !info} onClick={() => void check()}>{state === 'busy' ? 'Checking…' : 'Check for updates'}</button></div>
           {state === 'error' && <div className="warnline">The release page did not answer. Try again later.</div>}
           {res && state !== 'error' && (res.newer
-            ? <div className="status-line"><Dot tone="warn" /><span>Phone Deck {res.latest} is out. {safeUrl && <a href={safeUrl} target="_blank" rel="noreferrer">Open the release page</a>}</span></div>
+            ? <div className="status-line"><Dot tone="warn" /><span>Phone Deck {res.latest} is out. {safeUrl && <a href={safeUrl} target="_blank" rel="noreferrer">Open the release page</a>}</span>
+                {info?.install && <button className="btn" onClick={() => void install()}>Install now</button>}</div>
             : <div className="status-line"><Dot tone="good" /><span>{res.latest ? `You have the newest version (${res.latest}).` : 'No releases are published yet.'}</span></div>)}
         </>
       )}
+      {installing && <p className="help" role="status">{installing}</p>}
     </section>
   );
 }
@@ -2116,6 +2128,8 @@ export function SettingsApp() {
           </nav>
           <main ref={mainRef}>
             <h1 className="page-title">{TABS.find((t) => t.id === tab)?.label}</h1>
+            {tab === 'home' && <AskReports />}
+            {tab === 'feedback' && <FeedbackPage />}
             {tab === 'home' && setup && <SetupFlow {...body} theme={theme} setTheme={setTheme} onSave={() => void openReview()} onDone={() => setSetup(false)} />}
             {tab === 'home' && !setup && <Home onSetup={() => setSetup(true)} d={draft} set={set} theme={theme} go={goToCard} addShortcut={() => { setWidget('shortcuts'); setTab('widgets'); setPickFor('new'); }} />}
             {tab === 'layout' && (
@@ -2151,7 +2165,7 @@ export function SettingsApp() {
             {tab === 'system' && (
               <Subs tab="system" active={sub.system ?? ''} onPick={(id) => setSub((c) => ({ ...c, system: id }))}>
                 <History d={draft} meta={meta} onRestore={(n) => void openRestore(n)} />
-                <About />
+                <About d={draft} set={set} />
               </Subs>
             )}
           </main>

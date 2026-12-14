@@ -11,7 +11,12 @@ table lists what changed from PhoneBox 0.9.5 and the test that covers each item.
 - Every sensitive action goes into a hash-chained audit log.
 - The Android app shows only your PC's address. It trusts only the CA named in its pairing code, has no
   JavaScript bridge, and has file access and backups turned off.
-- Nothing updates by itself. Check for updates only tells you that a new version exists.
+- Bug reports are off until you allow them. The app holds no GitHub key: reports go to a relay that does, which
+  accepts only a few short fields and cannot read anything back to the sender.
+- An installed copy installs new releases by itself (Settings › About switches that off). It only runs a release
+  whose checksum list is signed with the release key. That key stays on the maintainer's PC, so access to the GitHub
+  account alone is not enough. The phone app is only ever fetched from your own PC, and Android refuses one signed
+  with a different key.
 
 ## Reporting a problem
 

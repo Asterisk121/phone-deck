@@ -197,8 +197,8 @@ These are the only widgets that *do* something, so they are narrow and off by de
 
 ### Arranging the widgets (layout)
 
-Settings > **Layout** is a homescreen editor. The phone has **pages** you swipe between: a fresh one starts with five (Page 1 to Page 5), and you can add pages (up to eight), name them, put them in any order or delete one (its widgets are kept, hidden, so none is lost). Pick a page, drag tiles into
-order, **drag the corner of a tile** to size it (the grid is 8 columns by 4 rows on a landscape screen, 4 columns wide when the phone is upright; a tile can be from 1 by 1 cell, "Tiny", up to the whole screen and beyond; Shift and the arrow keys do the same from the keyboard; the preview marks where the screen ends), hide a tile, move it to another page, or add one from the list. Open a tile
+Settings > **Layout** is a homescreen editor. The phone has **pages** you swipe between: a fresh one starts with five (Page 1 to Page 5), and you can add pages (up to eight), name them, put them in any order or delete one (its widgets are kept, hidden, so none is lost). Pick a page, **drag a tile to any cell**
+(it stays there, gaps and all; it goes into empty cells or swaps with a tile its size, so nothing is pushed off the screen; the arrow keys do the same), **drag the corner of a tile** to size it (the grid is 8 columns by 4 rows on a landscape screen, 4 columns wide when the phone is upright; a tile can be from 1 by 1 cell, "Tiny", up to the whole screen and beyond; Shift and the arrow keys do the same from the keyboard; the preview marks where the screen ends), hide a tile, move it to another page, or add one from the list. Open a tile
 to change its own options (clock face, how many rows a list shows) or jump to the settings that feed it; the
 Shortcuts tile edits your shortcuts right there. Widgets with nothing to show yet are marked "Not set up" and stay
 off the phone. The result is stored as `layout` in `config.json`, and phones follow it as soon as it is saved.
@@ -367,7 +367,7 @@ Create a webhook key: `POST /api/webhooks`. Secrets are shown once; only SHA-256
 | Webhook key accepted as `?token=` | Header only; query strings ignored | ignores credentials in the query string |
 | Webhook → rule → any shortcut | Rules fire only `webhookSafe` shortcuts; `confirm` ones can never be `webhookSafe` | webhook-driven rules only fire webhookSafe |
 | Settings API can change shortcuts | The Settings page exists, but only on this PC, only for the admin (a one-time code), never over Wi-Fi or for a phone/webhook key; everything is validated, reviewed in plain language, confirmed if dangerous, backed up and audited. Nothing else can edit config | is closed to everyone but an admin; needs an explicit confirmation for dangerous changes |
-| Auto-update with no signature check | No updater: Settings › About only checks for a new release when asked | n/a (absent by design) |
+| Auto-update with no signature check | An installed copy only runs a release whose checksum list is signed with the release key, which is not on GitHub | refuses a wrong signature, a swapped file… |
 | One pairing key for all phones | Per-device keys, individually revocable | revoked device keys stop working |
 | Phone could hold a powerful key | Device role cannot administer; webhook role cannot read or run | device cannot administer / webhook keys… |
 | Power actions | Single-use, 5 s confirmation challenge (panel: hold 1.5 s) | dangerous shortcuts need a single-use confirmation |
@@ -377,7 +377,17 @@ Create a webhook key: `POST /api/webhooks`. Secrets are shown once; only SHA-256
 | No audit trail | Hash-chained JSONL log, tamper-evident | audit log is hash-chained |
 | Plaintext secrets | Credentials stored hashed (admin key is a user-only file) | secrets not on disk in plaintext |
 
+## Bug reports and feedback
+
+Settings › Feedback sends a bug or an idea, after showing exactly what will go. Errors can also be sent by
+themselves; each copy asks once, and nothing goes until the answer is yes. Reports go to a small Cloudflare Worker
+(`relay/`) that files them in a private repository. To set up your own: `relay\setup.ps1` (it says what you need).
+
 ## Releasing
+
+Installed copies only update to a release signed on your PC. After building, run `scripts\make-update-key.ps1` once, then
+`scripts\android-release.ps1`, `scripts\build-release.ps1`, then `scripts\sign-release.ps1`, and put the four files it lists on the release,
+replacing any that the workflow attached. A release without `SHA256SUMS.txt.sig` is never installed.
 
 Pushing a tag such as `v1.0.0` (it must match `agent/package.json`) runs `.github/workflows/release.yml`:
 the agent tests, the Windows installer and, if the signing secrets are set, the signed APK. It ends in a
@@ -385,9 +395,11 @@ the agent tests, the Windows installer and, if the signing secrets are set, the 
 the APK with `scripts\android-release.ps1` and attach it to the draft. `ci.yml` runs the tests and both builds
 on every push to main.
 
-The repository is public, so GitHub's release API needs no token and Phone Deck keeps none. The in-app update
-check (Settings › About) only tells you that a newer release exists once a public release page is published; it
-never installs anything.
+## Updates
+
+An installed copy looks at this repository's releases once a day and installs a newer one by itself. Switch that
+off, or install by hand, in Settings › About. A phone on USB gets the newer app with it. A phone on Wi-Fi is
+offered it, and Android asks before installing. The first copy with the updater has to be installed by hand.
 
 ## Not done yet
 
