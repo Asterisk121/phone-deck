@@ -402,12 +402,13 @@ export function ScreenPage({ touch = false, onLeave }: { touch?: boolean; onLeav
   const visible = useVisible();
   const [src, setSrc] = useState('');
   const [state, setStateMsg] = useState<'connecting' | 'live' | 'down'>('connecting');
+  const [why, setWhy] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!visible) return;
     const ac = new AbortController();
     let timer: number | undefined;
-    void watchCamera('@screen', () => {}, ac.signal, (jpeg) => { pending.current = jpeg; setSrc('on'); setStateMsg('live'); draw(); }).then((why) => {
+    void watchCamera('@screen', () => {}, ac.signal, (jpeg) => { pending.current = jpeg; setSrc('on'); setStateMsg('live'); setWhy(''); draw(); }, setWhy).then((why) => {
       if (ac.signal.aborted) return;
       setStateMsg(why === 'ended' ? 'connecting' : 'down');
       timer = window.setTimeout(() => setAttempt((n) => n + 1), why === 'ended' ? 1500 : 6000);
@@ -418,7 +419,7 @@ export function ScreenPage({ touch = false, onLeave }: { touch?: boolean; onLeav
     <div className="screen-page" data-touch={touch || undefined}>
       {src && <canvas ref={imgRef} hidden={state !== 'live'} role="img" aria-label="The PC's second screen" onContextMenu={(e) => e.preventDefault()} {...hands} />}
       {touch && onLeave && <button className="screen-leave" onClick={onLeave} aria-label="Back to your other pages"><IconChevronLeft size={18} /></button>}
-      {state !== 'live' && <p className="screen-msg">{state === 'down' ? 'No picture from the PC. Check that screen sharing is on and the second display is connected.' : 'Connecting to the PC screen…'}</p>}
+      {state !== 'live' && <p className="screen-msg">{state === 'down' ? (why ? `No picture from the PC: ${why}` : 'No picture from the PC. Check that screen sharing is on and the second display is connected.') : 'Connecting to the PC screen…'}</p>}
     </div>
   );
 }

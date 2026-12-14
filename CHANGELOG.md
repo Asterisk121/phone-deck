@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-beta.10
+
+- Phone as a monitor: when there is no picture, the phone now says why instead of "Connecting" forever
+- Settings says when ffmpeg is missing, and Phone Deck finds it right after you install it
+
 ## 1.0.0-beta.9
 
 - Fixed: choosing a shortcut button look made Settings unable to save anything
