@@ -34,3 +34,11 @@ Get-FileHash .\PhoneDeck-Setup-1.0.0.exe -Algorithm SHA256
 The Windows installer is not code-signed yet, so SmartScreen warns that it comes from an unknown publisher.
 Check the hash, then choose More info › Run anyway. The Android APK is signed. Every later version must carry
 the same signing certificate, or Android refuses to install it over the old one.
+
+## Virtual display driver
+
+Settings can install the bundled Virtual Display Driver (third_party/vdd). Only the PC owner can start it (never a
+phone), Windows asks for administrator permission, and the elevated step re-checks the file against a fixed SHA-256
+and its SignPath Foundation signature before using it. Each attempt is in the activity log. The script that asks for
+elevation lives in the per-user install folder, so a program already running as you could change what you are asked
+to approve, as with any per-user installer.

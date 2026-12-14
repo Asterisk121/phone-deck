@@ -1,8 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { join } from 'node:path';
+import { DISPLAY_NAME } from './displays.ts';
 
 /**
- * Touch on the phone's Screen page becomes the mouse on the PC's second display (controls.screenInput).
+ * Touch on the phone's Screen page becomes the mouse on the display the phone is shown (controls.screenInput).
  * One long-lived PowerShell helper presses SendInput; the phone only ever sends numbers that are checked here first:
  * positions as fractions (0..1) of that display, a button (left or right) and a scroll amount. Nothing typed, no keys.
  */
@@ -64,9 +65,8 @@ public static class PdIn {
 # per-monitor aware, so a display scaled differently from the main one gives its real pixels
 try { if (-not [PdIn]::SetProcessDpiAwarenessContext([IntPtr]-4)) { [void][PdIn]::SetProcessDPIAware() } } catch { [void][PdIn]::SetProcessDPIAware() }
 Add-Type -AssemblyName System.Windows.Forms
-# the second display; the main one only when it is allowed (__MAIN__) and is the one display there is
-$s = [System.Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1
-if (-not $s -and __MAIN__) { $s = [System.Windows.Forms.Screen]::PrimaryScreen }
+# the display whose picture the phone was given; the agent chooses it (displays.ts)
+$s = [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -eq '__DISPLAY__' } | Select-Object -First 1
 if (-not $s) { exit }
 $count = [PdIn]::Count(); $size = [PdIn]::Size()
 $L = $s.Bounds.X; $T = $s.Bounds.Y; $W = $s.Bounds.Width; $H = $s.Bounds.Height
@@ -89,20 +89,28 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 export class ScreenInput {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private readonly log: (m: string) => void;
-  private readonly helper: string;
-  constructor(o: { main?: boolean; log?: (m: string) => void } = {}) {
+  private readonly display: () => string | null;
+  private shown = '';
+  constructor(o: { display: () => string | null; log?: (m: string) => void }) {
     this.log = o.log ?? (() => {});
-    this.helper = HELPER.replace('and __MAIN__', o.main ? 'and $true' : 'and $false').replace('(__MAIN__)', '(controls.screenMain)');
+    this.display = o.display;
   }
 
   send(events: InputEvent[]): void {
     if (!events.length || process.platform !== 'win32') return;
+    const name = this.display();
+    // nothing is shown yet, so there is nowhere to click
+    if (!name || !DISPLAY_NAME.test(name)) return;
+    if (name !== this.shown) this.close();
+    this.shown = name;
     if (!this.proc || this.proc.exitCode !== null) {
       const ps = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      this.proc = spawn(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(this.helper, 'utf16le').toString('base64')], { windowsHide: true });
+      this.proc = spawn(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(HELPER.replace('__DISPLAY__', name), 'utf16le').toString('base64')], { windowsHide: true });
       this.proc.stdout.once('data', (d) => this.log(`screen input: ${String(d).trim()}`));
-      this.proc.on('exit', () => { this.proc = null; });
-      this.proc.on('error', () => { this.proc = null; });
+      const own = this.proc;
+      const gone = () => { if (this.proc === own) this.proc = null; };
+      own.on('exit', gone);
+      own.on('error', gone);
     }
     this.proc.stdin.write(events.map(toLine).join('\n') + '\n');
   }

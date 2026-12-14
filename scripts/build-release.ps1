@@ -39,6 +39,8 @@ Copy-Tree (Join-Path $root 'panel\dist') (Join-Path $out 'panel\dist')
 Copy-Tree (Join-Path $root 'scripts') (Join-Path $out 'scripts')
 Remove-Item (Join-Path $out 'scripts\build-release.ps1'), (Join-Path $out 'scripts\android-release.ps1'), (Join-Path $out 'scripts\update-this-pc.ps1') -Force # only for making releases
 Copy-Item (Join-Path $root 'README.md') $out
+# the virtual display driver Settings can install
+Copy-Tree (Join-Path $root 'third_party') (Join-Path $out 'third_party')
 
 Write-Host '2b. adding the phone app'
 # the signed APK made by scripts\android-release.ps1 for the version in android\app\build.gradle.kts; a plugged-in phone

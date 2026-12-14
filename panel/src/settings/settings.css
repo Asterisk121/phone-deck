@@ -598,3 +598,7 @@ main > div:not(.w-split) > .card.wide { grid-column: 1 / -1; }
 .fb-sent summary { display: flex; gap: 12px; justify-content: space-between; align-items: center; min-height: 40px; cursor: pointer; font-size: 14px; }
 .fb-sent summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .fb-sent summary time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; flex: none; }
+
+/* the offer to add a virtual display: its text and button read as one group, clear of the next switch */
+.vdd { display: grid; justify-items: start; gap: 12px; padding: 4px 0 16px; }
+.vdd > * { margin: 0; }
