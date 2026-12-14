@@ -1,6 +1,7 @@
 import { buttonKeys, gameExtras, hasAntiCheat, type GamesConfig, type PlayHistory } from './games.ts';
 import type { Display } from './displays.ts';
 import type { DriverState, Installed } from './vdd.ts';
+import type { FfmpegInstalled } from './ffmpeg-install.ts';
 import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
@@ -74,6 +75,7 @@ export interface AgentOptions {
   screenReady?: () => Promise<boolean | 'main'>;
   /** whether the program that takes the screen's picture is there */
   ffmpegFound?: () => boolean;
+  ffmpegInstall?: () => Promise<FfmpegInstalled>;
   /** the PC's displays, for choosing in Settings which one the phone shows */
   displays?: () => Promise<Display[]>;
   /** the bundled virtual display driver: whether it is there, and installing it */
@@ -863,7 +865,7 @@ export function createAgent(opts: AgentOptions): Agent {
         throw new HttpError(502, 'the release page did not answer');
       }
     }
-    if (m === 'GET' && path === '/api/settings/displays') return [200, { displays: opts.displays ? await opts.displays() : [], driver: opts.driver ? await opts.driver.state() : null, ffmpeg: opts.ffmpegFound ? opts.ffmpegFound() : true }];
+    if (m === 'GET' && path === '/api/settings/displays') return [200, { displays: opts.displays ? await opts.displays() : [], driver: opts.driver ? await opts.driver.state() : null }];
     if (m === 'POST' && path === '/api/settings/displays/install') {
       if (!opts.driver || !(await opts.driver.state()).canInstall) throw new HttpError(404, 'there is nothing to install');
       const { result, code } = await opts.driver.install();
@@ -871,6 +873,14 @@ export function createAgent(opts: AgentOptions): Agent {
       // so a failure on someone else's PC is not invisible (sent only if they allow reports)
       if (result === 'failed' || result === 'unsigned' || result === 'damaged') opts.reports?.add('error', 'pc', `virtual display driver install: ${result}, code ${code}`);
       return [200, { result, driver: await opts.driver.state() }];
+    }
+    if (m === 'GET' && path === '/api/settings/ffmpeg') return [200, { found: opts.ffmpegFound ? opts.ffmpegFound() : true }];
+    if (m === 'POST' && path === '/api/settings/ffmpeg/install') {
+      if (!opts.ffmpegInstall) throw new HttpError(404, 'there is nothing to install');
+      const { result, code } = await opts.ffmpegInstall();
+      audit.record(p.id, 'ffmpeg.install', result === 'failed' ? `failed ${code}` : result);
+      if (result === 'failed' || result === 'no-winget') opts.reports?.add('error', 'pc', `ffmpeg install: ${result}, code ${code}`);
+      return [200, { result, found: opts.ffmpegFound ? opts.ffmpegFound() : true }];
     }
     if (path === '/api/settings/reports') {
       const R = opts.reports;

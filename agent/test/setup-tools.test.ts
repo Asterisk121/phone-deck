@@ -97,6 +97,11 @@ describe('update check', async () => {
   it('asks GitHub only, and only when a release page is set', async () => {
     let asked = '';
     const fetchFn = (async (u: string) => { asked = u; return new Response(JSON.stringify([{ tag_name: 'v1.0.0', html_url: 'https://github.com/me/phone-deck/releases/tag/v1.0.0' }])); }) as never;
+    // the order GitHub really answered with: beta.10 last, and a draft that must not count
+    const listed = ['v1.0.0-beta.9', 'v1.0.0-beta.8', 'v1.0.0-beta.10'].map((tag_name) => ({ tag_name })).concat([{ tag_name: 'v2.0.0', draft: true } as never]);
+    const real = await checkForUpdate('1.0.0-beta.9', 'me/phone-deck', (async () => new Response(JSON.stringify(listed))) as never);
+    assert.equal(real.latest, '1.0.0-beta.10');
+    assert.equal(real.newer, true);
     assert.deepEqual(await checkForUpdate('1.0.0-beta.1', '', fetchFn), { current: '1.0.0-beta.1', configured: false });
     assert.equal(asked, '');
     const r = await checkForUpdate('1.0.0-beta.1', 'me/phone-deck', fetchFn);

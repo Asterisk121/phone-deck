@@ -1118,6 +1118,7 @@ function Cameras({ d, set }: SectionProps) {
   const upd = (i: number, patch: Cfg) => put(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
     <Card wide id="cameras" title="Security cameras" help="Live pictures from cameras on your home network, on any phone page you add them to in Layout. The PC reads the video (it needs the free program ffmpeg) and the camera’s password never leaves this PC." path="cameras.items">
+      <FfmpegMissing lost="cameras show no picture" />
       {items.map((c, i) => (
         <Item key={i} path={`cameras.items[${i}]`} title={c.name || `Camera ${i + 1}`} onRemove={() => put(items.filter((_, j) => j !== i))}>
           <div className="row2">
@@ -1708,13 +1709,46 @@ const DRIVER_SAID: Record<string, string> = {
   failed: 'Windows did not accept the driver. Nothing was added.',
   waiting: 'Windows is still asking. Look for its window on the taskbar, answer it, then open this page again.',
 };
+const FFMPEG_SAID: Record<string, string> = {
+  'no-winget': 'This Windows has no winget, so Phone Deck can’t install ffmpeg. Get “App Installer” from the Microsoft Store, then try again.',
+  waiting: 'Still installing. Wait a few minutes, then check again.',
+  failed: 'ffmpeg was not installed. Check that the PC is online, then try again.',
+  installed: 'Installed, but ffmpeg still isn’t found. If you set a path under Security cameras, clear it.',
+};
+/** Shown only while the PC has no ffmpeg: what that stops, and a button that installs it. */
+function FfmpegMissing({ lost }: { lost: string }) {
+  const [found, setFound] = useState(true);
+  const [installing, setInstalling] = useState(false);
+  const [said, setSaid] = useState('');
+  const load = () => void api<{ found: boolean }>('GET', '/api/settings/ffmpeg').then((r) => { if (r.status === 200) setFound(r.data.found); });
+  useEffect(load, []);
+  const install = async () => {
+    setInstalling(true); setSaid('');
+    const r = await api<{ result: string; found: boolean }>('POST', '/api/settings/ffmpeg/install');
+    setInstalling(false);
+    if (r.status !== 200) return setSaid(FFMPEG_SAID.failed!);
+    setFound(r.data.found);
+    if (!r.data.found) setSaid(FFMPEG_SAID[r.data.result] ?? FFMPEG_SAID.failed!);
+  };
+  if (found) return null;
+  return (
+    <div className="vdd">
+      <div className="warnline">ffmpeg isn’t installed, so {lost}.</div>
+      <p className="help">It’s a free program under the GPL licence. Installing downloads it with Windows’ own installer and accepts its terms.</p>
+      <div className="row-btns">
+        <button className="btn primary" disabled={installing} onClick={() => void install()}>{installing ? 'Installing, a few minutes…' : 'Install ffmpeg'}</button>
+        <button className="btn" disabled={installing} onClick={load}>Check again</button>
+      </div>
+      {said && <p className="help" role="status">{said}</p>}
+    </div>
+  );
+}
 function SecondScreen({ d, set }: SectionProps) {
   const [all, setAll] = useState<PcDisplay[] | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
-  const [ffmpeg, setFfmpeg] = useState(true);
   const [installing, setInstalling] = useState(false);
   const [said, setSaid] = useState('');
-  const load = () => void api<{ displays: PcDisplay[]; driver: Driver | null; ffmpeg?: boolean }>('GET', '/api/settings/displays').then((r) => { if (r.status === 200) { setAll(r.data.displays); setDriver(r.data.driver); setFfmpeg(r.data.ffmpeg !== false); } });
+  const load = () => void api<{ displays: PcDisplay[]; driver: Driver | null }>('GET', '/api/settings/displays').then((r) => { if (r.status === 200) { setAll(r.data.displays); setDriver(r.data.driver); } });
   useEffect(load, []);
   const install = async () => {
     setInstalling(true); setSaid('');
@@ -1741,7 +1775,7 @@ function SecondScreen({ d, set }: SectionProps) {
       <h2>Phone as a second monitor</h2>
       <p className="help">The phone shows one of this PC’s displays on a Screen page, and you drag windows onto it (Windows + P, Extend). Everything on the display shown is visible on the phone, so turn this on only for phones you trust.</p>
       <Sw d={d} set={set} path="controls.screen" label="Show a display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
-      {!ffmpeg && <div className="warnline">ffmpeg isn’t installed, so the phone gets no picture. In PowerShell, run <code>winget install Gyan.FFmpeg</code>.<div className="row-btns"><button className="btn" onClick={load}>Check again</button></div></div>}
+      <FfmpegMissing lost="the phone gets no picture" />
       <Field label="Which display the phone shows" help="The mouse from the phone goes to the same one. Save and restart after changing it.">
         <select value={chosen} onChange={(e) => set('controls.screenDisplay', e.target.value || undefined)}>
           <option value="">{made ? 'Automatic: the virtual display' : 'Automatic: the second screen'}</option>
