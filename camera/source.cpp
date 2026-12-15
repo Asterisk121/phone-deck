@@ -28,6 +28,8 @@
 #pragma comment(lib, "mfuuid.lib")
 #pragma comment(lib, "mfsensorgroup.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "user32.lib")
 
 // {6A1F3C52-8D47-4B9E-9C0A-5D2E7B41F9A3}
 static const GUID CLSID_PhoneDeckCamera = { 0x6A1F3C52, 0x8D47, 0x4B9E, { 0x9C, 0x0A, 0x5D, 0x2E, 0x7B, 0x41, 0xF9, 0xA3 } };
@@ -95,7 +97,7 @@ public:
     void Shutdown();
 
 private:
-    ~Stream() { Shutdown(); DeleteCriticalSection(&cs_); InterlockedDecrement(&g_objects); }
+    ~Stream() { Shutdown(); delete[] waiting_; DeleteCriticalSection(&cs_); InterlockedDecrement(&g_objects); }
     IMFMediaEventQueue* Queue() { EnterCriticalSection(&cs_); IMFMediaEventQueue* k = queue_; if (k) k->AddRef(); LeaveCriticalSection(&cs_); return k; }
     void Fill(BYTE* nv12);
 
@@ -109,6 +111,7 @@ private:
     bool selected_ = false;
     unsigned frame_ = 0;
     LONGLONG last_ = 0;
+    BYTE* waiting_ = nullptr;   // the picture shown while no phone is sending, drawn once
     friend class Source;
 };
 
@@ -215,18 +218,57 @@ STDMETHODIMP Stream::SetStreamState(MF_STREAM_STATE state) {
     }
 }
 
-// A dark frame with a lighter bar that moves, so it is plain that frames are arriving. NV12: a luma plane, then interleaved U and V.
-void Stream::Fill(BYTE* nv12) {
-    if (source_ && source_->feed_.Latest(nv12)) return;   // the phone's picture; otherwise the waiting picture below
+// The picture shown while no phone is sending: a dark frame with a few words, drawn once with GDI into memory (no window is needed)
+// and turned into NV12. If drawing fails it is plain dark.
+static void DrawWaiting(BYTE* nv12) {
     const int w = PD_W, h = PD_H;
-    const int bar = (int)((frame_ * 6u) % (unsigned)w);
-    for (int y = 0; y < h; y++) {
-        BYTE* row = nv12 + (size_t)y * w;
-        for (int x = 0; x < w; x++) row[x] = 36;
-        for (int x = bar; x < bar + 64 && x < w; x++) row[x] = 190;
+    memset(nv12, 20, (size_t)w * h);
+    memset(nv12 + (size_t)w * h, 128, (size_t)w * h / 2);
+    HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return;
+    BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp || !bits) { if (bmp) DeleteObject(bmp); DeleteDC(dc); return; }
+    HGDIOBJ old = SelectObject(dc, bmp);
+    RECT all = { 0, 0, w, h };
+    HBRUSH bg = CreateSolidBrush(RGB(24, 24, 27)); FillRect(dc, &all, bg); DeleteObject(bg);
+    SetBkMode(dc, TRANSPARENT);
+    struct Line { const wchar_t* text; int height; int weight; COLORREF colour; int top; };
+    const Line lines[] = {
+        { L"Phone Deck Camera", 56, FW_SEMIBOLD, RGB(236, 236, 240), 270 },
+        { L"Waiting for your phone", 34, FW_NORMAL, RGB(160, 160, 170), 350 },
+        { L"Open Phone Deck on the phone and turn the camera on", 28, FW_NORMAL, RGB(120, 120, 130), 405 },
+    };
+    for (const Line& l : lines) {
+        HFONT font = CreateFontW(l.height, 0, 0, 0, l.weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        HGDIOBJ prev = SelectObject(dc, font);
+        SetTextColor(dc, l.colour);
+        RECT r = { 0, l.top, w, l.top + l.height * 2 };
+        DrawTextW(dc, l.text, -1, &r, DT_CENTER | DT_NOPREFIX | DT_SINGLELINE);
+        SelectObject(dc, prev); DeleteObject(font);
     }
+    GdiFlush();
+    const BYTE* px = (const BYTE*)bits;
     BYTE* uv = nv12 + (size_t)w * h;
-    for (int i = 0; i < w * h / 2; i += 2) { uv[i] = 120; uv[i + 1] = 136; }
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        const BYTE* p = px + ((size_t)y * w + x) * 4;
+        nv12[(size_t)y * w + x] = (BYTE)(((66 * p[2] + 129 * p[1] + 25 * p[0] + 128) >> 8) + 16);
+    }
+    for (int y = 0; y < h; y += 2) for (int x = 0; x < w; x += 2) {
+        const BYTE* a = px + ((size_t)y * w + x) * 4; const BYTE* c = a + (size_t)w * 4;
+        int b = (a[0] + a[4] + c[0] + c[4]) / 4, g = (a[1] + a[5] + c[1] + c[5]) / 4, r = (a[2] + a[6] + c[2] + c[6]) / 4;
+        uv[(size_t)(y / 2) * w + x] = (BYTE)(((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128);
+        uv[(size_t)(y / 2) * w + x + 1] = (BYTE)(((112 * r - 94 * g - 18 * b + 128) >> 8) + 128);
+    }
+    SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc);
+}
+
+void Stream::Fill(BYTE* nv12) {
+    if (source_ && source_->feed_.Latest(nv12)) return;   // the phone's picture
+    if (!waiting_) { waiting_ = new (std::nothrow) BYTE[(size_t)PD_W * PD_H * 3 / 2]; if (waiting_) DrawWaiting(waiting_); }
+    if (waiting_) memcpy(nv12, waiting_, (size_t)PD_W * PD_H * 3 / 2);
+    else { memset(nv12, 20, (size_t)PD_W * PD_H); memset(nv12 + (size_t)PD_W * PD_H, 128, (size_t)PD_W * PD_H / 2); }
 }
 
 STDMETHODIMP Stream::RequestSample(IUnknown* token) {
