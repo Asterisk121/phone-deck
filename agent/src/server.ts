@@ -6,6 +6,7 @@ import type { CableInstalled } from './cable-install.ts';
 import { CHANNELS, RATE, type SoundHub } from './sound.ts';
 import type { MicHub } from './mic.ts';
 import type { PhoneCameraHub } from './camera.ts';
+import type { CameraResult, CameraState } from './phonecam.ts';
 import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
@@ -90,6 +91,8 @@ export interface AgentOptions {
   ffmpegInstall?: () => Promise<FfmpegInstalled>;
   cableInstall?: () => Promise<CableInstalled>;
   openCameraSettings?: () => Promise<boolean>;
+  /** the Phone Deck Camera on this PC (Windows only): what it is, put it on, take it off */
+  phoneCam?: { state: () => Promise<CameraState>; install: () => Promise<{ result: CameraResult; code: number }>; remove: () => Promise<{ result: CameraResult; code: number }> };
   /** the PC's displays, for choosing in Settings which one the phone shows */
   displays?: () => Promise<Display[]>;
   /** the bundled virtual display driver: whether it is there, and installing it */
@@ -913,6 +916,18 @@ export function createAgent(opts: AgentOptions): Agent {
       audit.record(p.id, 'cable.install', result === 'failed' ? `failed ${code}` : result);
       if (result !== 'opened' && result !== 'declined') opts.reports?.add('error', 'pc', `VB-CABLE install: ${result}, code ${code}`);
       return [200, { result }];
+    }
+    if (m === 'GET' && path === '/api/settings/phonecam') {
+      if (!opts.phoneCam) return [200, { supported: false, packaged: false, installed: false, current: false, running: false }];
+      return [200, await opts.phoneCam.state()];
+    }
+    if (m === 'POST' && (path === '/api/settings/phonecam/install' || path === '/api/settings/phonecam/remove')) {
+      if (!opts.phoneCam) throw new HttpError(404, 'there is nothing to install');
+      const removing = path.endsWith('/remove');
+      const { result, code } = await (removing ? opts.phoneCam.remove() : opts.phoneCam.install());
+      audit.record(p.id, removing ? 'phonecam.remove' : 'phonecam.install', result === 'failed' ? `failed ${code}` : result);
+      if (result === 'failed' || result === 'damaged') opts.reports?.add('error', 'pc', `phone camera ${removing ? 'removal' : 'install'}: ${result}, code ${code}`);
+      return [200, { result, state: await opts.phoneCam.state() }];
     }
     if (m === 'POST' && path === '/api/settings/camera/open') {
       if (!opts.openCameraSettings) throw new HttpError(404, 'there is nothing to open');

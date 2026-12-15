@@ -72,6 +72,20 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc -nologo -target:winexe -optimize "-out:$(Join-Path $out 'PhoneDeckTray.exe')" -r:System.Windows.Forms.dll -r:System.Drawing.dll (Join-Path $root 'tray\PhoneDeckTray.cs')
 if ($LASTEXITCODE) { throw 'the tray app did not compile' }
 
+Write-Host '4b. building the phone camera'
+# the Windows 11 virtual camera (camera\): needs the Visual Studio Build Tools; without them the release simply carries no camera
+$cameraBuild = Join-Path $root 'camera\build.ps1'
+try {
+  & powershell -NoProfile -ExecutionPolicy Bypass -File $cameraBuild | Out-Null
+  if ($LASTEXITCODE) { throw 'the camera did not build' }
+  $cam = Join-Path $out 'camera'
+  New-Item -ItemType Directory -Force $cam | Out-Null
+  Copy-Item (Join-Path $root 'camera\out\PhoneDeckCamera.dll'), (Join-Path $root 'camera\out\PhoneDeckCameraHolder.exe') $cam
+  $hash = (Get-FileHash (Join-Path $cam 'PhoneDeckCamera.dll') -Algorithm SHA256).Hash
+  (@{ sha256 = $hash } | ConvertTo-Json -Compress) | Set-Content -Encoding ascii (Join-Path $cam 'camera.json')
+  Write-Host "   Phone Deck Camera $($hash.Substring(0, 12))"
+} catch { Write-Host "   no phone camera in this release: $($_.Exception.Message)" }
+
 if ($NoInstaller) { Write-Host "Done: $out"; return }
 
 Write-Host '5. building the installer'
