@@ -12,6 +12,7 @@ import { installCable } from './cable-install.ts';
 import { openPhoneCameraSettings } from './camera-link.ts';
 import { makeFitter, parseFit } from './display-fit.ts';
 import { cableFound, MicHub } from './mic.ts';
+import { PhoneCameraHub } from './camera.ts';
 import { SoundHub } from './sound.ts';
 import { ScreenInput } from './screen-input.ts';
 import { listDisplays, pickDisplay } from './displays.ts';
@@ -109,6 +110,8 @@ const sound = process.platform === 'win32' && config.controls?.sound ? new Sound
 if (sound) console.log('sound: the phone may play this PC\'s sound');
 const mic = process.platform === 'win32' && config.controls?.mic ? new MicHub() : undefined;
 if (mic) console.log('mic: a phone may be this PC\'s microphone');
+const phoneCamera = process.platform === 'win32' && config.controls?.phoneCamera ? new PhoneCameraHub() : undefined;
+if (phoneCamera) void phoneCamera.listen().then((ok) => console.log(ok ? 'camera: a phone may be this PC\'s webcam' : 'camera: the camera pipe could not be opened'));
 if (cameras.size) console.log(`cameras: ${cameras.size} configured (pulled by the agent only while someone is watching)`);
 
 // Actions on the PC (media keys, ending programs, sound, camera privacy switch, containers): off unless enabled in config.json.
@@ -199,6 +202,7 @@ const agent = createAgent({
   screenReady,
   sound,
   mic,
+  camera: phoneCamera,
   cableFound: () => cableFound(),
   displays: listDisplays,
   ffmpegFound: () => findFfmpeg(config.cameras?.path ?? undefined) !== null,

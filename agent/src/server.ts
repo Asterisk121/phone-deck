@@ -5,6 +5,7 @@ import type { FfmpegInstalled } from './ffmpeg-install.ts';
 import type { CableInstalled } from './cable-install.ts';
 import { CHANNELS, RATE, type SoundHub } from './sound.ts';
 import type { MicHub } from './mic.ts';
+import type { PhoneCameraHub } from './camera.ts';
 import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
@@ -78,6 +79,8 @@ export interface AgentOptions {
   sound?: SoundHub;
   /** takes a phone's microphone, present only while controls.mic is on */
   mic?: MicHub;
+  /** takes a phone's camera for the virtual webcam, present only while controls.phoneCamera is on */
+  camera?: PhoneCameraHub;
   /** whether VB-CABLE is on this PC, for Settings while the microphone is still off */
   cableFound?: () => Promise<boolean>;
   /** false when there is no second display to show; asked before each viewing */
@@ -1312,6 +1315,30 @@ export function createAgent(opts: AgentOptions): Agent {
         req.on('end', () => finish(200, { ok: true }));
         req.on('close', () => finish(200, { ok: true }));
         audit.record(principal.id, 'mic.talk', 'started');
+        return;
+      }
+
+      // The phone's camera: frames (4 byte length, then a JPEG) for as long as the phone sends them
+      if (req.method === 'POST' && pathname === '/api/camera/stream') {
+        need(principal, 'admin', 'device');
+        if (!opts.camera) throw new HttpError(404, 'the phone camera is off on this PC');
+        let done = false;
+        const finish = (status: number, body: object) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          line?.close();
+          try { send(res, status, body, origin); } catch { /* closed */ }
+          req.resume();
+        };
+        const line = opts.camera.open();
+        if (!line) throw new HttpError(409, 'another phone is already the camera');
+        const timer = setTimeout(() => finish(200, { ok: true }), 290_000);
+        timer.unref();
+        req.on('data', (chunk: Buffer) => { if (!done && !line.write(chunk)) finish(400, { error: 'not camera frames' }); });
+        req.on('end', () => finish(200, { ok: true }));
+        req.on('close', () => finish(200, { ok: true }));
+        audit.record(principal.id, 'camera.stream', 'started');
         return;
       }
 

@@ -5,3 +5,6 @@
 #define PD_W 1280
 #define PD_H 720
 #define PD_FPS 30
+
+// the agent serves this pipe while the phone camera is on; the camera only reads it
+#define PD_PIPE L"\\\\.\\pipe\\PhoneDeckCamera"

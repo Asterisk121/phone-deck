@@ -57,6 +57,9 @@ template <class T> static void SafeRelease(T*& p) { if (p) { p->Release(); p = n
 
 // ---------------------------------------------------------------------------------------------------- event queue
 // Both classes are event generators backed by an IMFMediaEventQueue.
+#define FEED_LOG(...) LOGF(__VA_ARGS__)
+#include "feed.h"
+
 #define EVENT_METHODS \
     STDMETHODIMP GetEvent(DWORD flags, IMFMediaEvent** e) override { IMFMediaEventQueue* k = Queue(); if (!k) return MF_E_SHUTDOWN; HRESULT hr = k->GetEvent(flags, e); k->Release(); return hr; } \
     STDMETHODIMP BeginGetEvent(IMFAsyncCallback* cb, IUnknown* st) override { IMFMediaEventQueue* k = Queue(); if (!k) return MF_E_SHUTDOWN; HRESULT hr = k->BeginGetEvent(cb, st); k->Release(); return hr; } \
@@ -163,6 +166,7 @@ private:
     IMFAttributes* attrs_ = nullptr;
     Stream* stream_ = nullptr;
     bool started_ = false;
+    Feed feed_;
     friend class Stream;
 };
 
@@ -213,6 +217,7 @@ STDMETHODIMP Stream::SetStreamState(MF_STREAM_STATE state) {
 
 // A dark frame with a lighter bar that moves, so it is plain that frames are arriving. NV12: a luma plane, then interleaved U and V.
 void Stream::Fill(BYTE* nv12) {
+    if (source_ && source_->feed_.Latest(nv12)) return;   // the phone's picture; otherwise the waiting picture below
     const int w = PD_W, h = PD_H;
     const int bar = (int)((frame_ * 6u) % (unsigned)w);
     for (int y = 0; y < h; y++) {
@@ -338,6 +343,7 @@ STDMETHODIMP Source::Start(IMFPresentationDescriptor* ppd, const GUID* fmt, cons
         started_ = SUCCEEDED(hr);
     }
     LeaveCriticalSection(&cs_);
+    if (SUCCEEDED(hr)) feed_.Start();
     return hr;
 }
 
@@ -352,6 +358,7 @@ STDMETHODIMP Source::Stop() {
     PROPVARIANT stop; PropVariantInit(&stop); stop.vt = VT_I8; stop.hVal.QuadPart = MFGetSystemTime();
     HRESULT hr = queue_->QueueEventParamVar(MESourceStopped, GUID_NULL, S_OK, &stop);
     LeaveCriticalSection(&cs_);
+    feed_.Stop();
     return hr;
 }
 
@@ -363,6 +370,7 @@ STDMETHODIMP Source::Shutdown() {
     SafeRelease(pd_); SafeRelease(attrs_);
     started_ = false;
     LeaveCriticalSection(&cs_);
+    feed_.Stop();
     if (k) { k->Shutdown(); k->Release(); }
     if (st) { st->Shutdown(); st->Release(); }
     return S_OK;

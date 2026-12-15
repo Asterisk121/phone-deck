@@ -1,4 +1,5 @@
-// Loads the registered camera class inside this process and walks it the way Frame Server would, to find faults without Windows' services.
+// Loads out\PhoneDeckCamera.dll directly (nothing needs registering) and walks the camera the way Frame Server would, to find faults without Windows' services.
+// With the agent serving a picture on the camera pipe, the centre of each sample shows whether the phone's picture came through.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mfapi.h>
@@ -14,7 +15,11 @@ int wmain() {
     CHECK(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     CHECK(MFStartup(MF_VERSION));
     CLSID clsid; CHECK(CLSIDFromString(PD_CAMERA_CLSID_STR, &clsid));
-    IMFActivate* act = nullptr; CHECK(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&act)));
+    HMODULE dll = LoadLibraryW(L"out\\PhoneDeckCamera.dll"); if (!dll) { printf("cannot load out\\PhoneDeckCamera.dll\n"); return 1; }
+    typedef HRESULT(STDAPICALLTYPE* GetClass)(REFCLSID, REFIID, void**);
+    GetClass get = (GetClass)GetProcAddress(dll, "DllGetClassObject");
+    IClassFactory* factory = nullptr; CHECK(get(clsid, IID_PPV_ARGS(&factory)));
+    IMFActivate* act = nullptr; CHECK(factory->CreateInstance(nullptr, IID_PPV_ARGS(&act)));
     IMFMediaSource* src = nullptr; CHECK(act->ActivateObject(IID_PPV_ARGS(&src)));
     IMFPresentationDescriptor* pd = nullptr; CHECK(src->CreatePresentationDescriptor(&pd));
     PROPVARIANT none; PropVariantInit(&none);
@@ -26,10 +31,11 @@ int wmain() {
         ev->Release();
     }
     if (!stream) { printf("no stream\n"); return 1; }
-    for (int i = 0; i < 6; i++) {
-        CHECK(stream->RequestSample(nullptr));
-        CHECK(stream->GetEvent(0, &ev)); MediaEventType t; ev->GetType(&t);
-        if (t == MEMediaSample) { PROPVARIANT v; PropVariantInit(&v); ev->GetValue(&v); IMFSample* s; v.punkVal->QueryInterface(IID_PPV_ARGS(&s)); LONGLONG at = 0; DWORD len = 0; s->GetSampleTime(&at); s->GetTotalLength(&len); printf("sample at %lld, %lu bytes\n", at, (unsigned long)len); s->Release(); PropVariantClear(&v); }
+    int shown = 0;
+    for (int i = 0; i < 90; i++) {
+        if (stream->RequestSample(nullptr) != S_OK) { printf("RequestSample failed\n"); return 1; }
+        MediaEventType t; CHECK(stream->GetEvent(0, &ev)); ev->GetType(&t);
+        if (t == MEMediaSample) { PROPVARIANT v; PropVariantInit(&v); ev->GetValue(&v); IMFSample* s; v.punkVal->QueryInterface(IID_PPV_ARGS(&s)); LONGLONG at = 0; DWORD len = 0; s->GetSampleTime(&at); s->GetTotalLength(&len); if (i % 15 == 0 || i == 89) { IMFMediaBuffer* mb = nullptr; BYTE* d = nullptr; if (SUCCEEDED(s->ConvertToContiguousBuffer(&mb)) && SUCCEEDED(mb->Lock(&d, nullptr, nullptr))) { printf("sample %d: %lu bytes, luma at the centre %d, at the left edge %d\n", i, (unsigned long)len, d[360 * PD_W + 640], d[360 * PD_W + 4]); mb->Unlock(); } if (mb) mb->Release(); shown++; } (void)at; s->Release(); PropVariantClear(&v); }
         else printf("stream event %lu\n", (unsigned long)t);
         ev->Release();
     }
