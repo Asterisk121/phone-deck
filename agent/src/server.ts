@@ -2,6 +2,8 @@ import { buttonKeys, gameExtras, hasAntiCheat, type GamesConfig, type PlayHistor
 import type { Display } from './displays.ts';
 import type { DriverState, Installed } from './vdd.ts';
 import type { FfmpegInstalled } from './ffmpeg-install.ts';
+import { CHANNELS, RATE, type SoundHub } from './sound.ts';
+import type { MicHub } from './mic.ts';
 import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
@@ -71,8 +73,14 @@ export interface AgentOptions {
   cameras?: CameraHub;
   /** Mirror: this PC's screen as a picture stream, present only while controls.screen is on */
   screen?: CameraHub;
+  /** the PC's sound for a phone to play, present only while controls.sound is on */
+  sound?: SoundHub;
+  /** takes a phone's microphone, present only while controls.mic is on */
+  mic?: MicHub;
+  /** whether VB-CABLE is on this PC, for Settings while the microphone is still off */
+  cableFound?: () => Promise<boolean>;
   /** false when there is no second display to show; asked before each viewing */
-  screenReady?: () => Promise<boolean | 'main'>;
+  screenReady?: (fit?: string | null) => Promise<boolean | 'main'>;
   /** whether the program that takes the screen's picture is there */
   ffmpegFound?: () => boolean;
   ffmpegInstall?: () => Promise<FfmpegInstalled>;
@@ -195,6 +203,7 @@ export function createAgent(opts: AgentOptions): Agent {
     return code;
   }
   const codeHash = (c: string) => createHash('sha256').update(c).digest('hex');
+  let aboutAnswer: { at: number; info: Promise<UpdateInfo> } | null = null;
   // Wi-Fi codes for the Android app: made by the owner in Settings, swapped once over the USB tunnel for a Wi-Fi
   // certificate that the app keeps itself (so nothing has to be installed in Android's settings)
   let picking = false; // one Windows picker at a time
@@ -327,6 +336,23 @@ export function createAgent(opts: AgentOptions): Agent {
       const app = opts.app?.();
       if (!app) throw new HttpError(404, 'not found');
       return [200, { code: app.code, name: app.name }];
+    }
+    // the phone's About section. Installing only ever runs an installer signed with the release key.
+    if (path === '/api/about' || path === '/api/about/check' || path === '/api/about/install') {
+      need(p, 'admin', 'device');
+      const u = opts.settings?.updates;
+      if (!u) throw new HttpError(404, 'not available');
+      if (m === 'GET' && path === '/api/about') return [200, { version: u.version, updates: u.configured, install: !!u.install }];
+      if (m === 'POST' && path === '/api/about/check') {
+        // GitHub allows few anonymous questions an hour, so phones share one answer for a minute
+        if (!aboutAnswer || Date.now() - aboutAnswer.at > 60_000) aboutAnswer = { at: Date.now(), info: u.check() };
+        try { return [200, await aboutAnswer.info]; } catch { aboutAnswer = null; throw new HttpError(502, 'the release page did not answer'); }
+      }
+      if (m === 'POST' && path === '/api/about/install') {
+        if (!u.install) throw new HttpError(404, 'only an installed copy can update itself');
+        audit.record(p.id, 'updates.install', 'from a phone');
+        try { return [200, await u.install()]; } catch (e) { throw new HttpError(502, (e as Error).message); }
+      }
     }
     if (m === 'GET' && path === '/api/wake') {
       // only when the owner turned on "Let phones wake this PC" in Settings; the phone itself sends the wake packet
@@ -874,6 +900,7 @@ export function createAgent(opts: AgentOptions): Agent {
       if (result === 'failed' || result === 'unsigned' || result === 'damaged') opts.reports?.add('error', 'pc', `virtual display driver install: ${result}, code ${code}`);
       return [200, { result, driver: await opts.driver.state() }];
     }
+    if (m === 'GET' && path === '/api/settings/mic') return [200, { cable: opts.mic ? await opts.mic.available() : await (opts.cableFound?.() ?? false) }];
     if (m === 'GET' && path === '/api/settings/ffmpeg') return [200, { found: opts.ffmpegFound ? opts.ffmpegFound() : true }];
     if (m === 'POST' && path === '/api/settings/ffmpeg/install') {
       if (!opts.ffmpegInstall) throw new HttpError(404, 'there is nothing to install');
@@ -1179,7 +1206,7 @@ export function createAgent(opts: AgentOptions): Agent {
         need(principal, 'admin', 'device');
         const hub = isScreen ? opts.screen : opts.cameras;
         if (!hub?.size) throw new HttpError(404, isScreen ? 'screen sharing is off on this PC' : 'not found');
-        const ready = isScreen && opts.screenReady ? await opts.screenReady() : true;
+        const ready = isScreen && opts.screenReady ? await opts.screenReady(new URL(req.url ?? '/', 'http://localhost').searchParams.get('fit')) : true;
         if (!ready) throw new HttpError(404, 'this PC has no second display');
         const BOUNDARY = 'pbframe';
         let timer: NodeJS.Timeout | undefined;
@@ -1222,6 +1249,53 @@ export function createAgent(opts: AgentOptions): Agent {
         req.on('close', () => finish());
         timer = setTimeout(() => finish(), 10 * 60_000); // the phone reconnects if it is still watching
         timer.unref();
+        return;
+      }
+
+      // The PC's sound, as raw 16-bit PCM for as long as the phone plays it
+      if (req.method === 'GET' && pathname === '/api/sound/stream') {
+        need(principal, 'admin', 'device');
+        if (!opts.sound) throw new HttpError(404, 'sound sharing is off on this PC');
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Audio-Rate': String(RATE), 'X-Audio-Channels': String(CHANNELS) });
+        res.flushHeaders();
+        let timer: NodeJS.Timeout | undefined;
+        let stop: (() => void) | undefined;
+        const finish = () => { if (timer) clearTimeout(timer); stop?.(); stop = undefined; try { res.end(); } catch { /* closed */ } };
+        stop = opts.sound.subscribe({
+          // a slow phone skips sound instead of falling ever further behind
+          data: (chunk) => { if (res.writableLength < 200_000) res.write(chunk); },
+          end: finish,
+        });
+        req.on('close', finish);
+        timer = setTimeout(finish, 10 * 60_000); // the phone reconnects, which checks its key again
+        timer.unref();
+        audit.record(principal.id, 'sound.listen', 'started');
+        return;
+      }
+
+      // The phone's microphone: raw 16-bit mono PCM for as long as the phone sends it
+      if (req.method === 'POST' && pathname === '/api/mic/stream') {
+        need(principal, 'admin', 'device');
+        if (!opts.mic) throw new HttpError(404, 'the phone microphone is off on this PC');
+        if (!await opts.mic.available()) throw new HttpError(404, 'VB-CABLE is not installed on the PC');
+        let done = false;
+        const finish = (status: number, body: object) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          line?.close();
+          try { send(res, status, body, origin); } catch { /* closed */ }
+          req.resume(); // whatever is still on its way is read and thrown away
+        };
+        const line = opts.mic.open(() => finish(502, { error: 'the PC could not play into VB-CABLE' }));
+        if (!line) throw new HttpError(409, 'another phone is already the microphone');
+        // under Node's own 5 minute limit for a request; the phone starts the next one, which checks its key again
+        const timer = setTimeout(() => finish(200, { ok: true }), 290_000);
+        timer.unref();
+        req.on('data', (chunk: Buffer) => { if (!done) line.write(chunk); });
+        req.on('end', () => finish(200, { ok: true }));
+        req.on('close', () => finish(200, { ok: true }));
+        audit.record(principal.id, 'mic.talk', 'started');
         return;
       }
 

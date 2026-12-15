@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +38,7 @@ internal fun NativeScreen(look: Look, deck: Deck, client: PcClient, touch: Boole
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
     var down by remember { mutableStateOf(false) }
     val view = LocalView.current
+    var shape by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(client) {
         // only the newest picture is kept while one is being decoded, so the phone never falls behind the PC
         val newest = Channel<ByteArray>(Channel.CONFLATED)
@@ -44,8 +47,10 @@ internal fun NativeScreen(look: Look, deck: Deck, client: PcClient, touch: Boole
         }
         while (true) {
             if (view.windowVisibility != View.VISIBLE) { delay(1000); continue }
+            if (shape == IntSize.Zero) { delay(100); continue }
             val status = withContext(Dispatchers.IO) {
-                client.frames("api/screen/stream", { isActive && view.windowVisibility == View.VISIBLE }) { newest.trySend(it) }
+                // the PC gives its virtual display this shape, so there are no black bars
+                client.frames(if (shape.width > shape.height) "api/screen/stream?fit=${shape.width}x${shape.height}" else "api/screen/stream", { isActive && view.windowVisibility == View.VISIBLE }) { newest.trySend(it) }
             }
             if (status != 200) { frame = null; down = true }
             delay(if (status == 200) 1500L else 6000L)
@@ -65,7 +70,7 @@ internal fun NativeScreen(look: Look, deck: Deck, client: PcClient, touch: Boole
         }
     }
     val picture = frame
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().onSizeChanged { shape = it }.background(Color.Black), contentAlignment = Alignment.Center) {
         if (picture != null) {
             val hands = if (!touch) Modifier else Modifier.pointerInput(picture.width, picture.height) {
                 // where on the PC's display a finger is: the picture is centred, with bars where the shapes differ

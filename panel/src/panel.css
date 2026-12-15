@@ -191,6 +191,9 @@ textarea { min-height: 120px; resize: vertical; }
 .sheet { width: 100%; max-width: 640px; max-height: 88dvh; overflow: auto; background: var(--card-sheen), var(--surface); color: var(--text); border-radius: 20px 20px 0 0; padding: 20px 18px calc(18px + var(--sab)); outline: none; }
 .sheet h2 { font-size: 19px; margin-bottom: 12px; }
 .sheet h3 { font-size: 13px; font-weight: var(--label-weight); color: var(--muted); margin: 18px 0 6px; }
+/* About: what it says is read, not skimmed past like a heading */
+.sheet .about-line { color: var(--text); font-size: 14px; margin: 0 0 8px; }
+.sheet .about-line[role="status"] { margin: 8px 0 0; }
 .sheet .help { color: var(--data); font-size: 14px; margin: 0 0 8px; }
 .sheet .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 @media (min-width: 900px), (orientation: landscape) and (max-height: 600px) { .overlay { align-items: center; } .sheet { border-radius: 20px; } }

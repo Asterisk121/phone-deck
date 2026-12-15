@@ -86,7 +86,7 @@ const SUBS: Record<string, { id: string; label: string; cards: string[] }[]> = {
     { id: 'usb', label: 'USB cable', cards: ['usb'] },
     { id: 'wifi', label: 'Wi-Fi', cards: ['wifi'] },
     { id: 'phones', label: 'Your phones', cards: ['phones'] },
-    { id: 'screen', label: 'Second screen', cards: ['screen'] },
+    { id: 'screen', label: 'Screen, sound, camera', cards: ['screen', 'sound', 'mic', 'camera'] },
     { id: 'options', label: 'Connection options', cards: ['usb-adv', 'wifi-adv'] },
   ],
   look: [
@@ -397,18 +397,18 @@ function usbLine(st: Status | null): UsbLine {
   return { tone: 'off', text: 'Waiting for a phone to be plugged in.' };
 }
 /** Google's adb, which can't be bundled: one button fetches it. */
-function GetUsbTool() {
+function GetUsbTool({ why = 'Phone Deck needs Google’s free Android platform-tools to talk to the phone over the cable.' }: { why?: string }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
   const get = async () => {
     setBusy(true); setSaid('');
     const r = await api<Cfg>('POST', '/api/settings/usb/install', {});
     setBusy(false);
-    setSaid(r.status === 200 ? 'The USB tool is ready. Plug in the phone.' : `Could not get the USB tool: ${r.data?.error ?? 'no answer'}.`);
+    setSaid(r.status === 200 ? 'The USB tool is ready. You can plug the phone in now.' : `Could not get the USB tool: ${r.data?.error ?? 'no answer'}.`);
   };
   return (
     <div className="getadb">
-      <p className="help">Phone Deck needs Google’s free Android platform-tools to talk to the phone over the cable. It is about 7 MB. Phone Deck uses winget if this PC has it, otherwise it downloads the tools from Google. By continuing you accept <a href="https://developer.android.com/studio/releases/platform-tools" target="_blank" rel="noreferrer">Google’s terms</a>.</p>
+      <p className="help">{why} It is about 7 MB. Phone Deck uses winget if this PC has it, otherwise it downloads the tools from Google. By continuing you accept <a href="https://developer.android.com/studio/releases/platform-tools" target="_blank" rel="noreferrer">Google’s terms</a>.</p>
       <div className="row-btns"><button className="btn primary" disabled={busy} onClick={() => void get()}>{busy ? 'Getting the USB tool… (up to a minute)' : 'Get the USB tool'}</button></div>
       {said && <p className="help" role="status">{said}</p>}
     </div>
@@ -1015,6 +1015,7 @@ function Connect({ d, set, notify, ask }: SectionProps & { notify: (m: string) =
       </Card>
 
       <Card wide id="wifi" title="Over Wi-Fi" help="No cable needed. Each phone gets its own certificate, so no other device on your network can get in." path="wifi">
+        {st?.usb && !st.usb.found && <GetUsbTool why="Phone Deck uses Google’s free Android platform-tools to copy the app and certificates to a phone." />}
         {!wifiPhones.available ? (
           <>
             <p className="help">Wi-Fi is not set up on this PC yet. Setting it up creates a private certificate for Phone Deck. Nothing is opened to the network until you also save.</p>
@@ -1743,6 +1744,54 @@ function FfmpegMissing({ lost }: { lost: string }) {
     </div>
   );
 }
+function SoundCard({ d, set }: SectionProps) {
+  return (
+    <section className="card wide" data-card="sound" tabIndex={-1}>
+      <h2>Phone as a speaker</h2>
+      <p className="help">The phone plays whatever this PC is playing, so turn this on only for phones you trust. The PC’s own speakers keep playing; mute them if you want only the phone.</p>
+      <Sw d={d} set={set} path="controls.sound" label="Let phones hear this PC" help="Save and restart, then switch it on in the phone’s settings, under Sound." />
+    </section>
+  );
+}
+function MicCard({ d, set }: SectionProps) {
+  const [cable, setCable] = useState<boolean | null>(null);
+  useEffect(() => {
+    const look = () => void api<{ cable: boolean }>('GET', '/api/settings/mic').then((r) => r.status === 200 && setCable(r.data.cable));
+    look();
+    window.addEventListener('focus', look); // back from installing it
+    return () => window.removeEventListener('focus', look);
+  }, []);
+  return (
+    <section className="card wide" data-card="mic" tabIndex={-1}>
+      <h2>Phone as a microphone</h2>
+      <p className="help">Talk into the phone and this PC hears it. It needs VB-CABLE, a free audio device from VB-Audio. Download it from their site, run its setup as administrator and restart the PC.</p>
+      {cable !== null && <div className="status-line"><Dot tone={cable ? 'good' : 'warn'} /><span>{cable ? 'VB-CABLE is on this PC.' : 'VB-CABLE is not on this PC yet.'}</span></div>}
+      {cable === false && <p className="help"><a href="https://vb-audio.com/Cable/" target="_blank" rel="noreferrer">Get VB-CABLE from vb-audio.com</a></p>}
+      <Sw d={d} set={set} path="controls.mic" label="Let a phone be the microphone" help="Save and restart, then switch it on in the Phone Deck app’s settings, under Sound. In your call or recording app, pick CABLE Output as the microphone. With the speaker on too, use headphones on the phone or others hear an echo." />
+    </section>
+  );
+}
+/** Windows and Android can both already do this, and as a real webcam every app sees, so Phone Deck only points the way. */
+function CameraCard() {
+  return (
+    <section className="card wide" data-card="camera" tabIndex={-1}>
+      <h2>Phone as a webcam</h2>
+      <p className="help">Windows and Android can already do this, so there is nothing to switch on in Phone Deck. Pick the way that suits the phone.</p>
+      <h3 className="gh">Over Wi-Fi, with Windows 11 (Android 10 or later)</h3>
+      <ol className="howto">
+        <li>On this PC, open Windows <b>Settings › Bluetooth &amp; devices › Mobile devices</b> and choose <b>Manage devices</b>.</li>
+        <li>Add your phone if it is not there. It uses the <b>Link to Windows</b> app, and both need to be on the same Wi-Fi.</li>
+        <li>Turn on <b>Use as a connected camera</b>. In your call app, pick the phone as the camera.</li>
+      </ol>
+      <h3 className="gh">With the USB cable (some phones, Android 14 or later)</h3>
+      <ol className="howto">
+        <li>Plug in the phone and tap the USB notification on it.</li>
+        <li>If there is a <b>Webcam</b> choice, pick it. Google Pixel phones have it; many others do not.</li>
+      </ol>
+      <p className="help">While the phone is a webcam over USB, Phone Deck’s cable connection may drop until you switch back.</p>
+    </section>
+  );
+}
 function SecondScreen({ d, set }: SectionProps) {
   const [all, setAll] = useState<PcDisplay[] | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
@@ -1774,7 +1823,7 @@ function SecondScreen({ d, set }: SectionProps) {
     <section className="card wide" data-card="screen" tabIndex={-1}>
       <h2>Phone as a second monitor</h2>
       <p className="help">The phone shows one of this PC’s displays on a Screen page, and you drag windows onto it (Windows + P, Extend). Everything on the display shown is visible on the phone, so turn this on only for phones you trust.</p>
-      <Sw d={d} set={set} path="controls.screen" label="Show a display on the phone" help="Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
+      <Sw d={d} set={set} path="controls.screen" label="Show a display on the phone" help="A virtual display takes the phone’s shape by itself; if black bars stay, restart this PC once. Needs ffmpeg, the same as cameras. Save and restart Phone Deck after turning it on." />
       <FfmpegMissing lost="the phone gets no picture" />
       <Field label="Which display the phone shows" help="The mouse from the phone goes to the same one. Save and restart after changing it.">
         <select value={chosen} onChange={(e) => set('controls.screenDisplay', e.target.value || undefined)}>
@@ -1841,6 +1890,9 @@ const INDEX: Hit[] = [
   { tab: 'widgets', card: 'device-batteries', label: 'Bluetooth batteries', words: 'headphones mouse keyboard bluetooth battery batteries' },
   { tab: 'widgets', card: 'battery', label: 'PC battery', words: 'battery laptop charge power level' },
   { tab: 'widgets', card: 'phone-battery', label: 'Phone battery', words: 'battery charge' },
+  { tab: 'settings', card: 'sound', label: 'Phone as a speaker', words: 'sound audio speaker hear listen music headphones' },
+  { tab: 'settings', card: 'mic', label: 'Phone as a microphone', words: 'mic microphone talk voice call record vb-cable audio' },
+  { tab: 'settings', card: 'camera', label: 'Phone as a webcam', words: 'camera webcam video call link to windows' },
   { tab: 'settings', card: 'screen', label: 'Phone as a second monitor', words: 'screen monitor second display extend duplicate mirror main screen mouse touch only' },
   { tab: 'settings', card: 'pills', label: 'Pill row above the phone’s pages', words: 'pill capsule strip top row weather prayer' },
   { tab: 'settings', card: 'usb', label: 'Connect with a USB cable', words: 'cable usb debugging adb platform-tools install plug android connect phone' },
@@ -2230,6 +2282,9 @@ export function SettingsApp() {
                 <Connect d={draft} set={set} notify={notify} ask={setAsking} />
                 <Advanced d={draft} set={set} notify={notify} only={['usb-adv', 'wifi-adv']} />
                 <SecondScreen {...body} />
+                <SoundCard {...body} />
+                <MicCard {...body} />
+                <CameraCard />
               </Subs>
             )}
             {tab === 'look' && (

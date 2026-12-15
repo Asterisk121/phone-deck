@@ -16,6 +16,9 @@
     <!-- only for scanning the pairing code; asked the first time you scan -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- only while the owner has this phone switched on as the PC's microphone -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:allowBackup="false"

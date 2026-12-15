@@ -8,6 +8,9 @@ import { AdbTunnel, adbCandidates, resolveAdb } from './adb.ts';
 import { ConfigStore } from './config.ts';
 import { CameraHub, findFfmpeg, screenArgs } from './cameras.ts';
 import { installFfmpeg } from './ffmpeg-install.ts';
+import { makeFitter, parseFit } from './display-fit.ts';
+import { cableFound, MicHub } from './mic.ts';
+import { SoundHub } from './sound.ts';
 import { ScreenInput } from './screen-input.ts';
 import { listDisplays, pickDisplay } from './displays.ts';
 import { driverState, installDriver } from './vdd.ts';
@@ -78,9 +81,18 @@ const cameras = new CameraHub({ items: config.cameras?.items ?? [], ffmpeg, log:
 const screenDef = { id: 'screen', name: 'PC screen', url: '', args: screenArgs(1, 1280, 30) };
 /** asked before each viewing, since Windows can gain or lose the display while Phone Deck runs */
 let shownDisplay: string | null = null;
-const screenReady = async () => {
-  const all = await listDisplays();
-  const d = pickDisplay(all, config.controls?.screenDisplay, config.controls?.screenMain === true);
+let input: ScreenInput | undefined;
+const fitDisplay = makeFitter(undefined, (m) => console.log(m));
+const screenReady = async (fit?: string | null) => {
+  let all = await listDisplays();
+  let d = pickDisplay(all, config.controls?.screenDisplay, config.controls?.screenMain === true);
+  // the virtual display takes the phone's shape, so the picture has no black bars
+  const want = parseFit(fit);
+  if (d && want && await fitDisplay(d, want)) {
+    input?.close(); // its picture of where the display is, is stale now
+    all = await listDisplays();
+    d = pickDisplay(all, config.controls?.screenDisplay, config.controls?.screenMain === true);
+  }
   // so a monitor that doesn't show up on someone else's PC says what Windows had (sizes and numbers, no names of anything)
   if (!d || all.some((x) => x.virtual && x.output < 0)) reports.add('error', 'pc', `screen: ${d ? 'a virtual display cannot be captured' : 'no display to show'}: ${JSON.stringify(all.map((x) => [x.width, x.height, x.primary, x.virtual, x.card, x.output]))}`);
   shownDisplay = d?.name ?? null;
@@ -90,6 +102,11 @@ const screenReady = async () => {
 };
 const screen = config.controls?.screen ? new CameraHub({ items: [screenDef], ffmpeg, maxStreams: 1, onNoPicture: (why) => reports.add('error', 'pc', `screen: no picture: ${why}`), log: (m) => console.log(m) }) : undefined;
 if (screen) console.log('screen: the phone may watch this PC\'s screen (Mirror)');
+if (screen && config.controls?.screenInput) input = new ScreenInput({ display: () => shownDisplay, log: (m) => console.log(m) });
+const sound = process.platform === 'win32' && config.controls?.sound ? new SoundHub() : undefined;
+if (sound) console.log('sound: the phone may play this PC\'s sound');
+const mic = process.platform === 'win32' && config.controls?.mic ? new MicHub() : undefined;
+if (mic) console.log('mic: a phone may be this PC\'s microphone');
 if (cameras.size) console.log(`cameras: ${cameras.size} configured (pulled by the agent only while someone is watching)`);
 
 // Actions on the PC (media keys, ending programs, sound, camera privacy switch, containers): off unless enabled in config.json.
@@ -178,11 +195,14 @@ const agent = createAgent({
   cameras,
   screen,
   screenReady,
+  sound,
+  mic,
+  cableFound: () => cableFound(),
   displays: listDisplays,
   ffmpegFound: () => findFfmpeg(config.cameras?.path ?? undefined) !== null,
   ffmpegInstall: process.platform === 'win32' ? () => installFfmpeg() : undefined,
   driver: { state: () => driverState(join(import.meta.dirname, '..', '..')), install: () => installDriver(join(import.meta.dirname, '..', '..')) },
-  screenInput: screen && config.controls?.screenInput ? new ScreenInput({ display: () => shownDisplay, log: (m) => console.log(m) }) : undefined,
+  screenInput: input,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),
     gameTools: { pick: pickPath, scan: scanFolder },
     fpsSetup: {

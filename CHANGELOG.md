@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-beta.12
+
+- The phone can play the PC's sound (turn it on in Settings on the PC)
+- The phone can be the PC's microphone, through the free VB-CABLE
+- The phone's settings have an About section with versions and updates
+- The second screen takes the phone's shape, so there are no black bars
+- Settings > Wi-Fi can install the USB tool (adb) too
+- Settings explains how to use the phone as a webcam with Windows or Android
+
 ## 1.0.0-beta.11
 
 - Settings has an Install ffmpeg button when the PC has none, so nobody needs PowerShell
