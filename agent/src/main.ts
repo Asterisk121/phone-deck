@@ -217,7 +217,12 @@ const agent = createAgent({
   cableFound: () => cableFound(),
   phoneCam: process.platform === 'win32' ? {
     state: () => cameraState(appDir, holder),
-    install: async () => { const r = await installCamera(appDir); if (r.result === 'ok') await startHolder(); return r; },
+    install: async () => {
+      holder.stop(); // the camera services are stopped by the install, so the program is started afresh once it is done
+      const r = await installCamera(appDir);
+      if (r.result === 'ok') { await new Promise((done) => setTimeout(done, 1500)); await startHolder(); } else await startHolder();
+      return r;
+    },
     remove: async () => { holder.stop(); return removeCamera(); },
   } : undefined,
   displays: listDisplays,

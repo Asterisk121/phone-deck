@@ -43,6 +43,9 @@ if ([Environment]::OSVersion.Version.Build -lt ${MIN_BUILD}) { exit 6 }
 $dll = ${quote(dll)}
 $want = '${sha256}'
 if (-not (Test-Path -LiteralPath $dll) -or (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ne $want) { exit 3 }
+# Windows' camera services keep a camera file loaded after it is replaced; both start again by themselves when an app next opens a camera
+Stop-Service -Name FrameServer -Force -ErrorAction SilentlyContinue
+Stop-Service -Name FrameServerMonitor -Force -ErrorAction SilentlyContinue
 $dir = Join-Path $env:ProgramFiles 'Phone Deck Camera'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $target = Join-Path $dir ('PhoneDeckCamera-' + $want.Substring(0, 12).ToLower() + '.dll')
@@ -60,6 +63,9 @@ exit 0
 /** The elevated removal. */
 export const removeScript = (): string => String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
+# Windows' camera services keep a camera file loaded after it is replaced; both start again by themselves when an app next opens a camera
+Stop-Service -Name FrameServer -Force -ErrorAction SilentlyContinue
+Stop-Service -Name FrameServerMonitor -Force -ErrorAction SilentlyContinue
 Remove-Item -Path ('HKLM:\Software\Classes\CLSID\' + '${CAMERA_CLSID}') -Recurse -Force
 $dir = Join-Path $env:ProgramFiles 'Phone Deck Camera'
 if (Test-Path -LiteralPath $dir) {
