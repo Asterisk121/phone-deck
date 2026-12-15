@@ -75,6 +75,9 @@ class MainActivity : ComponentActivity() {
     private var resumed = false
     // its own handler, so the reconnect logic (which clears `main`) never stops the panel-settings check
     private val ticker = Handler(Looper.getMainLooper())
+    // the screen stays on while the app is open (over Wi-Fi the phone is rarely charging); switched off, only while charging
+    private var keepAwake by mutableStateOf(true)
+    private var battery: Intent? = null
     private val readPrefs = object : Runnable { override fun run() { readPanelPrefs(); ticker.postDelayed(this, 30_000L) } }
     // the panel stays open while the PC sleeps; when it marks the PC as gone, show the clock screen (with Wake the PC) instead
     private var awayFromPanel = false
@@ -132,6 +135,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CrashNote.watch(this)
         prefs = Prefs(this)
+        keepAwake = prefs.keepAwake
+        PhoneIo.mic = { mic.on }
+        PhoneIo.act = { if (it == "mic") toggleMic() else askPanel(it) }
         StartWithPhone.handle(this, intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -149,7 +155,7 @@ class MainActivity : ComponentActivity() {
                     if (data.optString("sheet") == "pages") NativePages(data) { askPanel(it) }
                     else if (data.optString("sheet") == "pair") NativePair(data, { startScan() }) { askPanel(it) }
                     else if (data.optString("sheet") == "notice") NativeNotice(data, { startScan() }) { askPanel(it) }
-                    else NativeSettings(data, mic.on) { if (it == "mic") toggleMic() else askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
+                    else NativeSettings(data, mic.on, keepAwake) { if (it == "mic") toggleMic() else if (it == "awake") { keepAwake = !keepAwake; prefs.keepAwake = keepAwake; applyKeepOn() } else askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
                 }
             }
         }
@@ -214,8 +220,10 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) = keepOnWhileCharging(intent)
     }
 
-    private fun keepOnWhileCharging(battery: Intent) {
-        if (battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun keepOnWhileCharging(intent: Intent) { battery = intent; applyKeepOn() }
+    private fun applyKeepOn() {
+        val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        if (keepAwake || charging) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
@@ -369,6 +377,13 @@ class MainActivity : ComponentActivity() {
 
     /** The panel says what the native Home page should do. It carries no keys and can start nothing on the PC. */
     private inner class HomeBridge {
+        /** The phone's microphone switch, for the one-button widget in the page. */
+        @JavascriptInterface
+        fun micOn() = mic.on
+
+        @JavascriptInterface
+        fun toggleMic() { main.post { this@MainActivity.toggleMic() } }
+
         /** Says this app can draw any of the owner's pages, not only Home. */
         @JavascriptInterface
         fun layoutPages() = true
@@ -435,6 +450,8 @@ class MainActivity : ComponentActivity() {
                 if (!sameOrigin(Uri.parse(web.url ?: return@post))) return@post
                 val j = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return@post
                 val wanted = j.optBoolean("show")
+                PhoneIo.speaker = j.optBoolean("speaker")
+                PhoneIo.volume = j.optDouble("soundVolume", 1.0).toFloat()
                 homeView = HomeView(
                     j.optInt("pages", 1), j.optBoolean("haptics", true), j.optBoolean("burn"),
                     j.optString("toast"), j.optBoolean("bad"), j.optInt("slide"),

@@ -31,6 +31,11 @@ class Prefs(context: Context) {
         get() = p.getString("wake", null)
         set(v) = p.edit().putString("wake", v).apply()
 
+    /** keep the screen on whenever the app is open; off means only while the phone is charging */
+    var keepAwake: Boolean
+        get() = p.getBoolean("keepAwake", true)
+        set(v) = p.edit().putBoolean("keepAwake", v).apply()
+
     /** the panel's "Dim in a dark room" switch, kept so it still works while the PC is away */
     var darkDim: Boolean
         get() = p.getBoolean("darkDim", false)

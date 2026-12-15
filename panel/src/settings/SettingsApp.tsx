@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import qrcode from 'qrcode-generator';
 import { Dialog } from '../a11y';
 import { LayoutEditor } from './LayoutEditor';
@@ -77,17 +77,19 @@ const TABS: { id: string; label: string; group?: string }[] = [
   { id: 'widgets', label: 'Widgets' },
   { id: 'look', label: 'Look' },
   { id: 'automation', label: 'Automation' },
-  { id: 'system', label: 'History' },
-  { id: 'feedback', label: 'Feedback' },
+  { id: 'system', label: 'More' },
 ];
 /** Each section with more than one card shows one at a time; these are the choices, and which cards each shows. */
-const SUBS: Record<string, { id: string; label: string; cards: string[] }[]> = {
+const SUBS: Record<string, { id: string; label: string; cards: string[]; split?: boolean }[]> = {
   phone: [
     { id: 'usb', label: 'USB cable', cards: ['usb'] },
     { id: 'wifi', label: 'Wi-Fi', cards: ['wifi'] },
     { id: 'phones', label: 'Your phones', cards: ['phones'] },
-    { id: 'screen', label: 'Screen, sound, camera', cards: ['screen', 'sound', 'mic', 'camera'] },
     { id: 'options', label: 'Connection options', cards: ['usb-adv', 'wifi-adv'] },
+    { id: 'screen', label: 'Second screen', cards: ['screen'], split: true },
+    { id: 'sound', label: 'Speaker', cards: ['sound'] },
+    { id: 'mic', label: 'Microphone', cards: ['mic'] },
+    { id: 'camera', label: 'Webcam', cards: ['camera'] },
   ],
   look: [
     { id: 'style', label: 'Style', cards: ['style'] },
@@ -103,6 +105,7 @@ const SUBS: Record<string, { id: string; label: string; cards: string[] }[]> = {
     { id: 'activity', label: 'What happened', cards: ['activity'] },
     { id: 'backups', label: 'Earlier versions', cards: ['backups'] },
     { id: 'about', label: 'About', cards: ['about'] },
+    { id: 'feedback', label: 'Feedback', cards: ['feedback'] },
   ],
 };
 /** Where a card lives now: its section and which choice shows it. */
@@ -111,7 +114,7 @@ const placeOf = (card: string): { tab: string; sub: string } | null => {
   return null;
 };
 /** Old section names (still used by the layout editor's "set it up" links) mapped to the new ones. */
-const OLD_TAB: Record<string, string> = { stats: 'widgets', feeds: 'widgets', controls: 'widgets', shortcuts: 'widgets', buttons: 'widgets', settings: 'phone', cameras: 'automation', rules: 'automation', network: 'phone', phones: 'phone', connect: 'phone', advanced: 'phone', backups: 'system', history: 'system', activity: 'system' };
+const OLD_TAB: Record<string, string> = { stats: 'widgets', feeds: 'widgets', controls: 'widgets', shortcuts: 'widgets', buttons: 'widgets', settings: 'phone', cameras: 'automation', rules: 'automation', network: 'phone', phones: 'phone', connect: 'phone', advanced: 'phone', backups: 'system', history: 'system', activity: 'system', feedback: 'system', use: 'phone' };
 /** The widget whose settings hold this setting (for jumping to a problem), or '' when it is on the Settings page. */
 function widgetFor(path: string): string {
   const rules: [RegExp, string][] = [
@@ -125,7 +128,7 @@ function widgetFor(path: string): string {
 }
 function tabFor(path: string): string {
   if (/^layout\b/.test(path)) return 'layout';
-  if (/^controls\.screen(Input|Main)?$/.test(path)) return 'phone';
+  if (/^controls\.(screen(Input|Main)?|sound|mic)$/.test(path)) return 'phone';
   if (/^display\.(wallpaper|pills)\b/.test(path)) return 'look';
   if (/^(rules|cameras)\b/.test(path)) return 'automation';
   return widgetFor(path) ? 'widgets' : 'phone';
@@ -1695,7 +1698,12 @@ function Subs({ tab, active, onPick, children }: { tab: string; active: string; 
   return (
     <>
       <div className="subnav" role="tablist" aria-label="Choose what to see">
-        {items.map((i) => <button key={i.id} role="tab" aria-selected={i.id === on.id} onClick={() => onPick(i.id)}>{i.label}</button>)}
+        {items.map((i) => (
+          <Fragment key={i.id}>
+            {i.split && <span className="subnav-sep" aria-hidden="true" />}
+            <button role="tab" aria-selected={i.id === on.id} onClick={() => onPick(i.id)}>{i.label}</button>
+          </Fragment>
+        ))}
       </div>
       <div ref={box} style={{ display: 'contents' }}>{children}</div>
     </>
@@ -2284,7 +2292,6 @@ export function SettingsApp() {
           <main ref={mainRef}>
             <h1 className="page-title">{TABS.find((t) => t.id === tab)?.label}</h1>
             {tab === 'home' && <AskReports />}
-            {tab === 'feedback' && <FeedbackPage />}
             {tab === 'home' && setup && <SetupFlow {...body} theme={theme} setTheme={setTheme} onSave={() => void openReview()} onDone={() => setSetup(false)} />}
             {tab === 'home' && !setup && <Home onSetup={() => setSetup(true)} d={draft} set={set} theme={theme} go={goToCard} addShortcut={() => { setWidget('shortcuts'); setTab('widgets'); setPickFor('new'); }} />}
             {tab === 'layout' && (
@@ -2324,6 +2331,7 @@ export function SettingsApp() {
               <Subs tab="system" active={sub.system ?? ''} onPick={(id) => setSub((c) => ({ ...c, system: id }))}>
                 <History d={draft} meta={meta} onRestore={(n) => void openRestore(n)} />
                 <About d={draft} set={set} />
+                <FeedbackPage />
               </Subs>
             )}
           </main>

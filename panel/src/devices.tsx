@@ -102,11 +102,12 @@ function RingButton({ value, muted, onToggle }: { value: number; muted: boolean;
 
 const hue = (name: string) => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);
 
-export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast }: { micAllowed?: boolean; className?: string; apps?: number; onToast: (t: string, bad?: boolean) => void }) {
+export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast, phone }: { micAllowed?: boolean; className?: string; apps?: number; onToast: (t: string, bad?: boolean) => void; /** the phone's own volume, given only while the speaker setting is on */ phone?: { volume: number; set: (v: number) => void } }) {
   const visible = useVisible();
   const [a, setA] = useState<AudioState | null>(null);
   const [failed, setFailed] = useState(false);
   const [mixer, setMixer] = useState(false);
+  const [onPhone, setOnPhone] = useState(false); // which volume the big slider moves, while the phone's speaker is on
   const refresh = useCallback(async () => {
     const s = await getAudio().catch(() => null);
     if (s) { setA(s); setFailed(false); } else setFailed(true);
@@ -123,7 +124,8 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
     void refresh();
   };
   if (!a) return <Tile label="Sound" className={className} live={false}><div className="dim">{failed ? 'The PC did not answer. Windows sound may be busy; retrying.' : 'Reading the sound…'}</div></Tile>;
-  const pct = Math.round(a.volume * 100);
+  const here = !!phone && onPhone; // the phone's own volume
+  const pct = Math.round((here ? phone.volume : a.volume) * 100);
   const toggleMute = () => { setA({ ...a, muted: !a.muted }); void change({ muted: !a.muted }); };
   const toggleMic = () => { setA({ ...a, micMuted: !a.micMuted }); void change({ micMuted: !a.micMuted }); };
   return (
@@ -131,7 +133,7 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
       <div className="mx" data-muted={a.muted}>
         <div className="mx-top">
           <RingButton value={a.volume} muted={a.muted} onToggle={toggleMute} />
-          <div className="mx-read" aria-live="off"><b>{a.muted ? 'Muted' : pct}</b>{!a.muted && <small>%</small>}</div>
+          <div className="mx-read" aria-live="off"><b>{a.muted && !here ? 'Muted' : pct}</b>{(!a.muted || here) && <small>%</small>}</div>
           {micAllowed && (
             <button className="mx-mic" data-off={a.micMuted} aria-pressed={a.micMuted} aria-label={a.micMuted ? 'Microphone muted, tap to unmute' : 'Microphone live, tap to mute'} onClick={toggleMic}>
               {a.micMuted ? <IconMicOff size={22} /> : <IconMic size={22} />}<span>{a.micMuted ? 'Muted' : 'Live'}</span>
@@ -140,7 +142,10 @@ export function SoundTile({ micAllowed = true, className = '', apps = 3, onToast
         </div>
         <Visualizer visible={visible} muted={a.muted} />
         <div className="mx-vol">
-          <Slider label="Master volume" value={a.volume} onChange={(v) => { setA((p) => (p ? { ...p, volume: v } : p)); void change({ volume: v }); }} />
+          {phone && <button className="mx-open mx-target" aria-pressed={onPhone} aria-label={onPhone ? "Moving this phone's volume. Tap to move the PC's." : "Moving the PC's volume. Tap to move this phone's."} onClick={() => setOnPhone(!onPhone)}><b>{onPhone ? 'Phone' : 'PC'}</b></button>}
+          {here
+            ? <Slider label="This phone's volume" value={phone.volume} onChange={phone.set} />
+            : <Slider label="Master volume" value={a.volume} onChange={(v) => { setA((p) => (p ? { ...p, volume: v } : p)); void change({ volume: v }); }} />}
           <button className="mx-open" onClick={() => setMixer(true)} aria-haspopup="dialog"><IconSliders size={18} /><span>Mixer</span></button>
         </div>
         <div className="mx-apps">

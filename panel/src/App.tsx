@@ -158,36 +158,20 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
           <Switch label="Burn-in shift" help="Moves the panel a pixel or two every 2 minutes." checked={s.burnShift} onChange={(v) => set({ burnShift: v })} />
           {appHome && <Switch label="Smoother pages" help="The app draws the pages itself." checked={s.nativeHome} onChange={(v) => set({ nativeHome: v })} />}
           {appHome && <Switch label="Widget size pages" help="Extra pages showing each widget at every size." checked={s.sizePages} onChange={(v) => set({ sizePages: v })} />}
-          {games && pages.length > 1 && (
-            <label className="field-row"><span>During a game</span>
-              <select value={s.gamePage} onChange={(e) => set({ gamePage: e.target.value })}>
-                <option value="game">Show the game page</option>
-                <option value="">Stay here</option>
-                {pages.filter((p) => p !== 'game').map((p, i) => <option key={p} value={p}>{`Show page ${i + 1}`}</option>)}
-              </select>
-            </label>
-          )}
-          {games && (
-            <label className="field-row"><span>Break reminder</span>
-              <select value={s.breakEvery} onChange={(e) => set({ breakEvery: Number(e.target.value) })}>
-                {[0, 60, 90, 120, 180].map((m) => <option key={m} value={m}>{m ? `After ${m >= 120 ? `${m / 60} h` : `${m} min`}` : 'Off'}</option>)}
-              </select>
-            </label>
-          )}
           <label className="field-row"><span>Return to first page</span>
             <select value={s.idleHome} onChange={(e) => set({ idleHome: Number(e.target.value) })}>
               {IDLE_CHOICES.map((m) => <option key={m} value={m}>{m ? `After ${m} min idle` : 'Never'}</option>)}
             </select>
           </label>
-          {onUnpair && (
+          <h3>Night</h3>
+          <Switch label="Dim the screen at night" help="Only a dim clock stays. Tap to wake it for 30 seconds." checked={s.nightOn} onChange={(v) => set({ nightOn: v })} />
+          {s.nightOn && (
             <>
-              <h3>This phone</h3>
-              <button
-                className={confirmUnpair ? 'btn danger' : 'btn'}
-                onClick={() => (confirmUnpair ? onUnpair() : setConfirmUnpair(true))}
-              >
-                {confirmUnpair ? 'Tap again to unpair' : 'Unpair this phone'}
-              </button>
+              <div className="timepair">
+                <label className="field-row"><span>From</span><input type="time" value={s.nightStart} onChange={(e) => e.target.value && set({ nightStart: e.target.value })} /></label>
+                <label className="field-row"><span>Until</span><input type="time" value={s.nightEnd} onChange={(e) => e.target.value && set({ nightEnd: e.target.value })} /></label>
+              </div>
+              <label className="field-row"><span>Clock brightness</span><input type="range" min={NIGHT_MIN} max={NIGHT_MAX} step={0.01} value={s.nightLevel} onChange={(e) => set({ nightLevel: Number(e.target.value) })} /></label>
             </>
           )}
         </section>
@@ -217,19 +201,27 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
               </select>
             )}
           </div>
-        </section>
-        <section>
-          <h3>Night</h3>
-          <Switch label="Dim the screen at night" help="Only a dim clock stays. Tap to wake it for 30 seconds." checked={s.nightOn} onChange={(v) => set({ nightOn: v })} />
-          {s.nightOn && (
+          {games && (
             <>
-              <div className="timepair">
-                <label className="field-row"><span>From</span><input type="time" value={s.nightStart} onChange={(e) => e.target.value && set({ nightStart: e.target.value })} /></label>
-                <label className="field-row"><span>Until</span><input type="time" value={s.nightEnd} onChange={(e) => e.target.value && set({ nightEnd: e.target.value })} /></label>
-              </div>
-              <label className="field-row"><span>Clock brightness</span><input type="range" min={NIGHT_MIN} max={NIGHT_MAX} step={0.01} value={s.nightLevel} onChange={(e) => set({ nightLevel: Number(e.target.value) })} /></label>
+              <h3>Games</h3>
+              {pages.length > 1 && (
+                <label className="field-row"><span>During a game</span>
+                  <select value={s.gamePage} onChange={(e) => set({ gamePage: e.target.value })}>
+                    <option value="game">Show the game page</option>
+                    <option value="">Stay here</option>
+                    {pages.filter((p) => p !== 'game').map((p, i) => <option key={p} value={p}>{`Show page ${i + 1}`}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="field-row"><span>Break reminder</span>
+                <select value={s.breakEvery} onChange={(e) => set({ breakEvery: Number(e.target.value) })}>
+                  {[0, 60, 90, 120, 180].map((m) => <option key={m} value={m}>{m ? `After ${m >= 120 ? `${m / 60} h` : `${m} min`}` : 'Off'}</option>)}
+                </select>
+              </label>
             </>
           )}
+        </section>
+        <section>
           {sound && (
             <>
               <h3>Sound</h3>
@@ -237,10 +229,20 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
               {sound[0] && <label className="field-row"><span>Volume</span><input type="range" min={0} max={1} step={0.01} value={sound[2]} onChange={(e) => sound[3](Number(e.target.value))} /></label>}
             </>
           )}
-          <h3>About</h3>
+          <h3>This phone</h3>
           <p className="about-line">{about.pc ? `Phone Deck ${about.pc} on the PC` : 'Phone Deck'}</p>
           {about.action && <button className="btn" disabled={about.busy} onClick={about.press}>{about.action === 'update' ? 'Update' : 'Check for updates'}</button>}
           {about.said && <p className="about-line" role="status">{about.said}</p>}
+          {onUnpair && (
+            <>
+              <button
+                className={confirmUnpair ? 'btn danger' : 'btn'}
+                onClick={() => (confirmUnpair ? onUnpair() : setConfirmUnpair(true))}
+              >
+                {confirmUnpair ? 'Tap again to unpair' : 'Unpair this phone'}
+              </button>
+            </>
+          )}
         </section>
       </div>
       <div className="foot"><button className="btn primary" onClick={onClose}>Done</button></div>
@@ -589,7 +591,7 @@ export function App() {
     const order = pages.map((p) => p.id);
     const dir = order.indexOf(page) < order.indexOf(sent.current.page) ? -1 : 1;
     sent.current.page = page;
-    const msg = { show, theme: document.documentElement.dataset.theme ?? 'graphite', gameDot: pages.some((p) => p.id === GAME_PAGE), screenDot: pages.some((p) => p.id === 'screen'), page: page === GAME_PAGE ? 'game' : page === 'screen' || page.startsWith('size:') || (laid && appHome.layoutPages) ? page : 'home', items: laid && appHome.layoutPages ? sized(layout, state?.cameras) : undefined, at: pages.findIndex((p) => p.id === page), breakEvery: settings.breakEvery, samples: sessionSamples(state?.game?.id), pages: pages.length, haptics: settings.haptics, burn: settings.burnShift, favs: loadFavs(), zones: settings.worldClocks, kept: Object.fromEntries(['notes', 'checklist', 'counter'].map((k) => [k, localStorage.getItem(`phonebox.${k}`) ?? ''])), toast: toast?.text ?? '', bad: !!toast?.bad, night: dark ? settings.nightLevel : 0 };
+    const msg = { show, speaker: hearing, soundVolume: hearVolume, theme: document.documentElement.dataset.theme ?? 'graphite', gameDot: pages.some((p) => p.id === GAME_PAGE), screenDot: pages.some((p) => p.id === 'screen'), page: page === GAME_PAGE ? 'game' : page === 'screen' || page.startsWith('size:') || (laid && appHome.layoutPages) ? page : 'home', items: laid && appHome.layoutPages ? sized(layout, state?.cameras) : undefined, at: pages.findIndex((p) => p.id === page), breakEvery: settings.breakEvery, samples: sessionSamples(state?.game?.id), pages: pages.length, haptics: settings.haptics, burn: settings.burnShift, favs: loadFavs(), zones: settings.worldClocks, kept: Object.fromEntries(['notes', 'checklist', 'counter'].map((k) => [k, localStorage.getItem(`phonebox.${k}`) ?? ''])), toast: toast?.text ?? '', bad: !!toast?.bad, night: dark ? settings.nightLevel : 0 };
     const json = JSON.stringify(msg);
     if (json === sent.current.json) return;
     sent.current.json = json;
@@ -713,6 +715,7 @@ export function App() {
   const ctx: Ctx = {
     state: shown, updatedAt: lastOk, clock24: view.clock24, clocks: view.worldClocks, face: view.clockFace, shortcuts, fit,
     onRun, onMedia, onPower, powerPending, onEnd: setKillTarget, onContainer: setBoxTarget, onDismissNotice, onClearNotices, onToast: notify, openCamera: () => {},
+    speaker: hasSound ? { on: hearing, toggle: () => setHearing(!hearing), volume: hearVolume, setVolume: setHearVolume } : undefined,
   };
   // arranging: a local draft is shown at once and saved to the PC a moment after the last change
   const arranged = !!(draft ?? liveLayout);
