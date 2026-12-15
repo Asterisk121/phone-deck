@@ -5,6 +5,8 @@ import type { FfmpegInstalled } from './ffmpeg-install.ts';
 import type { CableInstalled } from './cable-install.ts';
 import { CHANNELS, RATE, type SoundHub } from './sound.ts';
 import type { MicHub } from './mic.ts';
+import type { PhoneCameraHub } from './camera.ts';
+import type { CameraResult, CameraState } from './phonecam.ts';
 import { cleanEvents, type InputEvent } from './screen-input.ts';
 import type { SteamWeb } from './steamweb.ts';
 import type { FpsReader } from './fps.ts';
@@ -78,6 +80,8 @@ export interface AgentOptions {
   sound?: SoundHub;
   /** takes a phone's microphone, present only while controls.mic is on */
   mic?: MicHub;
+  /** takes a phone's camera for the virtual webcam, present only while controls.phoneCamera is on */
+  camera?: PhoneCameraHub;
   /** whether VB-CABLE is on this PC, for Settings while the microphone is still off */
   cableFound?: () => Promise<boolean>;
   /** false when there is no second display to show; asked before each viewing */
@@ -87,6 +91,8 @@ export interface AgentOptions {
   ffmpegInstall?: () => Promise<FfmpegInstalled>;
   cableInstall?: () => Promise<CableInstalled>;
   openCameraSettings?: () => Promise<boolean>;
+  /** the Phone Deck Camera on this PC (Windows only): what it is, put it on, take it off */
+  phoneCam?: { state: () => Promise<CameraState>; install: () => Promise<{ result: CameraResult; code: number }>; remove: () => Promise<{ result: CameraResult; code: number }> };
   /** the PC's displays, for choosing in Settings which one the phone shows */
   displays?: () => Promise<Display[]>;
   /** the bundled virtual display driver: whether it is there, and installing it */
@@ -911,6 +917,18 @@ export function createAgent(opts: AgentOptions): Agent {
       if (result !== 'opened' && result !== 'declined') opts.reports?.add('error', 'pc', `VB-CABLE install: ${result}, code ${code}`);
       return [200, { result }];
     }
+    if (m === 'GET' && path === '/api/settings/phonecam') {
+      if (!opts.phoneCam) return [200, { supported: false, packaged: false, installed: false, current: false, running: false }];
+      return [200, await opts.phoneCam.state()];
+    }
+    if (m === 'POST' && (path === '/api/settings/phonecam/install' || path === '/api/settings/phonecam/remove')) {
+      if (!opts.phoneCam) throw new HttpError(404, 'there is nothing to install');
+      const removing = path.endsWith('/remove');
+      const { result, code } = await (removing ? opts.phoneCam.remove() : opts.phoneCam.install());
+      audit.record(p.id, removing ? 'phonecam.remove' : 'phonecam.install', result === 'failed' ? `failed ${code}` : result);
+      if (result === 'failed' || result === 'damaged') opts.reports?.add('error', 'pc', `phone camera ${removing ? 'removal' : 'install'}: ${result}, code ${code}`);
+      return [200, { result, state: await opts.phoneCam.state() }];
+    }
     if (m === 'POST' && path === '/api/settings/camera/open') {
       if (!opts.openCameraSettings) throw new HttpError(404, 'there is nothing to open');
       const opened = await opts.openCameraSettings();
@@ -1312,6 +1330,30 @@ export function createAgent(opts: AgentOptions): Agent {
         req.on('end', () => finish(200, { ok: true }));
         req.on('close', () => finish(200, { ok: true }));
         audit.record(principal.id, 'mic.talk', 'started');
+        return;
+      }
+
+      // The phone's camera: frames (4 byte length, then a JPEG) for as long as the phone sends them
+      if (req.method === 'POST' && pathname === '/api/camera/stream') {
+        need(principal, 'admin', 'device');
+        if (!opts.camera) throw new HttpError(404, 'the phone camera is off on this PC');
+        let done = false;
+        const finish = (status: number, body: object) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          line?.close();
+          try { send(res, status, body, origin); } catch { /* closed */ }
+          req.resume();
+        };
+        const line = opts.camera.open();
+        if (!line) throw new HttpError(409, 'another phone is already the camera');
+        const timer = setTimeout(() => finish(200, { ok: true }), 290_000);
+        timer.unref();
+        req.on('data', (chunk: Buffer) => { if (!done && !line.write(chunk)) finish(400, { error: 'not camera frames' }); });
+        req.on('end', () => finish(200, { ok: true }));
+        req.on('close', () => finish(200, { ok: true }));
+        audit.record(principal.id, 'camera.stream', 'started');
         return;
       }
 

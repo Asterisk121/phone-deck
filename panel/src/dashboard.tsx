@@ -9,6 +9,7 @@ import { MessagesTile, PhoneBatteryTile, ProgressTile, TrendsTile } from './extr
 import { PageActive } from './active';
 import { HoldButton } from './HoldButton';
 import { NowPlayingTile, PanicTile, SoundDevicesTile, TalkTile } from './nowplaying';
+import { PhoneCameraSwitchTile, PhoneCameraTile, PhoneMicTile, PhoneSpeakerTile } from './phoneio';
 import { ChecklistTile, CountdownTile, CounterTile, ForecastTile, GaugeTile, MonthTile, MoonTile, StatChartTile, SunTile } from './pack';
 import { IconArrowDown, IconArrowUp, IconCheck, IconChevronLeft, IconChevronRight, IconClose, IconDrive, IconPause, IconPlay, IconMore, IconPower, IconWarning } from './icons';
 import { level, Meter, Tile, TileTitle } from './tiles';
@@ -34,6 +35,8 @@ export interface Ctx {
   onClearNotices: () => void;
   onToast: (t: string, bad?: boolean) => void;
   openCamera: (cam: { id: string; name: string }) => void;
+  /** the phone's own speaker switch (the same one as in its settings) */
+  speaker?: { on: boolean; toggle: () => void; volume: number; setVolume: (v: number) => void };
 }
 type Opts = Record<string, OptionValue>;
 type Render = (c: Ctx, cls: string, o: Opts) => ReactNode;
@@ -179,7 +182,7 @@ const REGISTRY: Record<string, Render> = {
   breathing: (_c, cls) => <Breathing className={cls} />,
   notes: (_c, cls) => <Notes className={cls} />,
 
-  sound: (c, cls) => (c.state?.controls?.audio ? <SoundTile className={cls} apps={5} onToast={c.onToast} /> : null),
+  sound: (c, cls) => (c.state?.controls?.audio ? <SoundTile className={cls} apps={5} onToast={c.onToast} phone={c.speaker?.on ? { volume: c.speaker.volume, set: c.speaker.setVolume } : undefined} /> : null),
   'game-now': (c, cls) => (c.state?.controls?.steam ? <GameNowTile className={cls} state={c.state} /> : null),
   'play-history': (c, cls) => (c.state?.controls?.steam ? <HistoryTile className={cls} /> : null),
   'steam-friends': (c, cls) => (c.state?.controls?.steam ? <FriendsTile className={cls} /> : null),
@@ -202,6 +205,10 @@ const REGISTRY: Record<string, Render> = {
   'audio-devices': (c, cls, o) => (c.state?.controls?.audioDevices ? <SoundDevicesTile height={typeof o.h === 'number' ? o.h : undefined} className={cls} onToast={c.onToast} /> : null),
   'panic-mute': (c, cls) => (c.state?.controls?.audio ? <PanicTile className={cls} onToast={c.onToast} /> : null),
   'push-to-talk': (c, cls) => (c.state?.controls?.audio ? <TalkTile className={cls} onToast={c.onToast} /> : null),
+  'phone-speaker': (c, cls) => (c.state?.controls?.sound && c.speaker ? <PhoneSpeakerTile className={cls} on={c.speaker.on} toggle={c.speaker.toggle} /> : null),
+  'phone-mic': (c, cls) => (c.state?.controls?.mic ? <PhoneMicTile className={cls} shown /> : null),
+  'phone-camera': (c, cls) => (c.state?.controls?.phoneCamera ? <PhoneCameraTile className={cls} shown /> : null),
+  'phone-camera-switch': (c, cls) => (c.state?.controls?.phoneCamera ? <PhoneCameraSwitchTile className={cls} shown /> : null),
 };
 
 /**
@@ -246,6 +253,10 @@ const EMPTY: Record<string, [label: string, message: string]> = {
   'audio-devices': ['Audio devices', 'Turn on Switch sound devices in Settings, PC actions.'],
   'panic-mute': ['Panic mute', 'Turn on Sound in Settings, PC actions.'],
   'push-to-talk': ['Push to talk', 'Turn on Sound in Settings, PC actions.'],
+  'phone-speaker': ['Phone speaker', 'Turn on Speaker in Settings, Phone.'],
+  'phone-mic': ['Phone microphone', 'Turn on Microphone in Settings, Phone.'],
+  'phone-camera': ['Phone camera', 'Turn on Webcam in Settings, Phone.'],
+  'phone-camera-switch': ['Switch camera', 'Turn on Webcam in Settings, Phone.'],
   forecast: ['Forecast', 'No forecast yet. Add a weather location in Settings.'],
   sun: ['Sun', 'Add a weather location or prayer times in Settings.'],
 };

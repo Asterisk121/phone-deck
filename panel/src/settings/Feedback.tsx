@@ -25,7 +25,7 @@ export function AskReports() {
   return (
     <section className="card wide">
       <h2>Send bug reports automatically?</h2>
-      <p className="help">When something breaks, Phone Deck sends the error, its version and your Windows version to the person who makes it. Names, file paths, addresses and keys are removed first. You can change this under Feedback.</p>
+      <p className="help">When something breaks, Phone Deck sends the error, its version and your Windows version to the person who makes it. Names, file paths, addresses and keys are removed first. You can change this under More, Feedback.</p>
       <div className="row-btns">
         <button className="btn primary" onClick={() => void setAuto(true)}>Send them</button>
         <button className="btn" onClick={() => void setAuto(false)}>Don’t send</button>
@@ -57,10 +57,10 @@ export function FeedbackPage() {
     setPreview(null); setText(''); setState('sent'); load();
   };
 
-  if (view && !view.configured) return <section className="card wide"><h2>Feedback</h2><p className="help">This copy of Phone Deck has nowhere to send reports yet.</p></section>;
+  if (view && !view.configured) return <section className="card wide" data-card="feedback"><h2>Feedback</h2><p className="help">This copy of Phone Deck has nowhere to send reports yet.</p></section>;
   return (
     <>
-      <section className="card wide">
+      <section className="card wide" data-card="feedback">
         <h2>Report a bug or share an idea</h2>
         <p className="help">You see exactly what will be sent before it goes. Leave out anything private.</p>
         <div className="subnav" role="radiogroup" aria-label="What is it">
@@ -82,7 +82,7 @@ export function FeedbackPage() {
         {state === 'sent' && <p className="help" role="status">Sent. Thank you.</p>}
         {state === 'failed' && <div className="warnline" role="alert">It could not be sent. Check your internet connection and try again.</div>}
       </section>
-      <section className="card wide">
+      <section className="card wide" data-card="feedback">
         <h2>Automatic bug reports</h2>
         <label className="check">
           <span className="txt"><b>Send errors by themselves</b><small>Names, file paths, addresses and keys are removed. Logs and settings are never sent.</small></span>

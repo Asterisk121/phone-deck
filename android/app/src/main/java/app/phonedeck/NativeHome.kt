@@ -679,7 +679,21 @@ internal fun ColumnScope.Sound(deck: Deck, cache: HomeCache, say: (String, Boole
         Label("Reading the sound…", look.font, 400, 13.sp, look.muted)
         return
     }
-    val shown = if (a.muted) "Muted" else "${Math.round(a.volume * 100)}%"
+    // while the speaker setting is on, the big slider can move this phone's own volume instead of the PC's
+    var target by remember { mutableStateOf(false) }
+    val onPhone = PhoneIo.speaker && target
+    @Composable
+    fun pick() {
+        if (!PhoneIo.speaker) return
+        Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(false to "PC", true to "Phone").forEach { (phone, name) ->
+                Key(Modifier.size(width = if (phone) 60.dp else 44.dp, height = 28.dp), Color(if (target == phone) look.accent else look.raised), false, deck, "target$name", { target = phone }) {
+                    Label(name, look.font, 700, 12.sp, if (target == phone) look.onAccent else look.text, oneLine = true)
+                }
+            }
+        }
+    }
+    val shown = if (onPhone) "${Math.round(PhoneIo.volume * 100)}%" else if (a.muted) "Muted" else "${Math.round(a.volume * 100)}%"
     var glyph = 22 // larger on the tall sizes, whose buttons are large
     @Composable
     fun mute(mic: Boolean, place: Modifier) {
@@ -695,7 +709,8 @@ internal fun ColumnScope.Sound(deck: Deck, cache: HomeCache, say: (String, Boole
     @Composable
     fun mixer(place: Modifier) = Key(place, Color(look.raised), false, deck, "mixer", { cache.sheet = "mixer" }) { Icon("mixer", look.text, "Volume mixer", glyph) }
     @Composable
-    fun slider(place: Modifier) = VolumeSlider(look, a.volume, place, { dragging = it }) { v ->
+    fun slider(place: Modifier) = if (onPhone) VolumeSlider(look, PhoneIo.volume, place, {}) { v -> PhoneIo.volume = v; PhoneIo.act("vol:" + "%.2f".format(java.util.Locale.US, v)) }
+    else VolumeSlider(look, a.volume, place, { dragging = it }) { v ->
         audio = audio?.copy(volume = v)
         volume.trySend(v)
     }
@@ -717,7 +732,7 @@ internal fun ColumnScope.Sound(deck: Deck, cache: HomeCache, say: (String, Boole
                     if (w >= 220.dp) Label(shown, look.numbers, look.clockWeight, 18.sp, look.text)
                 }
                 w < 250.dp -> {
-                    Title(deck, "Sound")
+                    Row(verticalAlignment = Alignment.CenterVertically) { Title(deck, "Sound"); Spacer(Modifier.weight(1f)); pick() }
                     Label(shown, look.numbers, look.clockWeight, 24.sp, look.text, Modifier.padding(top = 2.dp))
                     Spacer(Modifier.weight(1f).fillMaxWidth().ambient(if (a.muted) null else "eq", deck, Math.round(a.volume * 100)))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -727,7 +742,7 @@ internal fun ColumnScope.Sound(deck: Deck, cache: HomeCache, say: (String, Boole
                 }
                 h > 240.dp -> {
                     glyph = 34
-                    Title(deck, "Sound")
+                    Row(verticalAlignment = Alignment.CenterVertically) { Title(deck, "Sound"); Spacer(Modifier.weight(1f)); pick() }
                     Label(shown, look.numbers, look.clockWeight, 64.sp, look.text, Modifier.padding(top = 4.dp), oneLine = true)
                     Spacer(Modifier.weight(1f).fillMaxWidth().ambient(if (a.muted) null else "eq", deck, Math.round(a.volume * 100)))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -736,7 +751,7 @@ internal fun ColumnScope.Sound(deck: Deck, cache: HomeCache, say: (String, Boole
                     slider(Modifier.padding(top = 12.dp).fillMaxWidth())
                 }
                 else -> {
-                    Title(deck, "Sound")
+                    Row(verticalAlignment = Alignment.CenterVertically) { Title(deck, "Sound"); Spacer(Modifier.weight(1f)); pick() }
                     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Label(shown, look.numbers, look.clockWeight, 32.sp, look.text, Modifier.weight(1f), oneLine = true)
                         mute(false, Modifier.padding(start = 6.dp).size(52.dp, 48.dp)); mute(true, Modifier.padding(start = 6.dp).size(52.dp, 48.dp)); mixer(Modifier.padding(start = 6.dp).size(52.dp, 48.dp))
@@ -961,6 +976,12 @@ internal fun Icon(icon: String, ink: Long, name: String, side: Int) {
             "camera", "camera-off" -> {
                 box(3f, 7f, 13f, 10f, 2f); line(16f, 10f, 21f, 7f); line(21f, 7f, 21f, 17f); line(21f, 17f, 16f, 14f)
                 if (icon == "camera-off") line(3f, 3f, 21f, 21f)
+            }
+            // two arrows chasing each other round a dot: turn to the other camera
+            "flip" -> {
+                arc(200f, 140f, 4f, 4f, 16f); line(19.5f, 9.3f, 19.5f, 4.5f); line(19.5f, 9.3f, 14.7f, 9.5f)
+                arc(20f, 140f, 4f, 4f, 16f); line(4.5f, 14.7f, 4.5f, 19.5f); line(4.5f, 14.7f, 9.3f, 14.5f)
+                drawCircle(colour, 2.2f * u, Offset(12f * u, 12f * u))
             }
             "monitor" -> { box(3f, 4f, 18f, 12f, 2f); line(8f, 20f, 16f, 20f); line(12f, 16f, 12f, 20f) }
             "games" -> listOf(4f to 4f, 14f to 4f, 4f to 14f, 14f to 14f).forEach { (x, y) -> box(x, y, 6f, 6f, 1.5f) }

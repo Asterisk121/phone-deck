@@ -75,6 +75,9 @@ class MainActivity : ComponentActivity() {
     private var resumed = false
     // its own handler, so the reconnect logic (which clears `main`) never stops the panel-settings check
     private val ticker = Handler(Looper.getMainLooper())
+    // the screen stays on while the app is open (over Wi-Fi the phone is rarely charging); switched off, only while charging
+    private var keepAwake by mutableStateOf(true)
+    private var battery: Intent? = null
     private val readPrefs = object : Runnable { override fun run() { readPanelPrefs(); ticker.postDelayed(this, 30_000L) } }
     // the panel stays open while the PC sleeps; when it marks the PC as gone, show the clock screen (with Wake the PC) instead
     private var awayFromPanel = false
@@ -113,6 +116,28 @@ class MainActivity : ComponentActivity() {
         if (allowed) startMic() else Toast.makeText(this, "Phone Deck may not use the microphone. Allow it in the phone’s app settings", Toast.LENGTH_LONG).show()
     }
 
+    private val cam = PhoneCam(this)
+    private val askCam = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) startCam() else Toast.makeText(this, "Phone Deck may not use the camera. Allow it in the phone’s app settings", Toast.LENGTH_LONG).show()
+    }
+
+    private fun toggleCam() {
+        if (cam.on) cam.stop()
+        else if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCam()
+        else askCam.launch(android.Manifest.permission.CAMERA)
+    }
+
+    private fun startCam() = web.evaluateJavascript("localStorage.getItem('phonebox.deviceKey')") { raw ->
+        val key = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
+        val usb = prefs.url.startsWith("http://127.0.0.1")
+        val tls = if (usb) null else WifiTls.factory(this, prefs) ?: return@evaluateJavascript
+        if (usb && key == null) return@evaluateJavascript
+        cam.front = prefs.cameraFront
+        cam.start(PcClient(prefs.url, if (usb) key else null, tls))
+    }
+
+    private fun flipCam() { prefs.cameraFront = !cam.front; cam.choose(prefs.cameraFront) }
+
     private fun toggleMic() {
         if (mic.on) mic.stop()
         else if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startMic()
@@ -132,6 +157,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CrashNote.watch(this)
         prefs = Prefs(this)
+        keepAwake = prefs.keepAwake
+        cam.front = prefs.cameraFront
+        PhoneIo.mic = { mic.on }
+        PhoneIo.cam = { cam.on }
+        PhoneIo.camFront = { cam.front }
+        PhoneIo.act = { if (it == "mic") toggleMic() else if (it == "cam") toggleCam() else if (it == "cam:flip") flipCam() else askPanel(it) }
         StartWithPhone.handle(this, intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -149,7 +180,7 @@ class MainActivity : ComponentActivity() {
                     if (data.optString("sheet") == "pages") NativePages(data) { askPanel(it) }
                     else if (data.optString("sheet") == "pair") NativePair(data, { startScan() }) { askPanel(it) }
                     else if (data.optString("sheet") == "notice") NativeNotice(data, { startScan() }) { askPanel(it) }
-                    else NativeSettings(data, mic.on) { if (it == "mic") toggleMic() else askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
+                    else NativeSettings(data, mic.on, cam.on, cam.front, keepAwake) { if (it == "mic") toggleMic() else if (it == "cam") toggleCam() else if (it == "cam:front" || it == "cam:back") { prefs.cameraFront = it == "cam:front"; cam.choose(it == "cam:front") } else if (it == "awake") { keepAwake = !keepAwake; prefs.keepAwake = keepAwake; applyKeepOn() } else askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
                 }
             }
         }
@@ -200,6 +231,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         resumed = false
         mic.stop() // the microphone is only ever on while the app is in front
+        cam.stop() // and so is the camera
         showHome()
         main.removeCallbacksAndMessages(null)
         ticker.removeCallbacksAndMessages(null)
@@ -214,8 +246,10 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) = keepOnWhileCharging(intent)
     }
 
-    private fun keepOnWhileCharging(battery: Intent) {
-        if (battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun keepOnWhileCharging(intent: Intent) { battery = intent; applyKeepOn() }
+    private fun applyKeepOn() {
+        val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        if (keepAwake || charging) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
@@ -369,6 +403,26 @@ class MainActivity : ComponentActivity() {
 
     /** The panel says what the native Home page should do. It carries no keys and can start nothing on the PC. */
     private inner class HomeBridge {
+        /** The phone's microphone switch, for the one-button widget in the page. */
+        @JavascriptInterface
+        fun micOn() = mic.on
+
+        @JavascriptInterface
+        fun toggleMic() { main.post { this@MainActivity.toggleMic() } }
+
+        /** The phone's camera switch and its front/back choice, for the one-button widgets in the page. */
+        @JavascriptInterface
+        fun camOn() = cam.on
+
+        @JavascriptInterface
+        fun toggleCam() { main.post { this@MainActivity.toggleCam() } }
+
+        @JavascriptInterface
+        fun camFront() = cam.front
+
+        @JavascriptInterface
+        fun flipCam() { main.post { this@MainActivity.flipCam() } }
+
         /** Says this app can draw any of the owner's pages, not only Home. */
         @JavascriptInterface
         fun layoutPages() = true
@@ -435,6 +489,8 @@ class MainActivity : ComponentActivity() {
                 if (!sameOrigin(Uri.parse(web.url ?: return@post))) return@post
                 val j = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return@post
                 val wanted = j.optBoolean("show")
+                PhoneIo.speaker = j.optBoolean("speaker")
+                PhoneIo.volume = j.optDouble("soundVolume", 1.0).toFloat()
                 homeView = HomeView(
                     j.optInt("pages", 1), j.optBoolean("haptics", true), j.optBoolean("burn"),
                     j.optString("toast"), j.optBoolean("bad"), j.optInt("slide"),

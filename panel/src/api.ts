@@ -38,7 +38,7 @@ export interface State {
   /** the Steam game running on the PC, when Steam games are turned on */
   game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number; input?: boolean; buttons?: { id: string; label: string }[]; alerts?: { temp?: number; fps?: number }; fps?: { status: 'off' | 'blocked' | 'missing' | 'no-permission' | 'waiting' | 'live'; fps?: number; low1?: number; frameMs?: number } };
   /** which actions on the PC the agent has been configured to allow */
-  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; screen?: boolean; screenInput?: boolean; sound?: boolean; mic?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
+  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; screen?: boolean; screenInput?: boolean; sound?: boolean; mic?: boolean; phoneCamera?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
   /** battery levels of connected Bluetooth devices (headphones, mouse, ...) */
   deviceBatteries?: { name: string; percent: number }[];
   /** live cameras the agent can show; names only */

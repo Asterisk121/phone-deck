@@ -294,6 +294,27 @@ private fun BigFace(deck: Deck, title: String, tiny: String, icon: String, word:
 
 private fun Deck.inked(ink: Long) = Deck(look.copy(accent = ink), theme, slide, haptics, turn)
 
+/** The phone's own speaker and microphone, flipped from the activity: the same switches as in its settings. */
+internal object PhoneIo {
+    var speaker by mutableStateOf(false)
+    var volume by mutableStateOf(1f)
+    var mic: () -> Boolean = { false }
+    var cam: () -> Boolean = { false }
+    var camFront: () -> Boolean = { false }
+    var act: (String) -> Unit = {}
+}
+
+/** One button that turns a feature of this phone on or off; `ask` is what the activity is told. */
+@Composable
+private fun PhoneSwitch(deck: Deck, order: Int, place: Modifier, title: String, tiny: String, iconOn: String, iconOff: String, on: Boolean, wordOn: String, wordOff: String, shortOn: String, shortOff: String, ask: String) {
+    val look = deck.look
+    Tile(deck, order, place, Color(if (on) look.accent else look.surface), padding = 4) {
+        Key(Modifier.fillMaxSize(), Color.Transparent, false, deck, ask, { PhoneIo.act(ask) }) {
+            BigFace(deck, title, tiny, if (on) iconOn else iconOff, if (on) wordOn else wordOff, if (on) shortOn else shortOff, on, "hush")
+        }
+    }
+}
+
 @Composable
 private fun Panic(deck: Deck, order: Int, place: Modifier, cache: HomeCache, say: (String, Boolean) -> Unit) {
     val look = deck.look
@@ -571,6 +592,10 @@ private val NEEDS = mapOf(
     "audio-devices" to Triple("audioDevices", "Audio devices", "Turn on Switch sound devices in Settings on the PC"),
     "panic-mute" to Triple("audio", "Panic mute", "Turn on Sound in Settings on the PC"),
     "push-to-talk" to Triple("audio", "Push to talk", "Turn on Sound in Settings on the PC"),
+    "phone-speaker" to Triple("sound", "Phone speaker", "Turn on Speaker in Settings on the PC"),
+    "phone-mic" to Triple("mic", "Phone microphone", "Turn on Microphone in Settings on the PC"),
+    "phone-camera" to Triple("phoneCamera", "Phone camera", "Turn on Webcam in Settings on the PC"),
+    "phone-camera-switch" to Triple("phoneCamera", "Switch camera", "Turn on Webcam in Settings on the PC"),
     "camera-access" to Triple("cameraAccess", "Camera", "Turn on Camera on/off in Settings on the PC"),
     "steam" to Triple("steam", "Steam", "Turn on Steam games in Settings on the PC"),
     "game-now" to Triple("steam", "Current game", "Turn on Steam games in Settings on the PC"),
@@ -600,6 +625,10 @@ internal fun DeviceWidget(deck: Deck, order: Int, place: Modifier, item: Placed,
         "audio-devices" -> AudioDevices(deck, order, place, cache, say)
         "panic-mute" -> Panic(deck, order, place, cache, say)
         "push-to-talk" -> Talk(deck, order, place, cache, say)
+        "phone-speaker" -> PhoneSwitch(deck, order, place, "Phone speaker", "Speaker", "speaker", "muted", PhoneIo.speaker, "Speaker on", "Speaker off", "On", "Off", "sound")
+        "phone-camera" -> PhoneSwitch(deck, order, place, "Phone camera", "Camera", "camera", "camera-off", PhoneIo.cam(), "Camera on", "Camera off", "On", "Off", "cam")
+        "phone-camera-switch" -> PhoneSwitch(deck, order, place, "Switch camera", "Switch", "flip", "flip", PhoneIo.camFront(), "Front camera", "Back camera", "Front", "Back", "cam:flip")
+        "phone-mic" -> PhoneSwitch(deck, order, place, "Phone microphone", "Mic", "mic", "mic-off", PhoneIo.mic(), "Mic on", "Mic off", "On", "Off", "mic")
         "camera-access" -> CameraAccess(deck, order, place, cache, say)
         "steam" -> SteamGames(deck, order, place, cache, say)
         "game-now" -> GameNow(deck, order, place, s)

@@ -1,0 +1,4 @@
+LIBRARY PhoneDeckCamera
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
