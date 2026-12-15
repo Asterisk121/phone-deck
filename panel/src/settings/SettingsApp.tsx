@@ -1753,8 +1753,24 @@ function SoundCard({ d, set }: SectionProps) {
     </section>
   );
 }
+const CABLE_SAID: Record<string, string> = {
+  opened: 'In the window that opened, press Install Driver. Then restart this PC to finish.',
+  declined: 'Windows was told no, so nothing was installed. Press the button again and choose Yes.',
+  download: 'VB-CABLE could not be downloaded. Check that the PC is online, or get it from vb-audio.com.',
+  untrusted: 'The download was not signed by VB-Audio, so it was not run. Get VB-CABLE from vb-audio.com.',
+  failed: 'The installer did not start. Get VB-CABLE from vb-audio.com.',
+};
 function MicCard({ d, set }: SectionProps) {
   const [cable, setCable] = useState<boolean | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [said, setSaid] = useState('');
+  const install = async () => {
+    setInstalling(true);
+    setSaid('');
+    const r = await api<{ result: string }>('POST', '/api/settings/mic/install');
+    setInstalling(false);
+    setSaid((r.status === 200 && CABLE_SAID[r.data.result]) || CABLE_SAID.failed!);
+  };
   useEffect(() => {
     const look = () => void api<{ cable: boolean }>('GET', '/api/settings/mic').then((r) => r.status === 200 && setCable(r.data.cable));
     look();
@@ -1764,9 +1780,15 @@ function MicCard({ d, set }: SectionProps) {
   return (
     <section className="card wide" data-card="mic" tabIndex={-1}>
       <h2>Phone as a microphone</h2>
-      <p className="help">Talk into the phone and this PC hears it. It needs VB-CABLE, a free audio device from VB-Audio. Download it from their site, run its setup as administrator and restart the PC.</p>
+      <p className="help">Talk into the phone and this PC hears it. It needs VB-CABLE, a free audio device from VB-Audio (they welcome donations).</p>
       {cable !== null && <div className="status-line"><Dot tone={cable ? 'good' : 'warn'} /><span>{cable ? 'VB-CABLE is on this PC.' : 'VB-CABLE is not on this PC yet.'}</span></div>}
-      {cable === false && <p className="help"><a href="https://vb-audio.com/Cable/" target="_blank" rel="noreferrer">Get VB-CABLE from vb-audio.com</a></p>}
+      {cable === false && (
+        <>
+          <p className="help">This downloads it from VB-Audio and opens their installer; Windows asks you first. <a href="https://vb-audio.com/Cable/" target="_blank" rel="noreferrer">About VB-CABLE</a></p>
+          <div className="row-btns"><button className="btn primary" disabled={installing} onClick={() => void install()}>{installing ? 'Downloading…' : 'Install VB-CABLE'}</button></div>
+          {said && <p className="help" role="status">{said}</p>}
+        </>
+      )}
       <Sw d={d} set={set} path="controls.mic" label="Let a phone be the microphone" help="Save and restart, then switch it on in the Phone Deck app’s settings, under Sound. In your call or recording app, pick CABLE Output as the microphone. With the speaker on too, use headphones on the phone or others hear an echo." />
     </section>
   );

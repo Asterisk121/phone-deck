@@ -8,6 +8,7 @@ import { AdbTunnel, adbCandidates, resolveAdb } from './adb.ts';
 import { ConfigStore } from './config.ts';
 import { CameraHub, findFfmpeg, screenArgs } from './cameras.ts';
 import { installFfmpeg } from './ffmpeg-install.ts';
+import { installCable } from './cable-install.ts';
 import { makeFitter, parseFit } from './display-fit.ts';
 import { cableFound, MicHub } from './mic.ts';
 import { SoundHub } from './sound.ts';
@@ -201,6 +202,7 @@ const agent = createAgent({
   displays: listDisplays,
   ffmpegFound: () => findFfmpeg(config.cameras?.path ?? undefined) !== null,
   ffmpegInstall: process.platform === 'win32' ? () => installFfmpeg() : undefined,
+  cableInstall: process.platform === 'win32' ? () => installCable() : undefined,
   driver: { state: () => driverState(join(import.meta.dirname, '..', '..')), install: () => installDriver(join(import.meta.dirname, '..', '..')) },
   screenInput: input,
   settings: { store, sessions: new SettingsSessions({ handoffFile: join(dataDir, 'settings-handoff.json') }), supervised, restart: () => { console.log('settings: restarting to apply the new configuration'); process.exit(75); }, pki: settingsPki, usb: () => (config.adb?.enabled === false ? null : { found: adbFound, ...(tunnel?.connected() ?? { phones: [] as string[], problem: '', waiting: [] }) }),

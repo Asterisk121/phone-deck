@@ -140,6 +140,13 @@ fun NativeSettings(data: JSONObject, talking: Boolean, ask: (String) -> Unit) {
                     }
                     "Sound" -> {
                         if (!data.isNull("sound")) Toggle(look, "Play this PC’s sound", "Comes out of this phone. The PC keeps playing too", data.optBoolean("sound")) { ask("sound") }
+                        if (!data.isNull("sound") && data.optBoolean("sound")) {
+                            // this phone's own level; the panel keeps it, so what is drawn here is only where it started
+                            var volume by remember { mutableFloatStateOf(data.optDouble("soundVolume", 1.0).toFloat().coerceIn(0f, 1f)) }
+                            Line(look, "Volume", null) {
+                                VolumeSlider(look, volume, Modifier.width(260.dp), {}) { volume = it; ask("vol:" + "%.2f".format(java.util.Locale.US, it)) }
+                            }
+                        }
                         if (data.optBoolean("mic")) Toggle(look, "Use as the PC’s microphone", "Stops when you leave the app. On the PC, pick CABLE Output", talking) { ask("mic") }
                     }
                     "About" -> {
