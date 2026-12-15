@@ -5,14 +5,14 @@ import type { State } from './api';
  * The Phone Deck app can draw the Home page itself (android NativeHome.kt). The panel stays in charge: it says when the
  * app's page may cover this one, and the app asks it to turn pages or open its sheets. Only what to show crosses over.
  */
-export const appHome = (window as unknown as { PhoneDeckHome?: { view: (json: string) => void; settings?: (json: string) => void; layoutPages?: () => boolean; overview?: () => boolean; pairing?: () => boolean; extras?: () => boolean; gameSides?: () => boolean; freePlace?: () => boolean; night?: () => boolean; banners?: () => boolean; screen?: () => boolean; wifi?: () => boolean; rest?: () => boolean; away?: (gone: boolean) => void; micOn?: () => boolean; toggleMic?: () => void } }).PhoneDeckHome;
+export const appHome = (window as unknown as { PhoneDeckHome?: { view: (json: string) => void; settings?: (json: string) => void; layoutPages?: () => boolean; overview?: () => boolean; pairing?: () => boolean; extras?: () => boolean; gameSides?: () => boolean; freePlace?: () => boolean; night?: () => boolean; banners?: () => boolean; screen?: () => boolean; wifi?: () => boolean; rest?: () => boolean; away?: (gone: boolean) => void; micOn?: () => boolean; toggleMic?: () => void; camOn?: () => boolean; toggleCam?: () => void; camFront?: () => boolean; flipCam?: () => void } }).PhoneDeckHome;
 
 /** the widgets the app can draw; a Home page with any other stays a web page */
 const NATIVE = ['clock', 'cpu', 'memory', 'gpu', 'network', 'phone-battery', 'power', 'sound', 'shortcuts',
   'cores', 'trends', 'drive', 'disks', 'uptime', 'wifi', 'battery', 'top-cpu', 'top-memory', 'ping', 'containers', 'gauge', 'stat',
   'weather', 'forecast', 'air', 'sun', 'moon', 'prayer', 'events', 'month', 'world', 'news', 'currency', 'crypto', 'messages', 'pushed', 'progress', 'countdown',
   'pomodoro', 'timer', 'stopwatch', 'breathing', 'notes', 'checklist', 'counter', 'stack',
-  'device-batteries', 'media', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk', 'phone-speaker', 'phone-mic', 'camera-access', 'steam', 'game-now', 'play-history', 'steam-friends'];
+  'device-batteries', 'media', 'now-playing', 'audio-devices', 'panic-mute', 'push-to-talk', 'phone-speaker', 'phone-mic', 'phone-camera', 'phone-camera-switch', 'camera-access', 'steam', 'game-now', 'play-history', 'steam-friends'];
 const DRAWN = new Set(NATIVE);
 /** one page per native widget, each showing it at every size; drawn only by the app */
 export const SIZE_PAGES = NATIVE.map((w) => `size:${w}`);

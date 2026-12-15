@@ -136,6 +136,8 @@ class MainActivity : ComponentActivity() {
         cam.start(PcClient(prefs.url, if (usb) key else null, tls))
     }
 
+    private fun flipCam() { prefs.cameraFront = !cam.front; cam.choose(prefs.cameraFront) }
+
     private fun toggleMic() {
         if (mic.on) mic.stop()
         else if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startMic()
@@ -158,7 +160,9 @@ class MainActivity : ComponentActivity() {
         keepAwake = prefs.keepAwake
         cam.front = prefs.cameraFront
         PhoneIo.mic = { mic.on }
-        PhoneIo.act = { if (it == "mic") toggleMic() else askPanel(it) }
+        PhoneIo.cam = { cam.on }
+        PhoneIo.camFront = { cam.front }
+        PhoneIo.act = { if (it == "mic") toggleMic() else if (it == "cam") toggleCam() else if (it == "cam:flip") flipCam() else askPanel(it) }
         StartWithPhone.handle(this, intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -405,6 +409,19 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun toggleMic() { main.post { this@MainActivity.toggleMic() } }
+
+        /** The phone's camera switch and its front/back choice, for the one-button widgets in the page. */
+        @JavascriptInterface
+        fun camOn() = cam.on
+
+        @JavascriptInterface
+        fun toggleCam() { main.post { this@MainActivity.toggleCam() } }
+
+        @JavascriptInterface
+        fun camFront() = cam.front
+
+        @JavascriptInterface
+        fun flipCam() { main.post { this@MainActivity.flipCam() } }
 
         /** Says this app can draw any of the owner's pages, not only Home. */
         @JavascriptInterface

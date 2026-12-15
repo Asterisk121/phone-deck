@@ -9,7 +9,7 @@ import { MessagesTile, PhoneBatteryTile, ProgressTile, TrendsTile } from './extr
 import { PageActive } from './active';
 import { HoldButton } from './HoldButton';
 import { NowPlayingTile, PanicTile, SoundDevicesTile, TalkTile } from './nowplaying';
-import { PhoneMicTile, PhoneSpeakerTile } from './phoneio';
+import { PhoneCameraSwitchTile, PhoneCameraTile, PhoneMicTile, PhoneSpeakerTile } from './phoneio';
 import { ChecklistTile, CountdownTile, CounterTile, ForecastTile, GaugeTile, MonthTile, MoonTile, StatChartTile, SunTile } from './pack';
 import { IconArrowDown, IconArrowUp, IconCheck, IconChevronLeft, IconChevronRight, IconClose, IconDrive, IconPause, IconPlay, IconMore, IconPower, IconWarning } from './icons';
 import { level, Meter, Tile, TileTitle } from './tiles';
@@ -207,6 +207,8 @@ const REGISTRY: Record<string, Render> = {
   'push-to-talk': (c, cls) => (c.state?.controls?.audio ? <TalkTile className={cls} onToast={c.onToast} /> : null),
   'phone-speaker': (c, cls) => (c.state?.controls?.sound && c.speaker ? <PhoneSpeakerTile className={cls} on={c.speaker.on} toggle={c.speaker.toggle} /> : null),
   'phone-mic': (c, cls) => (c.state?.controls?.mic ? <PhoneMicTile className={cls} shown /> : null),
+  'phone-camera': (c, cls) => (c.state?.controls?.phoneCamera ? <PhoneCameraTile className={cls} shown /> : null),
+  'phone-camera-switch': (c, cls) => (c.state?.controls?.phoneCamera ? <PhoneCameraSwitchTile className={cls} shown /> : null),
 };
 
 /**
@@ -253,6 +255,8 @@ const EMPTY: Record<string, [label: string, message: string]> = {
   'push-to-talk': ['Push to talk', 'Turn on Sound in Settings, PC actions.'],
   'phone-speaker': ['Phone speaker', 'Turn on Speaker in Settings, Phone.'],
   'phone-mic': ['Phone microphone', 'Turn on Microphone in Settings, Phone.'],
+  'phone-camera': ['Phone camera', 'Turn on Webcam in Settings, Phone.'],
+  'phone-camera-switch': ['Switch camera', 'Turn on Webcam in Settings, Phone.'],
   forecast: ['Forecast', 'No forecast yet. Add a weather location in Settings.'],
   sun: ['Sun', 'Add a weather location or prayer times in Settings.'],
 };
