@@ -2,6 +2,7 @@ import { buttonKeys, gameExtras, hasAntiCheat, type GamesConfig, type PlayHistor
 import type { Display } from './displays.ts';
 import type { DriverState, Installed } from './vdd.ts';
 import type { FfmpegInstalled } from './ffmpeg-install.ts';
+import type { CableInstalled } from './cable-install.ts';
 import { CHANNELS, RATE, type SoundHub } from './sound.ts';
 import type { MicHub } from './mic.ts';
 import { cleanEvents, type InputEvent } from './screen-input.ts';
@@ -84,6 +85,7 @@ export interface AgentOptions {
   /** whether the program that takes the screen's picture is there */
   ffmpegFound?: () => boolean;
   ffmpegInstall?: () => Promise<FfmpegInstalled>;
+  cableInstall?: () => Promise<CableInstalled>;
   /** the PC's displays, for choosing in Settings which one the phone shows */
   displays?: () => Promise<Display[]>;
   /** the bundled virtual display driver: whether it is there, and installing it */
@@ -901,6 +903,13 @@ export function createAgent(opts: AgentOptions): Agent {
       return [200, { result, driver: await opts.driver.state() }];
     }
     if (m === 'GET' && path === '/api/settings/mic') return [200, { cable: opts.mic ? await opts.mic.available() : await (opts.cableFound?.() ?? false) }];
+    if (m === 'POST' && path === '/api/settings/mic/install') {
+      if (!opts.cableInstall) throw new HttpError(404, 'there is nothing to install');
+      const { result, code } = await opts.cableInstall();
+      audit.record(p.id, 'cable.install', result === 'failed' ? `failed ${code}` : result);
+      if (result !== 'opened' && result !== 'declined') opts.reports?.add('error', 'pc', `VB-CABLE install: ${result}, code ${code}`);
+      return [200, { result }];
+    }
     if (m === 'GET' && path === '/api/settings/ffmpeg') return [200, { found: opts.ffmpegFound ? opts.ffmpegFound() : true }];
     if (m === 'POST' && path === '/api/settings/ffmpeg/install') {
       if (!opts.ffmpegInstall) throw new HttpError(404, 'there is nothing to install');

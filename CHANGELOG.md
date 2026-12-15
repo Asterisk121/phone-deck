@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-beta.13
+
+- Settings has an Install VB-CABLE button for the phone microphone
+- A volume slider for the PC's sound on the phone, in the app's settings under Sound
+
 ## 1.0.0-beta.12
 
 - The phone can play the PC's sound (turn it on in Settings on the PC)

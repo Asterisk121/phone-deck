@@ -122,7 +122,7 @@ function Switch({ label, help, checked, onChange }: { label: string; help?: stri
 }
 
 function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages = [], games = false, sound, about }: {
-  pages?: string[]; games?: boolean; sound?: [boolean, (on: boolean) => void]; about: About;
+  pages?: string[]; games?: boolean; sound?: [boolean, (on: boolean) => void, number, (v: number) => void]; about: About;
   s: Settings; set: (p: Partial<Settings>) => void; wake: ReturnType<typeof useWakeLock>; fs: ReturnType<typeof useFullscreen>; onUnpair?: () => void; onArrange?: () => void; onClose: () => void;
 }) {
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return [] as string[]; } }, []);
@@ -234,6 +234,7 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
             <>
               <h3>Sound</h3>
               <Switch label="Play this PC’s sound" help="Comes out of this phone. The PC keeps playing too" checked={sound[0]} onChange={sound[1]} />
+              {sound[0] && <label className="field-row"><span>Volume</span><input type="range" min={0} max={1} step={0.01} value={sound[2]} onChange={(e) => sound[3](Number(e.target.value))} /></label>}
             </>
           )}
           <h3>About</h3>
@@ -337,7 +338,7 @@ export function App() {
     if (settings.clockFace !== 'digital' || !settings.clock24 || settings.worldClocks.length) void saveDisplay({ clock24: settings.clock24, clockFace: settings.clockFace, worldClocks: settings.worldClocks });
   }, [state, settings]);
   const wake = useWakeLock();
-  const [hearing, setHearing] = usePcSound((why) => notify(why, true));
+  const [hearing, setHearing, hearVolume, setHearVolume] = usePcSound((why) => notify(why, true));
   const about = useAbout(showSettings);
   const hasSound = !!state?.controls?.sound;
   // In the Phone Deck app: keep this PC's wake address on the phone, so the app can wake the PC while it's off.
@@ -611,7 +612,7 @@ export function App() {
       })),
     } : showSettings ? {
       open: true, theme, s: view, games: !!state?.controls?.steam, pages: pages.map((p) => p.id),
-      wake: wake.supported, awake: wake.wanted, unpair: !certMode(), sound: hasSound ? hearing : null, mic: !!state?.controls?.mic,
+      wake: wake.supported, awake: wake.wanted, unpair: !certMode(), sound: hasSound ? hearing : null, soundVolume: hearVolume, mic: !!state?.controls?.mic,
       about: { pc: about.pc, said: about.said, action: about.action, busy: about.busy },
     // connecting, and a key the PC no longer accepts; an unreachable PC has the app's own clock screen
     } : appHome!.banners && (!certMode() || !!appHome!.wifi) && settings.nativeHome && banner && (authLost || (!stale && !state)) ? {
@@ -636,6 +637,7 @@ export function App() {
     else if (what.startsWith('theme:')) setTheme(what.slice(6));
     else if (what === 'wake') void wake.toggle();
     else if (what === 'sound') setHearing(!hearing);
+    else if (what.startsWith('vol:')) { const v = Number(what.slice(4)); if (Number.isFinite(v)) setHearVolume(v); }
     else if (what === 'about') about.press();
     else if (what === 'unpair' && !certMode()) unpair();
     else if (what === 'overview') setOverview(true);
@@ -801,7 +803,7 @@ export function App() {
           s={view} set={changeSettings} wake={wake} fs={fs} pages={pages.map((p) => p.id)} games={!!state?.controls?.steam}
           onArrange={PHONE_ARRANGE && state ? startEdit : undefined}
           onUnpair={!certMode() ? unpair : undefined}
-          sound={hasSound ? [hearing, setHearing] : undefined} about={about}
+          sound={hasSound ? [hearing, setHearing, hearVolume, setHearVolume] : undefined} about={about}
           onClose={() => setShowSettings(false)}
         />
       )}

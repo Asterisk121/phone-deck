@@ -1,16 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BASE, certMode, getKey } from './api';
 
 /**
  * Plays the PC's sound on this phone: 16-bit PCM as it arrives, scheduled a little ahead. It starts from a tap (browsers
  * allow sound only then) and is off again after a reload. `onTrouble` says why it stopped by itself.
  */
-export function usePcSound(onTrouble: (why: string) => void): [boolean, (on: boolean) => void] {
+const VOLUME_KEY = 'pd.pcSoundVolume';
+const savedVolume = () => { const v = Number(localStorage.getItem(VOLUME_KEY)); return localStorage.getItem(VOLUME_KEY) !== null && v >= 0 && v <= 1 ? v : 1; };
+
+export function usePcSound(onTrouble: (why: string) => void): [boolean, (on: boolean) => void, number, (v: number) => void] {
   const [audio, setAudio] = useState<AudioContext | null>(null);
+  const [volume, setVolumeState] = useState(savedVolume);
+  const gain = useRef<GainNode | null>(null);
+  // this phone's own level: the PC's volume and its speakers stay as they are
+  const setVolume = (v: number) => {
+    const level = Math.min(1, Math.max(0, v));
+    setVolumeState(level);
+    try { localStorage.setItem(VOLUME_KEY, String(level)); } catch { /* private mode: it just isn't kept */ }
+    if (gain.current) gain.current.gain.value = level;
+  };
 
   useEffect(() => {
     if (!audio) return;
     const ac = new AbortController();
+    const out = audio.createGain();
+    out.gain.value = savedVolume();
+    out.connect(audio.destination);
+    gain.current = out;
     const AHEAD = 0.12; // seconds kept queued, against Wi-Fi hiccups
     let at = 0;
     const play = async () => {
@@ -39,7 +55,7 @@ export function usePcSound(onTrouble: (why: string) => void): [boolean, (on: boo
         if (at > audio.currentTime + 4 * AHEAD) continue;
         const source = audio.createBufferSource();
         source.buffer = buffer;
-        source.connect(audio.destination);
+        source.connect(out);
         source.start(at);
         at += buffer.duration;
       }
@@ -59,12 +75,12 @@ export function usePcSound(onTrouble: (why: string) => void): [boolean, (on: boo
       setAudio(null);
       onTrouble(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Lost the sound from the PC');
     });
-    return () => { ac.abort(); void audio.close(); };
+    return () => { ac.abort(); gain.current = null; void audio.close(); };
   }, [audio]);
 
   return [audio !== null, (on) => {
     const next = on ? new AudioContext() : null;
     void next?.resume(); // from the app's own settings screen there is no tap on the page
     setAudio(next);
-  }];
+  }, volume, setVolume];
 }
