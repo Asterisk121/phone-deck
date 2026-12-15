@@ -116,6 +116,26 @@ class MainActivity : ComponentActivity() {
         if (allowed) startMic() else Toast.makeText(this, "Phone Deck may not use the microphone. Allow it in the phone’s app settings", Toast.LENGTH_LONG).show()
     }
 
+    private val cam = PhoneCam(this)
+    private val askCam = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) startCam() else Toast.makeText(this, "Phone Deck may not use the camera. Allow it in the phone’s app settings", Toast.LENGTH_LONG).show()
+    }
+
+    private fun toggleCam() {
+        if (cam.on) cam.stop()
+        else if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCam()
+        else askCam.launch(android.Manifest.permission.CAMERA)
+    }
+
+    private fun startCam() = web.evaluateJavascript("localStorage.getItem('phonebox.deviceKey')") { raw ->
+        val key = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
+        val usb = prefs.url.startsWith("http://127.0.0.1")
+        val tls = if (usb) null else WifiTls.factory(this, prefs) ?: return@evaluateJavascript
+        if (usb && key == null) return@evaluateJavascript
+        cam.front = prefs.cameraFront
+        cam.start(PcClient(prefs.url, if (usb) key else null, tls))
+    }
+
     private fun toggleMic() {
         if (mic.on) mic.stop()
         else if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startMic()
@@ -136,6 +156,7 @@ class MainActivity : ComponentActivity() {
         CrashNote.watch(this)
         prefs = Prefs(this)
         keepAwake = prefs.keepAwake
+        cam.front = prefs.cameraFront
         PhoneIo.mic = { mic.on }
         PhoneIo.act = { if (it == "mic") toggleMic() else askPanel(it) }
         StartWithPhone.handle(this, intent)
@@ -155,7 +176,7 @@ class MainActivity : ComponentActivity() {
                     if (data.optString("sheet") == "pages") NativePages(data) { askPanel(it) }
                     else if (data.optString("sheet") == "pair") NativePair(data, { startScan() }) { askPanel(it) }
                     else if (data.optString("sheet") == "notice") NativeNotice(data, { startScan() }) { askPanel(it) }
-                    else NativeSettings(data, mic.on, keepAwake) { if (it == "mic") toggleMic() else if (it == "awake") { keepAwake = !keepAwake; prefs.keepAwake = keepAwake; applyKeepOn() } else askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
+                    else NativeSettings(data, mic.on, cam.on, cam.front, keepAwake) { if (it == "mic") toggleMic() else if (it == "cam") toggleCam() else if (it == "cam:front" || it == "cam:back") { prefs.cameraFront = it == "cam:front"; cam.choose(it == "cam:front") } else if (it == "awake") { keepAwake = !keepAwake; prefs.keepAwake = keepAwake; applyKeepOn() } else askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
                 }
             }
         }
@@ -206,6 +227,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         resumed = false
         mic.stop() // the microphone is only ever on while the app is in front
+        cam.stop() // and so is the camera
         showHome()
         main.removeCallbacksAndMessages(null)
         ticker.removeCallbacksAndMessages(null)

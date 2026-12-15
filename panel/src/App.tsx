@@ -614,7 +614,7 @@ export function App() {
       })),
     } : showSettings ? {
       open: true, theme, s: view, games: !!state?.controls?.steam, pages: pages.map((p) => p.id),
-      wake: wake.supported, awake: wake.wanted, unpair: !certMode(), sound: hasSound ? hearing : null, soundVolume: hearVolume, mic: !!state?.controls?.mic,
+      wake: wake.supported, awake: wake.wanted, unpair: !certMode(), sound: hasSound ? hearing : null, soundVolume: hearVolume, mic: !!state?.controls?.mic, phoneCamera: !!state?.controls?.phoneCamera,
       about: { pc: about.pc, said: about.said, action: about.action, busy: about.busy },
     // connecting, and a key the PC no longer accepts; an unreachable PC has the app's own clock screen
     } : appHome!.banners && (!certMode() || !!appHome!.wifi) && settings.nativeHome && banner && (authLost || (!stale && !state)) ? {

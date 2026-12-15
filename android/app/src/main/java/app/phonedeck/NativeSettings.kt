@@ -51,13 +51,13 @@ private val CITY_ZONES = listOf("Asia/Kolkata@Chennai", "Asia/Kolkata@Mumbai", "
 private fun JSONArray?.strings() = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 
 @Composable
-fun NativeSettings(data: JSONObject, talking: Boolean, keepAwake: Boolean, ask: (String) -> Unit) {
+fun NativeSettings(data: JSONObject, talking: Boolean, filming: Boolean, frontCamera: Boolean, keepAwake: Boolean, ask: (String) -> Unit) {
     val theme = data.optString("theme", "graphite")
     val look = remember(theme) { lookOf(theme) }
     val s = data.optJSONObject("s") ?: JSONObject()
     val games = data.optBoolean("games")
     var section by remember { mutableStateOf("Look") }
-    val sections = listOfNotNull("Look", "Screen", "Sound".takeIf { !data.isNull("sound") || data.optBoolean("mic") }, "Games".takeIf { games }, "This phone")
+    val sections = listOfNotNull("Look", "Screen", "Sound".takeIf { !data.isNull("sound") || data.optBoolean("mic") }, "Camera".takeIf { data.optBoolean("phoneCamera") }, "Games".takeIf { games }, "This phone")
     fun set(key: String, value: Any) = ask("set:" + JSONObject().put(key, value))
     BackHandler { ask("settings-closed") }
 
@@ -128,6 +128,12 @@ fun NativeSettings(data: JSONObject, talking: Boolean, keepAwake: Boolean, ask: 
                             }
                         }
                         if (data.optBoolean("mic")) Toggle(look, "Use as the PC’s microphone", "Stops when you leave the app. On the PC, pick CABLE Output", talking) { ask("mic") }
+                    }
+                    "Camera" -> {
+                        Toggle(look, "Use as the PC’s camera", "Stops when you leave the app. On the PC, pick Phone Deck Camera", filming) { ask("cam") }
+                        Line(look, "Which camera", "You can change it while the camera is on") {
+                            Options(look, listOf("back" to "Back", "front" to "Front"), if (frontCamera) "front" else "back") { ask("cam:$it") }
+                        }
                     }
                     "Games" -> {
                         val pages = data.optJSONArray("pages").strings().filter { it != "game" }
