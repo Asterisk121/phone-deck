@@ -20,6 +20,8 @@ import { PageOverview } from './pack';
 const inApp = /\bPhoneDeckApp\//.test(navigator.userAgent);
 import { IDLE_CHOICES, inNightWindow, NIGHT_MAX, NIGHT_MIN, useSettings, validZone, CITY_ZONES, zoneCity, type Settings } from './settings';
 import { Breathing, Notes, Pomodoro, Stopwatch, Timer } from './tools';
+import { useAbout, type About } from './about';
+import { usePcSound } from './sound';
 import { useFullscreen, useFullscreenGate, useWakeLock } from './wakelock';
 import { canVibrate, confirmed, setHaptics, tick } from './haptics';
 import { evenRows, FitRows, HomePage, InfoPage, SystemPage, useFit } from './widgets';
@@ -119,8 +121,8 @@ function Switch({ label, help, checked, onChange }: { label: string; help?: stri
   );
 }
 
-function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages = [], games = false }: {
-  pages?: string[]; games?: boolean;
+function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages = [], games = false, sound, about }: {
+  pages?: string[]; games?: boolean; sound?: [boolean, (on: boolean) => void]; about: About;
   s: Settings; set: (p: Partial<Settings>) => void; wake: ReturnType<typeof useWakeLock>; fs: ReturnType<typeof useFullscreen>; onUnpair?: () => void; onArrange?: () => void; onClose: () => void;
 }) {
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return [] as string[]; } }, []);
@@ -228,6 +230,16 @@ function SettingsSheet({ s, set, wake, fs, onUnpair, onArrange, onClose, pages =
               <label className="field-row"><span>Clock brightness</span><input type="range" min={NIGHT_MIN} max={NIGHT_MAX} step={0.01} value={s.nightLevel} onChange={(e) => set({ nightLevel: Number(e.target.value) })} /></label>
             </>
           )}
+          {sound && (
+            <>
+              <h3>Sound</h3>
+              <Switch label="Play this PC’s sound" help="Comes out of this phone. The PC keeps playing too" checked={sound[0]} onChange={sound[1]} />
+            </>
+          )}
+          <h3>About</h3>
+          <p className="about-line">{about.pc ? `Phone Deck ${about.pc} on the PC` : 'Phone Deck'}</p>
+          {about.action && <button className="btn" disabled={about.busy} onClick={about.press}>{about.action === 'update' ? 'Update' : 'Check for updates'}</button>}
+          {about.said && <p className="about-line" role="status">{about.said}</p>}
         </section>
       </div>
       <div className="foot"><button className="btn primary" onClick={onClose}>Done</button></div>
@@ -325,6 +337,9 @@ export function App() {
     if (settings.clockFace !== 'digital' || !settings.clock24 || settings.worldClocks.length) void saveDisplay({ clock24: settings.clock24, clockFace: settings.clockFace, worldClocks: settings.worldClocks });
   }, [state, settings]);
   const wake = useWakeLock();
+  const [hearing, setHearing] = usePcSound((why) => notify(why, true));
+  const about = useAbout(showSettings);
+  const hasSound = !!state?.controls?.sound;
   // In the Phone Deck app: keep this PC's wake address on the phone, so the app can wake the PC while it's off.
   // The app reads it from this page's own storage; the page can't call into the app.
   useEffect(() => {
@@ -596,7 +611,8 @@ export function App() {
       })),
     } : showSettings ? {
       open: true, theme, s: view, games: !!state?.controls?.steam, pages: pages.map((p) => p.id),
-      wake: wake.supported, awake: wake.wanted, unpair: !certMode(),
+      wake: wake.supported, awake: wake.wanted, unpair: !certMode(), sound: hasSound ? hearing : null, mic: !!state?.controls?.mic,
+      about: { pc: about.pc, said: about.said, action: about.action, busy: about.busy },
     // connecting, and a key the PC no longer accepts; an unreachable PC has the app's own clock screen
     } : appHome!.banners && (!certMode() || !!appHome!.wifi) && settings.nativeHome && banner && (authLost || (!stale && !state)) ? {
       open: true, sheet: 'notice', theme: document.documentElement.dataset.theme ?? 'graphite', text: banner.text, again: authLost && !certMode(), scan: authLost && certMode(),
@@ -619,6 +635,8 @@ export function App() {
     else if (what.startsWith('set:')) { setWakeUntil(Date.now() + 30_000); changeSettings(JSON.parse(what.slice(4))); }
     else if (what.startsWith('theme:')) setTheme(what.slice(6));
     else if (what === 'wake') void wake.toggle();
+    else if (what === 'sound') setHearing(!hearing);
+    else if (what === 'about') about.press();
     else if (what === 'unpair' && !certMode()) unpair();
     else if (what === 'overview') setOverview(true);
     else if (what === 'home' && pages[0]) go(pages[0].id);
@@ -783,6 +801,7 @@ export function App() {
           s={view} set={changeSettings} wake={wake} fs={fs} pages={pages.map((p) => p.id)} games={!!state?.controls?.steam}
           onArrange={PHONE_ARRANGE && state ? startEdit : undefined}
           onUnpair={!certMode() ? unpair : undefined}
+          sound={hasSound ? [hearing, setHearing] : undefined} about={about}
           onClose={() => setShowSettings(false)}
         />
       )}

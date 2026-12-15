@@ -461,7 +461,7 @@ h1, h2, h3, .card > h2, .lay-panel h3, .w-head h2 { font-weight: 600; }
 
 /* first-run helpers: get adb, allow the Wi-Fi port */
 .getadb { margin: 12px 0 4px; }
-.getadb a, .status-line a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.getadb a, .status-line a, .card .help a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .warnline .row-btns { margin-top: 8px; }
 
 /* pairing QR codes for the Android app: dark modules on paper, so any camera reads them */

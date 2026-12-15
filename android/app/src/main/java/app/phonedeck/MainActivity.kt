@@ -28,6 +28,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceResponse
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -107,6 +108,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private val updater = Updater(this)
+    private val mic = PhoneMic(this)
+    private val askMic = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) startMic() else Toast.makeText(this, "Phone Deck may not use the microphone. Allow it in the phone’s app settings", Toast.LENGTH_LONG).show()
+    }
+
+    private fun toggleMic() {
+        if (mic.on) mic.stop()
+        else if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startMic()
+        else askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
+
+    /** over the cable the page's key opens the PC; over Wi-Fi this phone's certificate does */
+    private fun startMic() = web.evaluateJavascript("localStorage.getItem('phonebox.deviceKey')") { raw ->
+        val key = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
+        val usb = prefs.url.startsWith("http://127.0.0.1")
+        val tls = if (usb) null else WifiTls.factory(this, prefs) ?: return@evaluateJavascript
+        if (usb && key == null) return@evaluateJavascript
+        mic.start(PcClient(prefs.url, if (usb) key else null, tls))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,7 +149,7 @@ class MainActivity : ComponentActivity() {
                     if (data.optString("sheet") == "pages") NativePages(data) { askPanel(it) }
                     else if (data.optString("sheet") == "pair") NativePair(data, { startScan() }) { askPanel(it) }
                     else if (data.optString("sheet") == "notice") NativeNotice(data, { startScan() }) { askPanel(it) }
-                    else NativeSettings(data) { askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
+                    else NativeSettings(data, mic.on) { if (it == "mic") toggleMic() else askPanel(it); if (it.startsWith("set:")) ticker.postDelayed({ readPanelPrefs() }, 500L) }
                 }
             }
         }
@@ -179,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         resumed = false
+        mic.stop() // the microphone is only ever on while the app is in front
         showHome()
         main.removeCallbacksAndMessages(null)
         ticker.removeCallbacksAndMessages(null)
@@ -233,6 +254,8 @@ class MainActivity : ComponentActivity() {
             safeBrowsingEnabled = false // the only page is on the PC; nothing to send to Google
         }
         settings.userAgentString = settings.userAgentString + " PhoneDeckApp/" + BuildConfig.VERSION_NAME
+        // the switch for the PC's sound is in the app's own settings, so the page gets no tap of its own
+        settings.mediaPlaybackRequiresUserGesture = false
         isHapticFeedbackEnabled = true
         overScrollMode = View.OVER_SCROLL_NEVER
         webViewClient = PanelClient()

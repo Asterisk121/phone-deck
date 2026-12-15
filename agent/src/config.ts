@@ -389,7 +389,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
     if (!isObj(input.controls)) p.err('controls', 'must be an object');
     else {
       const c = input.controls;
-      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam', 'gameKeys', 'fps', 'screen', 'screenInput', 'screenMain', 'screenDisplay'], 'controls', p);
+      onlyKeys(c, ['media', 'kill', 'audio', 'nowPlaying', 'audioDevices', 'cameraAccess', 'docker', 'power', 'steam', 'gameKeys', 'fps', 'screen', 'screenInput', 'screenMain', 'screenDisplay', 'sound', 'mic'], 'controls', p);
       let kill: ControlsConfig['kill'];
       if (c.kill !== undefined) {
         if (!isObj(c.kill)) p.err('controls.kill', 'must be an object');
@@ -429,7 +429,7 @@ export function validateConfig(input: unknown, ctx: { mainPort: number }): Valid
           power = clean({ enabled: bool(c.power.enabled, 'controls.power.enabled', p), actions });
         }
       }
-      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), screen: bool(c.screen, 'controls.screen', p), screenInput: bool(c.screenInput, 'controls.screenInput', p), screenMain: bool(c.screenMain, 'controls.screenMain', p), screenDisplay: typeof c.screenDisplay === 'string' && DISPLAY_NAME.test(c.screenDisplay) ? c.screenDisplay : undefined, docker: dockerCtl, power });
+      out.controls = clean({ media: bool(c.media, 'controls.media', p), kill, audio: bool(c.audio, 'controls.audio', p), nowPlaying: bool(c.nowPlaying, 'controls.nowPlaying', p), audioDevices: bool(c.audioDevices, 'controls.audioDevices', p), cameraAccess: bool(c.cameraAccess, 'controls.cameraAccess', p), steam: bool(c.steam, 'controls.steam', p), gameKeys: bool(c.gameKeys, 'controls.gameKeys', p), fps: bool(c.fps, 'controls.fps', p), screen: bool(c.screen, 'controls.screen', p), screenInput: bool(c.screenInput, 'controls.screenInput', p), screenMain: bool(c.screenMain, 'controls.screenMain', p), screenDisplay: typeof c.screenDisplay === 'string' && DISPLAY_NAME.test(c.screenDisplay) ? c.screenDisplay : undefined, docker: dockerCtl, power, sound: bool(c.sound, 'controls.sound', p), mic: bool(c.mic, 'controls.mic', p) });
     }
   }
 
@@ -611,7 +611,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^wifi\.(enabled|bind|port)$/, () => true],
     [/^adb\.path$/, () => true],
     [/^stats\.docker\.(enabled|command)$/, (n) => n !== false],
-    [/^controls\.(audio|nowPlaying|audioDevices|cameraAccess|steam|gameKeys|screen|screenInput|screenMain)$/, (n) => n === true],
+    [/^controls\.(audio|nowPlaying|audioDevices|cameraAccess|steam|gameKeys|screen|screenInput|screenMain|sound|mic)$/, (n) => n === true],
     [/^games\.per\.\d+\.(input|fps)$/, (n) => n === true],
     [/^games\.(custom|others)$/, (n) => Array.isArray(n) && n.length > 0],
     [/^controls\.docker\.enabled$/, (n) => n === true],
@@ -623,7 +623,7 @@ export function describeChanges(before: AppConfig, after: AppConfig): Change[] {
     [/^stats\.deviceBatteries$/, (n) => n === true],
     [/^cameras\.path$/, () => true],
   ];
-  const NICE: Record<string, string> = { 'updates.auto': 'install new versions by itself', 'controls.screenMain': 'let the phone see the MAIN screen when Windows has only one display', 'wifi.wake': 'let phones wake this PC', 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks', 'display.shortcutLook': 'shortcut buttons' };
+  const NICE: Record<string, string> = { 'controls.sound': 'let phones hear this PC', 'controls.mic': 'let a phone be the microphone', 'updates.auto': 'install new versions by itself', 'controls.screenMain': 'let the phone see the MAIN screen when Windows has only one display', 'wifi.wake': 'let phones wake this PC', 'display.clock24': '24-hour time', 'display.clockFace': 'clock face', 'display.worldClocks': 'world clocks', 'display.shortcutLook': 'shortcut buttons' };
   for (const area of ['controls', 'wifi', 'adb', 'stats', 'feeds', 'display', 'games', 'updates'] as const) {
     const b = flat(before[area] ?? {}, area);
     const a = flat(after[area] ?? {}, area);

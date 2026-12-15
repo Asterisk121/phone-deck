@@ -57,6 +57,18 @@ class PcClient(private val base: String, private val key: String?, private val t
         if (key != null && tls == null) it.setRequestProperty("Authorization", "Bearer $key")
     }
 
+    /** A request whose body is written as it happens: the phone's microphone. */
+    fun upload(path: String): HttpURLConnection = open(path).also {
+        it.connectTimeout = 3_000
+        it.readTimeout = 8_000
+        it.instanceFollowRedirects = false
+        it.useCaches = false
+        it.requestMethod = "POST"
+        it.doOutput = true
+        it.setChunkedStreamingMode(1920)
+        it.setRequestProperty("Content-Type", "application/octet-stream")
+    }
+
     // Answers are read to the end and the connection is not dropped, so the next request reuses it: over Wi-Fi that
     // saves a certificate handshake every time. Only a picture stream, which has no end, is cut off.
     fun state(): PcReply = runCatching {

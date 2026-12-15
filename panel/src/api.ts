@@ -1,5 +1,5 @@
 // Served by the agent in production (same origin); the Vite dev server talks to it cross-origin.
-const BASE = import.meta.env.DEV ? 'http://127.0.0.1:8765' : '';
+export const BASE = import.meta.env.DEV ? 'http://127.0.0.1:8765' : '';
 const KEY = 'phonebox.deviceKey';
 
 /** The Settings page shows this panel in a frame as a live preview: it reads with the Settings sign-in and never acts. */
@@ -38,7 +38,7 @@ export interface State {
   /** the Steam game running on the PC, when Steam games are turned on */
   game?: { id: number; name: string; since: number; size?: number; lastPlayed?: number; playtime?: number; input?: boolean; buttons?: { id: string; label: string }[]; alerts?: { temp?: number; fps?: number }; fps?: { status: 'off' | 'blocked' | 'missing' | 'no-permission' | 'waiting' | 'live'; fps?: number; low1?: number; frameMs?: number } };
   /** which actions on the PC the agent has been configured to allow */
-  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; screen?: boolean; screenInput?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
+  controls?: { media: boolean; kill: boolean; audio?: boolean; nowPlaying?: boolean; audioDevices?: boolean; cameraAccess?: boolean; steam?: boolean; screen?: boolean; screenInput?: boolean; sound?: boolean; mic?: boolean; gameKeys?: boolean; docker?: boolean; power?: string[] };
   /** battery levels of connected Bluetooth devices (headphones, mouse, ...) */
   deviceBatteries?: { name: string; percent: number }[];
   /** live cameras the agent can show; names only */
@@ -317,6 +317,12 @@ export async function dockerAction(name: string, action: 'start' | 'stop' | 'res
   return first.data.error ?? 'failed';
 }
 
+/** The phone's screen size, for the PC to give its virtual display the same shape. Only from a phone, not the preview. */
+const phoneShape = () => {
+  if (PREVIEW || !window.matchMedia('(pointer: coarse)').matches || innerWidth <= innerHeight) return '';
+  return `?fit=${Math.round(innerWidth * devicePixelRatio)}x${Math.round(innerHeight * devicePixelRatio)}`;
+};
+
 /**
  * Opens a camera and calls `onFrame` with a picture URL for every frame until `signal` aborts.
  * The agent sends a multipart stream of JPEGs; they are cut out by their start and end markers.
@@ -328,7 +334,7 @@ export async function watchCamera(id: string, onFrame: (url: string) => void, si
   if (!cert && !key) return 'unavailable';
   let res: Response;
   try {
-    res = await fetch(id === '@screen' ? `${BASE}/api/screen/stream` : `${BASE}/api/camera/${encodeURIComponent(id)}/stream`, {
+    res = await fetch(id === '@screen' ? `${BASE}/api/screen/stream${phoneShape()}` : `${BASE}/api/camera/${encodeURIComponent(id)}/stream`, {
       headers: !cert && key ? { Authorization: `Bearer ${key}` } : {},
       cache: 'no-store',
       credentials: cert ? 'same-origin' : 'omit',
@@ -377,3 +383,8 @@ export async function watchCamera(id: string, onFrame: (url: string) => void, si
 export async function saveLayout(layout: Layout): Promise<boolean> {
   return (await call("/api/layout", { method: "POST", body: { layout } })).status === 200;
 }
+
+/** What the phone's About section shows, and its two buttons. */
+export const getAbout = () => call<{ version: string; updates: boolean; install: boolean }>('/api/about');
+export const checkAbout = () => call<{ latest?: string; newer?: boolean; error?: string }>('/api/about/check', { method: 'POST', body: {} });
+export const installAbout = () => call<{ status?: string; version?: string; error?: string }>('/api/about/install', { method: 'POST', body: {} });

@@ -51,13 +51,13 @@ private val CITY_ZONES = listOf("Asia/Kolkata@Chennai", "Asia/Kolkata@Mumbai", "
 private fun JSONArray?.strings() = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 
 @Composable
-fun NativeSettings(data: JSONObject, ask: (String) -> Unit) {
+fun NativeSettings(data: JSONObject, talking: Boolean, ask: (String) -> Unit) {
     val theme = data.optString("theme", "graphite")
     val look = remember(theme) { lookOf(theme) }
     val s = data.optJSONObject("s") ?: JSONObject()
     val games = data.optBoolean("games")
     var section by remember { mutableStateOf("Style") }
-    val sections = listOfNotNull("Style", "Screen", "Clock", "Night", "Games".takeIf { games }, "This phone".takeIf { data.optBoolean("unpair") })
+    val sections = listOfNotNull("Style", "Screen", "Clock", "Night", "Games".takeIf { games }, "This phone".takeIf { data.optBoolean("unpair") }, "Sound".takeIf { !data.isNull("sound") || data.optBoolean("mic") }, "About".takeIf { data.has("about") })
     fun set(key: String, value: Any) = ask("set:" + JSONObject().put(key, value))
     BackHandler { ask("settings-closed") }
 
@@ -136,6 +136,20 @@ fun NativeSettings(data: JSONObject, ask: (String) -> Unit) {
                         }
                         Line(look, "Break reminder", "After this much play") {
                             Options(look, listOf(0 to "Off", 60 to "1 h", 90 to "1.5 h", 120 to "2 h", 180 to "3 h"), s.optInt("breakEvery")) { set("breakEvery", it) }
+                        }
+                    }
+                    "Sound" -> {
+                        if (!data.isNull("sound")) Toggle(look, "Play this PC’s sound", "Comes out of this phone. The PC keeps playing too", data.optBoolean("sound")) { ask("sound") }
+                        if (data.optBoolean("mic")) Toggle(look, "Use as the PC’s microphone", "Stops when you leave the app. On the PC, pick CABLE Output", talking) { ask("mic") }
+                    }
+                    "About" -> {
+                        val about = data.optJSONObject("about") ?: JSONObject()
+                        Line(look, "App on this phone", BuildConfig.VERSION_NAME) {}
+                        Line(look, "Phone Deck on the PC", about.optString("pc").ifEmpty { "Asking the PC" }) {}
+                        val action = if (about.isNull("action")) "" else about.optString("action")
+                        if (action.isNotEmpty()) Line(look, "Updates", about.optString("said").ifEmpty { "Installs on the PC; this app follows it" }) {
+                            val label = if (about.optBoolean("busy")) "Working…" else if (action == "update") "Update" else "Check"
+                            Press(label, look, theme, primary = action == "update") { ask("about") }
                         }
                     }
                     "This phone" -> {
