@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-beta.14
+
+- Phone as a webcam is now one button in Settings that opens the Windows page for it
+
 ## 1.0.0-beta.13
 
 - Settings has an Install VB-CABLE button for the phone microphone

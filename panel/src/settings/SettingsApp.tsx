@@ -1793,24 +1793,19 @@ function MicCard({ d, set }: SectionProps) {
     </section>
   );
 }
-/** Windows and Android can both already do this, and as a real webcam every app sees, so Phone Deck only points the way. */
+/** Windows can already do this, and as a real webcam every app sees, so Phone Deck only opens the page where it is switched on. */
 function CameraCard() {
+  const [said, setSaid] = useState('');
+  const open = async () => {
+    const r = await api<{ opened: boolean }>('POST', '/api/settings/camera/open');
+    setSaid(r.status === 200 && r.data.opened ? 'Turn on “Use as a connected camera” for your phone.' : 'Windows could not open that page. Open Windows Settings › Bluetooth & devices › Mobile devices yourself.');
+  };
   return (
     <section className="card wide" data-card="camera" tabIndex={-1}>
       <h2>Phone as a webcam</h2>
-      <p className="help">Windows and Android can already do this, so there is nothing to switch on in Phone Deck. Pick the way that suits the phone.</p>
-      <h3 className="gh">Over Wi-Fi, with Windows 11 (Android 10 or later)</h3>
-      <ol className="howto">
-        <li>On this PC, open Windows <b>Settings › Bluetooth &amp; devices › Mobile devices</b> and choose <b>Manage devices</b>.</li>
-        <li>Add your phone if it is not there. It uses the <b>Link to Windows</b> app, and both need to be on the same Wi-Fi.</li>
-        <li>Turn on <b>Use as a connected camera</b>. In your call app, pick the phone as the camera.</li>
-      </ol>
-      <h3 className="gh">With the USB cable (some phones, Android 14 or later)</h3>
-      <ol className="howto">
-        <li>Plug in the phone and tap the USB notification on it.</li>
-        <li>If there is a <b>Webcam</b> choice, pick it. Google Pixel phones have it; many others do not.</li>
-      </ol>
-      <p className="help">While the phone is a webcam over USB, Phone Deck’s cable connection may drop until you switch back.</p>
+      <p className="help">Windows 11 can use your phone’s camera as a webcam over Wi-Fi, in every app. The phone needs Android 10 or later and the Link to Windows app.</p>
+      <div className="row-btns"><button className="btn primary" onClick={() => void open()}>Set up the phone camera</button></div>
+      {said && <p className="help" role="status">{said}</p>}
     </section>
   );
 }

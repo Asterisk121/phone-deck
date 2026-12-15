@@ -86,6 +86,7 @@ export interface AgentOptions {
   ffmpegFound?: () => boolean;
   ffmpegInstall?: () => Promise<FfmpegInstalled>;
   cableInstall?: () => Promise<CableInstalled>;
+  openCameraSettings?: () => Promise<boolean>;
   /** the PC's displays, for choosing in Settings which one the phone shows */
   displays?: () => Promise<Display[]>;
   /** the bundled virtual display driver: whether it is there, and installing it */
@@ -909,6 +910,12 @@ export function createAgent(opts: AgentOptions): Agent {
       audit.record(p.id, 'cable.install', result === 'failed' ? `failed ${code}` : result);
       if (result !== 'opened' && result !== 'declined') opts.reports?.add('error', 'pc', `VB-CABLE install: ${result}, code ${code}`);
       return [200, { result }];
+    }
+    if (m === 'POST' && path === '/api/settings/camera/open') {
+      if (!opts.openCameraSettings) throw new HttpError(404, 'there is nothing to open');
+      const opened = await opts.openCameraSettings();
+      audit.record(p.id, 'camera.open', opened ? 'opened' : 'failed');
+      return [200, { opened }];
     }
     if (m === 'GET' && path === '/api/settings/ffmpeg') return [200, { found: opts.ffmpegFound ? opts.ffmpegFound() : true }];
     if (m === 'POST' && path === '/api/settings/ffmpeg/install') {
