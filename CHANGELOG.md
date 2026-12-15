@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-beta.21
+
+- Your phone's camera as a webcam on the PC (Windows 11): add Phone Deck Camera in Settings, Phone, Webcam, switch it on in the phone's settings, then pick it in any app. It works over the cable and over Wi-Fi, and you can switch between the front and back camera while it runs
+- Two new one-button widgets: Phone camera and Switch camera
+- While no phone is sending, the camera shows a "Waiting for your phone" picture
+
 ## 1.0.0-beta.17
 
 - New one-button widgets: Phone speaker and Phone microphone. The Sound widget can move this phone's volume while the speaker is on (a PC / Phone switch beside the slider)
