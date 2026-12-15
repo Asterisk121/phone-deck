@@ -977,6 +977,12 @@ internal fun Icon(icon: String, ink: Long, name: String, side: Int) {
                 box(3f, 7f, 13f, 10f, 2f); line(16f, 10f, 21f, 7f); line(21f, 7f, 21f, 17f); line(21f, 17f, 16f, 14f)
                 if (icon == "camera-off") line(3f, 3f, 21f, 21f)
             }
+            // two arrows chasing each other round a dot: turn to the other camera
+            "flip" -> {
+                arc(200f, 140f, 4f, 4f, 16f); line(19.5f, 9.3f, 19.5f, 4.5f); line(19.5f, 9.3f, 14.7f, 9.5f)
+                arc(20f, 140f, 4f, 4f, 16f); line(4.5f, 14.7f, 4.5f, 19.5f); line(4.5f, 14.7f, 9.3f, 14.5f)
+                drawCircle(colour, 2.2f * u, Offset(12f * u, 12f * u))
+            }
             "monitor" -> { box(3f, 4f, 18f, 12f, 2f); line(8f, 20f, 16f, 20f); line(12f, 16f, 12f, 20f) }
             "games" -> listOf(4f to 4f, 14f to 4f, 4f to 14f, 14f to 14f).forEach { (x, y) -> box(x, y, 6f, 6f, 1.5f) }
             // the game page's own buttons

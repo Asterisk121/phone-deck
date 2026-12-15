@@ -627,7 +627,7 @@ internal fun DeviceWidget(deck: Deck, order: Int, place: Modifier, item: Placed,
         "push-to-talk" -> Talk(deck, order, place, cache, say)
         "phone-speaker" -> PhoneSwitch(deck, order, place, "Phone speaker", "Speaker", "speaker", "muted", PhoneIo.speaker, "Speaker on", "Speaker off", "On", "Off", "sound")
         "phone-camera" -> PhoneSwitch(deck, order, place, "Phone camera", "Camera", "camera", "camera-off", PhoneIo.cam(), "Camera on", "Camera off", "On", "Off", "cam")
-        "phone-camera-switch" -> PhoneSwitch(deck, order, place, "Switch camera", "Camera", "camera", "camera", PhoneIo.camFront(), "Front camera", "Back camera", "Front", "Back", "cam:flip")
+        "phone-camera-switch" -> PhoneSwitch(deck, order, place, "Switch camera", "Switch", "flip", "flip", PhoneIo.camFront(), "Front camera", "Back camera", "Front", "Back", "cam:flip")
         "phone-mic" -> PhoneSwitch(deck, order, place, "Phone microphone", "Mic", "mic", "mic-off", PhoneIo.mic(), "Mic on", "Mic off", "On", "Off", "mic")
         "camera-access" -> CameraAccess(deck, order, place, cache, say)
         "steam" -> SteamGames(deck, order, place, cache, say)

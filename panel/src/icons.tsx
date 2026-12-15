@@ -102,6 +102,7 @@ export const IconStopwatch = (p: P) => <Svg {...p}><circle cx="12" cy="14" r="7"
 export const IconBreath = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="8" /></Svg>;
 export const IconNote = (p: P) => <Svg {...p}><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></Svg>;
 export const IconCamera = (p: P) => <Svg {...p}><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></Svg>;
+export const IconFlipCamera = (p: P) => <Svg {...p}><path d="M4.5 11a7.5 7.5 0 0 1 14-3.5M19.5 4.5v3.5H16M19.5 13a7.5 7.5 0 0 1-14 3.5M4.5 19.5V16H8" /><circle cx="12" cy="12" r="2" /></Svg>;
 export const IconCameraOff = (p: P) => <Svg {...p}><path d="M9 6h6.5L17 8h3v11H8M4 8h1.5M4 8v11h2" /><path d="M3 3l18 18" /></Svg>;
 export const IconBluetooth = (p: P) => <Svg {...p}><path d="M7 7l10 10-5 4V3l5 4L7 17" /></Svg>;
 export const IconBox = (p: P) => <Svg {...p}><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></Svg>;

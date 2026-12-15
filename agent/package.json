@@ -1,6 +1,6 @@
 {
   "name": "phonebox-safe-agent",
-  "version": "1.0.0-beta.20",
+  "version": "1.0.0-beta.21",
   "private": true,
   "releases": "Asterisk121/phone-deck",
   "reports": "https://phone-deck-reports.phonedeck-app.workers.dev/report",

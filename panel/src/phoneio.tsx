@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { IconCamera, IconCameraOff, IconMic, IconMicOff, IconMute, IconVolUp } from './icons';
+import { IconCamera, IconCameraOff, IconFlipCamera, IconMic, IconMicOff, IconMute, IconVolUp } from './icons';
 import { appHome } from './nativehome';
 import { Tile } from './tiles';
 
@@ -74,7 +74,7 @@ export function PhoneCameraSwitchTile({ className = '', shown }: { className?: s
   return (
     <Tile label="Switch camera" live={false} className={`panic ${className}`}>
       <button className="big-key" disabled={!can} aria-label={!can ? 'Only in the Phone Deck app' : front ? 'Front camera. Tap for the back camera.' : 'Back camera. Tap for the front camera.'} onClick={press}>
-        <IconCamera size={26} /><span className="w">{!can ? 'App only' : front ? 'Front camera' : 'Back camera'}</span><span className="s" aria-hidden="true">{!can ? 'App' : front ? 'Front' : 'Back'}</span>
+        <IconFlipCamera size={26} /><span className="w">{!can ? 'App only' : front ? 'Front camera' : 'Back camera'}</span><span className="s" aria-hidden="true">{!can ? 'App' : front ? 'Front' : 'Back'}</span>
       </button>
     </Tile>
   );
