@@ -106,6 +106,8 @@ export const WIDGETS: WidgetMeta[] = [
   { id: 'audio-devices', title: 'Audio devices', blurb: 'Switch speakers, headphones and mic', page: 'devices', size: 's', optional: true, needs: { tab: 'controls', text: 'Turn on Switch sound devices under PC actions', test: (c) => !!c.controls?.audioDevices } },
   { id: 'panic-mute', title: 'Panic mute', blurb: 'One tap mutes speakers and mic', page: 'devices', size: 't', optional: true, needs: { tab: 'controls', text: 'Turn on Sound under PC actions', test: (c) => !!c.controls?.audio } },
   { id: 'push-to-talk', title: 'Push to talk', blurb: 'Hold to open the mic', page: 'devices', size: 't', optional: true, needs: { tab: 'controls', text: 'Turn on Sound under PC actions', test: (c) => !!c.controls?.audio } },
+  { id: 'phone-speaker', title: 'Phone speaker', blurb: 'One tap: play the PC’s sound on this phone', page: 'devices', size: 't', optional: true, needs: { tab: 'phone', text: 'Turn on Speaker under Phone', test: (c) => !!c.controls?.sound } },
+  { id: 'phone-mic', title: 'Phone microphone', blurb: 'One tap: use this phone as the PC’s microphone', page: 'devices', size: 't', optional: true, needs: { tab: 'phone', text: 'Turn on Microphone under Phone', test: (c) => !!c.controls?.mic } },
   { id: 'stack', title: 'Smart Stack', blurb: 'Several widgets taking turns in one slot', page: 'home', size: 's', optional: true, options: [
     ...[1, 2, 3, 4, 5, 6].map((n): OptionDef => ({ key: `slot${n}`, label: `Widget ${n}`, kind: 'choice', choices: [['', n === 1 ? 'Automatic' : 'None'], ...STACKABLE] })),
     { key: 'secs', label: 'Seconds each', kind: 'number', min: 5, max: 120, help: 'Leave empty for 10.' },

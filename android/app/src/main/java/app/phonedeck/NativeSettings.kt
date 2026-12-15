@@ -51,13 +51,13 @@ private val CITY_ZONES = listOf("Asia/Kolkata@Chennai", "Asia/Kolkata@Mumbai", "
 private fun JSONArray?.strings() = if (this == null) emptyList() else (0 until length()).map { optString(it) }
 
 @Composable
-fun NativeSettings(data: JSONObject, talking: Boolean, ask: (String) -> Unit) {
+fun NativeSettings(data: JSONObject, talking: Boolean, keepAwake: Boolean, ask: (String) -> Unit) {
     val theme = data.optString("theme", "graphite")
     val look = remember(theme) { lookOf(theme) }
     val s = data.optJSONObject("s") ?: JSONObject()
     val games = data.optBoolean("games")
-    var section by remember { mutableStateOf("Style") }
-    val sections = listOfNotNull("Style", "Screen", "Clock", "Night", "Games".takeIf { games }, "This phone".takeIf { data.optBoolean("unpair") }, "Sound".takeIf { !data.isNull("sound") || data.optBoolean("mic") }, "About".takeIf { data.has("about") })
+    var section by remember { mutableStateOf("Look") }
+    val sections = listOfNotNull("Look", "Screen", "Sound".takeIf { !data.isNull("sound") || data.optBoolean("mic") }, "Games".takeIf { games }, "This phone")
     fun set(key: String, value: Any) = ask("set:" + JSONObject().put(key, value))
     BackHandler { ask("settings-closed") }
 
@@ -87,9 +87,16 @@ fun NativeSettings(data: JSONObject, talking: Boolean, ask: (String) -> Unit) {
         key(section) {
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (section) {
-                    "Style" -> Styles(look, theme) { ask("theme:$it") }
+                    "Look" -> {
+                        Styles(look, theme) { ask("theme:$it") }
+                        Toggle(look, "24-hour clock", "Shared by every phone on this PC", s.optBoolean("clock24")) { set("clock24", it) }
+                        Line(look, "Clock face", null) {
+                            Options(look, listOf("digital" to "Digital", "analog" to "Analog", "words" to "Words"), s.optString("clockFace", "digital")) { set("clockFace", it) }
+                        }
+                        Cities(look, theme, s.optJSONArray("worldClocks").strings()) { set("worldClocks", JSONArray(it)) }
+                    }
                     "Screen" -> {
-                        if (data.optBoolean("wake")) Toggle(look, "Keep the screen on", null, data.optBoolean("awake")) { ask("wake") }
+                        Toggle(look, "Keep the screen on", "Off: only while the phone is charging", keepAwake) { ask("awake") }
                         Toggle(look, "Vibrate on touch", "A short tick on each press", s.optBoolean("haptics")) { set("haptics", it) }
                         Toggle(look, "Dim in a dark room", "Follows the phone's light sensor", s.optBoolean("darkDim")) { set("darkDim", it) }
                         Toggle(look, "Burn-in shift", "Moves the page a pixel or two every 2 minutes", s.optBoolean("burnShift")) { set("burnShift", it) }
@@ -98,15 +105,6 @@ fun NativeSettings(data: JSONObject, talking: Boolean, ask: (String) -> Unit) {
                         Line(look, "Return to first page", "After this long without a touch") {
                             Options(look, listOf(0 to "Never", 1 to "1 min", 2 to "2", 5 to "5", 10 to "10", 30 to "30"), s.optInt("idleHome")) { set("idleHome", it) }
                         }
-                    }
-                    "Clock" -> {
-                        Toggle(look, "24-hour clock", "Shared by every phone on this PC", s.optBoolean("clock24")) { set("clock24", it) }
-                        Line(look, "Clock face", null) {
-                            Options(look, listOf("digital" to "Digital", "analog" to "Analog", "words" to "Words"), s.optString("clockFace", "digital")) { set("clockFace", it) }
-                        }
-                        Cities(look, theme, s.optJSONArray("worldClocks").strings()) { set("worldClocks", JSONArray(it)) }
-                    }
-                    "Night" -> {
                         val on = s.optBoolean("nightOn")
                         Toggle(look, "Dim the screen at night", "Only a dim clock stays. A tap wakes it for 30 seconds", on) { set("nightOn", it) }
                         if (on) {
@@ -119,6 +117,17 @@ fun NativeSettings(data: JSONObject, talking: Boolean, ask: (String) -> Unit) {
                                 VolumeSlider(look, level, Modifier.width(260.dp), { dragging -> if (!dragging) set("nightLevel", .3 + level * .3) }) { level = it }
                             }
                         }
+                    }
+                    "Sound" -> {
+                        if (!data.isNull("sound")) Toggle(look, "Play this PC’s sound", "Comes out of this phone. The PC keeps playing too", data.optBoolean("sound")) { ask("sound") }
+                        if (!data.isNull("sound") && data.optBoolean("sound")) {
+                            // this phone's own level; the panel keeps it, so what is drawn here is only where it started
+                            var volume by remember { mutableFloatStateOf(data.optDouble("soundVolume", 1.0).toFloat().coerceIn(0f, 1f)) }
+                            Line(look, "Volume", null) {
+                                VolumeSlider(look, volume, Modifier.width(260.dp), {}) { volume = it; ask("vol:" + "%.2f".format(java.util.Locale.US, it)) }
+                            }
+                        }
+                        if (data.optBoolean("mic")) Toggle(look, "Use as the PC’s microphone", "Stops when you leave the app. On the PC, pick CABLE Output", talking) { ask("mic") }
                     }
                     "Games" -> {
                         val pages = data.optJSONArray("pages").strings().filter { it != "game" }
@@ -138,32 +147,23 @@ fun NativeSettings(data: JSONObject, talking: Boolean, ask: (String) -> Unit) {
                             Options(look, listOf(0 to "Off", 60 to "1 h", 90 to "1.5 h", 120 to "2 h", 180 to "3 h"), s.optInt("breakEvery")) { set("breakEvery", it) }
                         }
                     }
-                    "Sound" -> {
-                        if (!data.isNull("sound")) Toggle(look, "Play this PC’s sound", "Comes out of this phone. The PC keeps playing too", data.optBoolean("sound")) { ask("sound") }
-                        if (!data.isNull("sound") && data.optBoolean("sound")) {
-                            // this phone's own level; the panel keeps it, so what is drawn here is only where it started
-                            var volume by remember { mutableFloatStateOf(data.optDouble("soundVolume", 1.0).toFloat().coerceIn(0f, 1f)) }
-                            Line(look, "Volume", null) {
-                                VolumeSlider(look, volume, Modifier.width(260.dp), {}) { volume = it; ask("vol:" + "%.2f".format(java.util.Locale.US, it)) }
+                    "This phone" -> {
+                        if (data.has("about")) {
+                            val about = data.optJSONObject("about") ?: JSONObject()
+                            Line(look, "App on this phone", BuildConfig.VERSION_NAME) {}
+                            Line(look, "Phone Deck on the PC", about.optString("pc").ifEmpty { "Asking the PC" }) {}
+                            val action = if (about.isNull("action")) "" else about.optString("action")
+                            if (action.isNotEmpty()) Line(look, "Updates", about.optString("said").ifEmpty { "Installs on the PC; this app follows it" }) {
+                                val label = if (about.optBoolean("busy")) "Working…" else if (action == "update") "Update" else "Check"
+                                Press(label, look, theme, primary = action == "update") { ask("about") }
                             }
                         }
-                        if (data.optBoolean("mic")) Toggle(look, "Use as the PC’s microphone", "Stops when you leave the app. On the PC, pick CABLE Output", talking) { ask("mic") }
-                    }
-                    "About" -> {
-                        val about = data.optJSONObject("about") ?: JSONObject()
-                        Line(look, "App on this phone", BuildConfig.VERSION_NAME) {}
-                        Line(look, "Phone Deck on the PC", about.optString("pc").ifEmpty { "Asking the PC" }) {}
-                        val action = if (about.isNull("action")) "" else about.optString("action")
-                        if (action.isNotEmpty()) Line(look, "Updates", about.optString("said").ifEmpty { "Installs on the PC; this app follows it" }) {
-                            val label = if (about.optBoolean("busy")) "Working…" else if (action == "update") "Update" else "Check"
-                            Press(label, look, theme, primary = action == "update") { ask("about") }
-                        }
-                    }
-                    "This phone" -> {
-                        var sure by remember { mutableStateOf(false) }
-                        LaunchedEffect(sure) { if (sure) { delay(4_000); sure = false } }
-                        Line(look, "Unpair this phone", "It stops showing this PC until it is paired again") {
-                            Press(if (sure) "Tap again to unpair" else "Unpair", look, theme, primary = sure) { if (sure) ask("unpair") else sure = true }
+                        if (data.optBoolean("unpair")) {
+                            var sure by remember { mutableStateOf(false) }
+                            LaunchedEffect(sure) { if (sure) { delay(4_000); sure = false } }
+                            Line(look, "Unpair this phone", "It stops showing this PC until it is paired again") {
+                                Press(if (sure) "Tap again to unpair" else "Unpair", look, theme, primary = sure) { if (sure) ask("unpair") else sure = true }
+                            }
                         }
                     }
                 }

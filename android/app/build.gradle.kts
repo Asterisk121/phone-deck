@@ -11,8 +11,8 @@ android {
         applicationId = "app.phonedeck"
         minSdk = 26 // Android 8
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.0.0-beta.14"
+        versionCode = 17
+        versionName = "1.0.0-beta.17"
     }
 
     buildTypes {
