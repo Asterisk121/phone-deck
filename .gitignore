@@ -20,3 +20,7 @@ android/.kotlin/
 
 # Cloudflare tool cache (holds the account name)
 .wrangler/
+
+# Phone camera build output and diagnosis files
+camera/out/
+camera/diag.txt
