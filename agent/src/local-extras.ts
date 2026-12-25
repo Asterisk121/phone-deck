@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import { realExec, type Exec } from './exec.ts';
+import { Pulse } from './pulse.ts';
 
 // ---- data the panel can show (read-only) --------------------------------------------------
 export interface GpuStat { name: string; loadPercent: number; tempC: number | null; memUsedMB: number; memTotalMB: number }
@@ -8,6 +9,11 @@ export interface BatteryStat { percent: number; charging: boolean }
 export interface TopCpu { name: string; cpuPercent: number }
 export interface PingStat { name: string; ms: number | null }
 export interface ContainerStat { name: string; running: boolean; status: string }
+
+/** Why there is no container list: Docker is installed but not running, or not installed at all. */
+export type DockerDown = 'stopped' | 'missing';
+/** Two readings of the programs' CPU time further apart than this say nothing about now. */
+const CPU_STALE_MS = 60_000;
 
 /** The PC's own Wi-Fi link (hidden on a wired desktop). */
 export interface WifiStat { percent: number; ssid: string | null }
@@ -19,6 +25,7 @@ export interface LocalExtrasData {
   topCpu: TopCpu[];
   ping: PingStat[];
   containers: ContainerStat[];
+  dockerDown: DockerDown;
 }
 
 export interface ExtrasFeatures {
@@ -176,6 +183,8 @@ export interface ExtrasOptions {
   ping?: { name: string; host: string }[];
   /** container listing, from config only */
   docker?: { enabled?: boolean; command?: string };
+  /** decides when to measure, shared by everything that does; rests while no phone looks */
+  pulse?: Pulse;
   log?: (message: string) => void;
 }
 
@@ -205,7 +214,9 @@ export class LocalExtras {
   private cpuPrev: { totals: Map<string, number>; t: number } | null = null;
   private readonly lastError = new Map<string, string>();
   private readonly failStreak = new Map<string, number>();
-  private timers: NodeJS.Timeout[] = [];
+  private stops: (() => void)[] = [];
+  private dockerDown: DockerDown | null = null;
+  private readonly pulse: Pulse;
 
   constructor(o: ExtrasOptions = {}) {
     this.exec = o.exec ?? realExec;
@@ -221,6 +232,7 @@ export class LocalExtras {
     this.pingTargets = (o.ping ?? []).filter((p) => isPingHost(p.host)).slice(0, 6).map((p) => ({ name: clean(p.name || p.host, 24), host: p.host }));
     this.docker = { enabled: o.docker?.enabled === true, command: o.docker?.command ?? 'docker' };
     this.log = o.log ?? (() => {});
+    this.pulse = o.pulse ?? new Pulse();
   }
 
   latest(): Partial<LocalExtrasData> {
@@ -231,6 +243,7 @@ export class LocalExtras {
     if (this.topCpu.length) out.topCpu = this.topCpu;
     if (this.ping.length) out.ping = this.ping;
     if (this.docker.enabled) out.containers = this.containers;
+    if (this.docker.enabled && this.dockerDown) out.dockerDown = this.dockerDown;
     return out;
   }
 
@@ -297,6 +310,8 @@ export class LocalExtras {
         return;
       }
       const t = this.now();
+      // after a rest the last reading is too old to say what is busy now
+      if (this.cpuPrev && t - this.cpuPrev.t > CPU_STALE_MS) this.cpuPrev = null;
       const r = topCpuDelta(this.cpuPrev?.totals ?? new Map(), rows, this.cpuPrev ? (t - this.cpuPrev.t) / 1000 : 0, this.cores);
       if (this.cpuPrev) this.topCpu = r.top;
       this.cpuPrev = { totals: r.totals, t };
@@ -320,30 +335,43 @@ export class LocalExtras {
   async sampleContainers(): Promise<void> {
     if (!this.docker.enabled) return;
     await this.guard('docker', async () => {
-      const text = await this.exec(this.docker.command, ['ps', '--all', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}']);
-      this.containers = parseContainers(text);
+      try {
+        const text = await this.exec(this.docker.command, ['ps', '--all', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}']);
+        this.containers = parseContainers(text);
+        this.dockerDown = null;
+      } catch (e) {
+        // a slow answer says nothing about Docker; any other failure means there is no list to show
+        if ((e as { killed?: boolean }).killed !== true) {
+          this.containers = [];
+          this.dockerDown = (e as { code?: unknown }).code === 'ENOENT' ? 'missing' : 'stopped';
+        }
+        throw e;
+      }
     });
   }
 
   start(): void {
     this.stop();
-    const every = (ms: number, fn: () => Promise<void>) => {
-      void fn();
-      const t = setInterval(() => { void fn(); }, ms);
-      t.unref();
-      this.timers.push(t);
-    };
-    every(5_000, () => this.sampleGpu());
-    every(30_000, () => this.sampleBattery());
-    every(15_000, () => this.sampleWifi());
-    every(10_000, () => this.sampleTopCpu());
-    every(10_000, () => this.samplePing());
-    every(15_000, () => this.sampleContainers());
+    this.stops = [
+      this.pulse.every(5_000, () => this.sampleGpu()),
+      this.pulse.every(30_000, () => this.sampleBattery()),
+      this.pulse.every(15_000, () => this.sampleWifi()),
+      this.pulse.every(10_000, async () => {
+        // what is busy takes two readings; at the start and after a rest the second one follows soon
+        const first = !this.cpuPrev || this.now() - this.cpuPrev.t > CPU_STALE_MS;
+        await this.sampleTopCpu();
+        if (!first || !this.cpuPrev) return;
+        await new Promise<void>((done) => { setTimeout(done, 2_000).unref(); });
+        await this.sampleTopCpu();
+      }),
+      this.pulse.every(10_000, () => this.samplePing()),
+      this.pulse.every(15_000, () => this.sampleContainers()),
+    ];
   }
 
   stop(): void {
-    for (const t of this.timers) clearInterval(t);
-    this.timers = [];
+    for (const s of this.stops) s();
+    this.stops = [];
   }
 
   /** A failing sampler keeps its last value and logs each distinct error once. `quiet` = never log (e.g. no battery). */

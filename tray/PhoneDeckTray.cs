@@ -88,7 +88,7 @@ static class PhoneDeckTray
         runItem.Enabled = false;
         if (Up())
         {
-            RunPowerShell("stop");
+            StopAgent("Stop in the tray menu");
             icon.ShowBalloonTip(3000, "Phone Deck", "Phone Deck is stopped. Phones can't reach this PC until you start it again.", ToolTipIcon.Info);
         }
         else StartAgent();
@@ -99,22 +99,23 @@ static class PhoneDeckTray
 
     static void Restart()
     {
-        RunPowerShell("stop");
+        StopAgent("Restart in the tray menu");
         System.Threading.Thread.Sleep(1200);
         StartAgent();
     }
 
     static void Quit()
     {
-        RunPowerShell("stop");
+        StopAgent("Quit in the tray menu");
         icon.Visible = false;
         Application.Exit();
     }
 
-    static void RunPowerShell(string action)
+    /** `why` goes into the log, so a stop on purpose can be told apart from a crash. */
+    static void StopAgent(string why)
     {
         var ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-        var p = RunHidden(ps, "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(Scripts, "autostart.ps1") + "\" " + action);
+        var p = RunHidden(ps, "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(Scripts, "autostart.ps1") + "\" stop -Why \"" + why + "\"");
         if (p != null) p.WaitForExit(15000);
     }
 

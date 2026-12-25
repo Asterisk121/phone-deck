@@ -140,6 +140,12 @@ export function moonPhase(at: Date): number {
   return ((days % SYNODIC) + SYNODIC) % SYNODIC / SYNODIC;
 }
 
+/** Just past full, the last full moon says more than the next one, four weeks off. */
+function fullMoon(p: number, toFull: number): string {
+  const ago = Math.round((p - 0.5) * SYNODIC), days = (k: number) => `${k} day${k === 1 ? '' : 's'}`;
+  return toFull === 0 || ago === 0 ? 'Full tonight' : ago > 0 && ago <= 3 ? `Full ${days(ago)} ago` : `Full in ${days(toFull)}`;
+}
+
 export function MoonTile({ className = '' }: { className?: string }) {
   const now = useNow(600_000);
   const p = moonPhase(now);
@@ -157,7 +163,7 @@ export function MoonTile({ className = '' }: { className?: string }) {
           <circle className="moon-dark" r={r} />
           <path className="moon-lit" d={`M0 ${-r}A${r} ${r} 0 0 ${waxing ? 1 : 0} 0 ${r}A${rx.toFixed(2)} ${r} 0 0 ${edge} 0 ${-r}Z`} />
         </svg>
-        <div className="moon-text"><b>{name}</b><span className="dim">{lit}% lit</span><span className="dim extra">{toFull === 0 ? 'Full tonight' : `Full in ${toFull} day${toFull === 1 ? '' : 's'}`}</span></div>
+        <div className="moon-text"><b>{name}</b><span className="dim">{lit}% lit</span><span className="dim extra">{fullMoon(p, toFull)}</span></div>
       </div>
     </Tile>
   );

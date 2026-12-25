@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { WIDGETS, type Cfg } from '../catalog';
 import { IconArrowDown, IconArrowUp, IconClose } from '../icons';
-import { api } from './SettingsApp';
+import { api } from './api';
 
 /** Everything the owner sets for games (config.games). The whole object is written at once, without empty parts. */
 interface Games {

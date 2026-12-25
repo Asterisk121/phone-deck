@@ -892,6 +892,19 @@ internal fun Tile(deck: Deck, order: Int, place: Modifier, fill: Color = Color(d
 @Composable
 internal fun Title(deck: Deck, text: String, live: Boolean = false) = Label(text.uppercase(), deck.look.font, 700, 12.sp, deck.look.accent, if (live) Modifier.live(deck) else Modifier)
 
+/** One line that gets smaller, down to 8 sp, rather than lose its end: the figure is the point of the tile. */
+@Composable
+internal fun Snug(text: String, font: androidx.compose.ui.text.font.FontFamily, weight: Int, size: Float, color: Long, modifier: Modifier = Modifier) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val style = androidx.compose.ui.text.TextStyle(fontFamily = font, fontWeight = androidx.compose.ui.text.font.FontWeight(weight), fontSize = size.sp, fontFeatureSettings = "tnum")
+        val needs = remember(text, style) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width }
+        val room = constraints.maxWidth
+        val fitted = if (needs <= room) size else (size * room / needs * .98f).coerceAtLeast(8f)
+        Label(text, font, weight, fitted.sp, color, oneLine = true)
+    }
+}
+
 @Composable
 internal fun Stat(deck: Deck, order: Int, place: Modifier, name: String, value: String, note: String? = null, charging: Boolean = false, art: String? = null) {
     val picture = art ?: when {
@@ -917,8 +930,9 @@ internal fun Stat(deck: Deck, order: Int, place: Modifier, name: String, value: 
                 if (tall) Spacer(Modifier.height(4.dp)) else Spacer(Modifier.weight(1f))
                 // the picture takes the room left under the figure, or beside it on a short tile
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label(value, deck.look.numbers, deck.look.clockWeight, size.sp, deck.look.text, oneLine = true)
-                    if (!tall) Spacer(Modifier.weight(1f).padding(start = 4.dp).height(22.dp).ambient(picture, deck, level, charging))
+                    Snug(value, deck.look.numbers, deck.look.clockWeight, size, deck.look.text)
+                    // a long figure needs the picture's room
+                    if (!tall && value.length <= 5) Spacer(Modifier.weight(1f).padding(start = 4.dp).height(22.dp).ambient(picture, deck, level, charging))
                 }
                 if (note != null && tall) Label(note, deck.look.font, 400, 14.sp, deck.look.data, Modifier.padding(top = 4.dp), oneLine = true)
                 if (tall) Spacer(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp).ambient(picture, deck, level, charging))
@@ -932,7 +946,7 @@ internal fun Stat(deck: Deck, order: Int, place: Modifier, name: String, value: 
 private fun Rate(look: Look, way: String, text: String, size: Float, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Icon(way, look.text, if (way == "down") "Download" else "Upload", size.toInt())
-        Label(text, look.numbers, 400, size.sp, look.text, Modifier.padding(start = if (size < 14f) 4.dp else 8.dp), oneLine = true)
+        Snug(text, look.numbers, 400, size, look.text, Modifier.padding(start = if (size < 14f) 4.dp else 8.dp))
     }
 }
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.0-beta.25
+
+- The app uses the USB cable whenever it is in and Wi-Fi while it is out, also when you had set it to Wi-Fi yourself. It needs both set up once; Wi-Fi chosen with the cable in lasts until you pull the cable
+- Pulling the cable is noticed at once instead of after several failed tries
+
+## 1.0.0-beta.24
+
+- The clock no longer blinks when the minute changes: the new time prints over the old one
+
+## 1.0.0-beta.23
+
+- When the USB cable comes out and the phone also has a Wi-Fi setup, the app goes over to Wi-Fi by itself, and back to the cable when it is there again. Your style, settings, notes and list come along
+- You can swipe between pages with a finger that starts on Push to talk; the microphone opens only once you hold still
+- The PC does far less in the background while no phone is connected
+- Containers says when Docker isn't running or isn't installed
+- The PC's log says why a helper failed or took too long, and when Phone Deck was stopped on purpose
+- One-cell widgets show their whole figure, and Audio devices lists the one in use first
+- Settings: directions name the pages as they are now, and What happened shows a phone's name
+- Prevents a possible crash on Android 8 and 9 when "Dim in a dark room" is on
+
+## 1.0.0-beta.22
+
+- The Wi-Fi code for the app shows your home network only, labelled with its address; virtual adapters and VPNs are folded away
+- Going back to USB keeps the Wi-Fi setup: Connection help then offers Use Wi-Fi, with no new code to scan
+
 ## 1.0.0-beta.21
 
 - Your phone's camera as a webcam on the PC (Windows 11): add Phone Deck Camera in Settings, Phone, Webcam, switch it on in the phone's settings, then pick it in any app. It works over the cable and over Wi-Fi, and you can switch between the front and back camera while it runs

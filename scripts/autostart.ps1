@@ -9,7 +9,7 @@
   remove   Delete the shortcut (and stop a running background agent).
   status   Show whether it is installed, running, and listening.
   start    Start the background agent now.
-  stop     Stop the background agent started by this script.
+  stop     Stop the background agent started by this script. -Why says in the log who asked.
 
   Usage:  scripts\autostart.cmd install
 #>
@@ -18,7 +18,9 @@ param(
   [ValidateSet('install', 'remove', 'status', 'start', 'stop')]
   [string]$Action = 'status',
   # Only for testing: where to put the shortcut.
-  [string]$StartupDir = [Environment]::GetFolderPath('Startup')
+  [string]$StartupDir = [Environment]::GetFolderPath('Startup'),
+  # Only for stop: what the log says stopped it.
+  [string]$Why = 'a script or installer'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +65,14 @@ function Stop-Runner {
   foreach ($c in $p.Children) { Stop-Process -Id $c.ProcessId -Force -ErrorAction SilentlyContinue }
   if ($p.Loops.Count -gt 0) { Remove-PhoneTunnels }
   return ($p.Loops.Count -gt 0)
+}
+
+# A stop on purpose leaves a line in the log, so it can be told apart from a crash or a power cut.
+function Write-Stopped {
+  $log = Join-Path $env:USERPROFILE '.phonebox-safe\agent.log'
+  if ($env:PHONEBOX_LOG) { $log = $env:PHONEBOX_LOG }
+  if (-not (Test-Path $log)) { return }
+  try { [IO.File]::AppendAllText($log, "[$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture))] stopped on purpose by $Why`r`n") } catch { }
 }
 
 # With the agent gone, a plugged-in phone keeps knocking on its USB tunnel. On Windows every refused connection to a
@@ -125,7 +135,7 @@ switch ($Action) {
   }
   'start' { Assert-Node | Out-Null; Start-Runner }
   'stop' {
-    if (Stop-Runner) { Write-Host 'Stopped the background agent.' }
+    if (Stop-Runner) { Write-Stopped; Write-Host 'Stopped the background agent.' }
     else { Write-Host 'No background agent was running (an agent started by hand is not affected).' }
   }
   'status' {

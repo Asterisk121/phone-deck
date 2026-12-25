@@ -5,6 +5,9 @@ import { byCell, moveTo, place, stepTo, unpin, GRID_COLS, MAX_COLS, MAX_PAGES, M
 
 type Pages = Record<PageId, Item[]>;
 
+/** Where a long name may break in a one-cell tile (a soft hyphen: it shows only when the word does break there). */
+const soft = (t: string) => t.replace(/(micro|contain|count|stop|check|head|short|breath|pomo|cur|note|play)(?=phone|ers|down|watch|list|lines|cuts|ing|doro|rency|pad|er\b)/gi, '$1\u00AD');
+
 /**
  * Arrange the phone like a homescreen: pick a page, drag each tile to the cell you want it in, pick a size, hide what
  * you do not want, and open a tile to change its own options. The preview is a schematic of the grid, not a copy of the data.
@@ -217,7 +220,7 @@ export function LayoutEditor({ d, set, onSettings, onView, select, preview }: { 
           } else step(it.w, e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0, e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0);
         }}
       >
-        <b>{m.title}</b>
+        <b>{soft(m.title)}</b>
         <small>{needsSetup(m) ? 'Not set up' : ghost?.id === it.w ? label : m.blurb}</small>
         {!dim && <span className="lt-grip" role="presentation" title="Drag to resize" onPointerDown={(e) => startResize(e, it, m)} onMouseDown={(e) => e.stopPropagation()} />}
       </button>

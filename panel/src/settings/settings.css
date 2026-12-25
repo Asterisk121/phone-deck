@@ -1,6 +1,6 @@
 /* Phone Deck: settings page. A careful local admin tool: calm, dense enough to scan, risk made visible. */
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--raised) transparent; }
-html { background: var(--bg-sheen), var(--bg); background-attachment: fixed; }
+html { scrollbar-gutter: stable; background: var(--bg-sheen), var(--bg); background-attachment: fixed; }
 body { margin: 0; color: var(--text); font: 15px/1.45 var(--font); font-stretch: var(--stretch); }
 ::selection { background: var(--accent-solid); color: var(--on-accent); }
 ::placeholder { color: var(--muted); opacity: 1; }
@@ -215,8 +215,11 @@ header.top .tools .btn { display: inline-flex; align-items: center; gap: 8px; }
 .lt-grip { position: absolute; right: 3px; bottom: 3px; width: 20px; height: 20px; cursor: nwse-resize; border-radius: 4px; touch-action: none; opacity: .55; background: linear-gradient(135deg, transparent 0 52%, var(--muted) 52% 58%, transparent 58% 70%, var(--muted) 70% 76%, transparent 76%); }
 .lt:hover .lt-grip, .lt[data-sel="true"] .lt-grip, .lt[data-sizing="true"] .lt-grip { opacity: 1; }
 .lt[data-sizing="true"] { outline: 2px solid var(--accent); z-index: 2; }
-.lt[data-few="true"] { padding: 4px 6px; }
-.lt[data-few="true"] b { font-size: 11px; white-space: normal; line-height: 1.1; overflow: hidden; }
+.lt[data-few="true"] { padding: 4px; }
+/* a one-cell tile is all name: its corner mark shows once you point at it or pick it */
+.lt[data-few="true"]:not(:hover, [data-sel="true"], [data-sizing="true"]) .lt-grip { opacity: 0; }
+.lt:not([data-few="true"]) small { padding-right: 16px; }
+.lt[data-few="true"] b { font-size: 11px; white-space: normal; line-height: 1.1; overflow: hidden; text-overflow: clip; hyphens: manual; overflow-wrap: anywhere; }
 .lt[data-few="true"] small { display: none; }
 .lp.add { background: transparent; color: var(--data); box-shadow: inset 0 0 0 1px var(--line); }
 .lp.add:hover { background: var(--surface-2); color: var(--text); }
@@ -467,7 +470,9 @@ h1, h2, h3, .card > h2, .lay-panel h3, .w-head h2 { font-weight: 600; }
 /* pairing QR codes for the Android app: dark modules on paper, so any camera reads them */
 .qr { width: 224px; height: 224px; background: #fff; border-radius: 8px; padding: 4px; }
 .qr svg { display: block; width: 100%; height: 100%; }
-.qr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 8px 0; }
+.qr-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin: 8px 0; }
+.qr-item { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.qr-item figcaption { display: flex; gap: 8px; align-items: baseline; }
 
 /* Layout › Game page: what the built-in game page shows */
 .game-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 12px; }
@@ -541,8 +546,8 @@ h1, h2, h3, .card > h2, .lay-panel h3, .w-head h2 { font-weight: 600; }
 
 main section[data-card][hidden] { display: none; }
 .subnav { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 1 / -1; }
-.subnav-sep { align-self: stretch; width: 1px; margin: 6px 8px; background: var(--field-line); }
-.subnav button { min-height: 36px; padding: 6px 14px; border: 0; border-radius: var(--r-btn); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.subnav-sep { align-self: stretch; width: 1px; margin: 6px 4px; background: var(--field-line); }
+.subnav button { min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--r-btn); background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .subnav button:hover { color: var(--text); background: var(--field-bg); }
 .subnav button[aria-selected="true"] { color: var(--text); background: var(--field-bg); box-shadow: inset 0 0 0 1px var(--field-line); font-weight: 600; }
 /* page switch: each card draws as an outline first, then fills in, one after another */
@@ -583,13 +588,13 @@ main > div:not(.w-split) > .card.wide { grid-column: 1 / -1; }
 .home-next { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .home-next small { color: var(--muted); font-size: 12px; }
 .home-next h2 { margin: 2px 0 4px; }
-.home-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.home-tiles { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
 .home-tile { display: grid; gap: 6px; align-content: start; min-height: 96px; padding: 18px 20px; border: 0; border-radius: var(--r-key); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); transition: background 120ms ease-out; }
 .home-tile:hover { background: var(--surface-2); }
 .home-tile b { font-size: 16px; font-weight: 600; }
 .home-tile span { color: var(--muted); font-size: 14px; }
 .home-tip { grid-column: 1 / -1; margin: 4px 2px 0; color: var(--muted); font-size: 14px; }
-@media (max-width: 760px) { .home-tiles { grid-template-columns: minmax(0, 1fr); } .home-next { flex-direction: column; align-items: flex-start; } }
+@media (max-width: 760px) { .home-tiles { grid-auto-flow: row; } .home-next { flex-direction: column; align-items: flex-start; } }
 /* the cell a dragged tile would land in */
 .lt-drop { z-index: 2; border: 2px dashed var(--accent); border-radius: var(--r-key); background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; }
 .lt-drop[data-no] { border-color: var(--muted); background: repeating-linear-gradient(135deg, transparent 0 8px, color-mix(in srgb, var(--muted) 22%, transparent) 8px 10px); }

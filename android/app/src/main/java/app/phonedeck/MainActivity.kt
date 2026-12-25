@@ -81,11 +81,15 @@ class MainActivity : ComponentActivity() {
     private val readPrefs = object : Runnable { override fun run() { readPanelPrefs(); ticker.postDelayed(this, 30_000L) } }
     // the panel stays open while the PC sleeps; when it marks the PC as gone, show the clock screen (with Wake the PC) instead
     private var awayFromPanel = false
-    private val watchPc = object : Runnable { override fun run() { checkPcAway(); ticker.postDelayed(this, 5_000L) } }
+    private val watchPc = object : Runnable { override fun run() { checkPcAway(); followCable(); ticker.postDelayed(this, 5_000L) } }
     private val main = Handler(Looper.getMainLooper())
     private var retryMs = 2_000L
     private var failed = false
     private var refused = false // the PC no longer accepts this phone over Wi-Fi
+    private var looking = false // asking whether the PC answers the other way (cable or Wi-Fi)
+    private var lookedAt = 0L
+    private var otherRefused = false // it answered, but no longer accepts this phone: not asked again
+    private var bring: String? = null // what the page at the new address still has to be given (Prefs.carry)
 
     private val scan = registerForActivityResult(ScanContract()) { result ->
         val text = result.contents
@@ -94,9 +98,10 @@ class MainActivity : ComponentActivity() {
         val pairing = Prefs.parsePairing(text)
         Log.i(TAG, if (pairing == null) "scan: not a Phone Deck code" else "scan: pairing with ${pairing.url} (code ${if (pairing.code != null) "present" else "absent"})")
         if (pairing == null) {
-            showAway("That code isn't a Phone Deck pairing code. Open Settings on the PC, then Phone connection.", "problem")
+            showAway("That code isn't a Phone Deck pairing code. Open Settings on the PC, then Phone.", "problem")
             return@registerForActivityResult
         }
+        prefs.autoWifi = false
         prefs.url = pairing.url
         prefs.caPin = pairing.ca
         prefs.certAlias = null
@@ -217,6 +222,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideBars()
+        otherRefused = false
         web.onResume()
         web.resumeTimers()
         registerReceiver(power, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { keepOnWhileCharging(it) }
@@ -246,7 +252,11 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) = keepOnWhileCharging(intent)
     }
 
-    private fun keepOnWhileCharging(intent: Intent) { battery = intent; applyKeepOn() }
+    private fun keepOnWhileCharging(intent: Intent) {
+        battery = intent
+        applyKeepOn()
+        followCable()
+    }
     private fun applyKeepOn() {
         val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         if (keepAwake || charging) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -307,7 +317,7 @@ class MainActivity : ComponentActivity() {
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { showSettings(if (refused) refusedNotice() else null) }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (!failed) { hideAway(); retryMs = 2_000L; prefs.lastOk = System.currentTimeMillis(); ticker.postDelayed({ readPanelPrefs() }, 3_000L) }
+            if (!failed) { unpack(); hideAway(); retryMs = 2_000L; prefs.lastOk = System.currentTimeMillis(); ticker.postDelayed({ readPanelPrefs() }, 3_000L) }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -321,6 +331,7 @@ class MainActivity : ComponentActivity() {
             main.removeCallbacksAndMessages(null)
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return // tried again on resume
             main.postDelayed({ open(prefs.url) }, retryMs)
+            lookElsewhere()
             retryMs = min(retryMs * 2, 30_000L)
         }
 
@@ -381,6 +392,8 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, if (problem == null) "wifi: got this phone's own certificate for ${setup.url}" else "wifi: setup failed: $problem")
             main.post {
                 if (problem != null) { showAway(problem, "problem"); return@post }
+                prefs.autoWifi = false
+                otherRefused = false
                 prefs.url = setup.url
                 prefs.caPin = setup.ca
                 homeKey = null // a new certificate: the native pages must connect afresh with it
@@ -390,6 +403,118 @@ class MainActivity : ComponentActivity() {
                 WebView.clearClientCertPreferences { open(setup.url) }
             }
         }
+    }
+
+    /** Whether a cable is in; null before Android has said so. */
+    private fun plugged(): Boolean? = battery?.let { it.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0 }
+
+    /** The cable is used while it is in, and Wi-Fi while it is out. Looked at when the cable moves and every few seconds. */
+    private fun followCable() {
+        val cable = plugged() ?: return
+        // Wi-Fi chosen by hand with the cable in lasts until the cable is pulled
+        if (!cable && !prefs.autoWifi && Prefs.mayLeaveWifi(prefs.url, prefs.caPin) && WifiCert.hasKey()) prefs.autoWifi = true
+        if (mic.on || cam.on) return // changing over would cut them off
+        if (if (prefs.url == Prefs.USB_URL) !cable else cable && prefs.autoWifi) lookElsewhere()
+    }
+
+    /**
+     * Asks whether the PC answers the other way (cable or Wi-Fi) and accepts this phone there, and if so goes over by
+     * itself. Asked at most every 10 seconds, and never in the background. The Wi-Fi PC is the pinned one or it is no
+     * answer at all.
+     */
+    private fun lookElsewhere() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (looking || otherRefused || now - lookedAt < 10_000L && lookedAt != 0L) return
+        val from = prefs.url
+        val saved = prefs.wifiUrl?.let { u -> prefs.wifiCa?.let { Prefs.Companion.SavedWifi(u, it) } }
+        val to = Prefs.otherWay(from, saved, WifiCert.hasKey(), prefs.autoWifi) ?: return
+        looking = true
+        lookedAt = now
+        thread {
+            if (to.url == Prefs.USB_URL) {
+                if (!usbAnswers()) runOnUiThread { looking = false }
+                else runOnUiThread {
+                    usbKey { key ->
+                        // not paired over the cable: stay on Wi-Fi, and do not ask again until the app is opened anew
+                        if (key == null) { looking = false; otherRefused = true; return@usbKey }
+                        thread { val reply = PcClient(to.url, key, null).state(); runOnUiThread { arrive(from, to, reply) } }
+                    }
+                }
+            } else {
+                // the page still seems fine: only a cable that is out and no longer answers is a reason to leave it
+                val lost = failed || awayFromPanel || plugged() == false && !usbAnswers()
+                val reply = if (!lost) PcReply.Unreachable
+                    else runCatching { PcClient(to.url, null, WifiTls.factory(this, prefs, to.ca)).state() }.getOrDefault(PcReply.Unreachable)
+                runOnUiThread { arrive(from, to, reply) }
+            }
+        }
+    }
+
+    private fun arrive(from: String, to: Prefs.Companion.SavedWifi, reply: PcReply) {
+        looking = false
+        if (reply is PcReply.Refused) otherRefused = true
+        if (reply !is PcReply.Ok || !resumed || prefs.url != from || mic.on || cam.on) return
+        // the cable may have come back while it asked
+        if (from == Prefs.USB_URL && !failed && !awayFromPanel && plugged() != false) return
+        Log.i(TAG, "going over to ${if (to.url == Prefs.USB_URL) "the cable" else "Wi-Fi"}")
+        Toast.makeText(this, if (to.url == Prefs.USB_URL) "Back on the USB cable" else "Can't reach the PC over USB. Now over Wi-Fi", Toast.LENGTH_SHORT).show()
+        changeTo(to.url, to.ca.ifEmpty { null }, byItself = true)
+    }
+
+    /**
+     * This phone's own key for the cable, or null when it was never paired over it. The page keeps it in its storage for
+     * the cable's address, so an empty page at that address, which loads nothing, reads it.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun usbKey(then: (String?) -> Unit) {
+        val reader = WebView(this)
+        var done = false
+        fun finish(key: String?) { if (done) return; done = true; then(key); reader.post { reader.destroy() } }
+        reader.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; blockNetworkLoads = true; allowFileAccess = false; allowContentAccess = false }
+        reader.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) = view.evaluateJavascript("localStorage.getItem('phonebox.deviceKey')") { raw ->
+                finish(runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()?.takeIf { it.isNotEmpty() })
+            }
+        }
+        reader.loadDataWithBaseURL(Prefs.USB_URL, "<!doctype html><title>.</title>", "text/html", "utf-8", null)
+        Handler(Looper.getMainLooper()).postDelayed({ finish(null) }, 5_000L)
+    }
+
+    /** Whether Phone Deck answers over the cable. It is asked for a public file: no key is sent. */
+    private fun usbAnswers(): Boolean = runCatching {
+        val c = java.net.URL(Prefs.USB_URL + "manifest.webmanifest").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 2_000; c.readTimeout = 2_000; c.instanceFollowRedirects = false
+        try { c.responseCode == 200 } finally { c.disconnect() }
+    }.getOrDefault(false)
+
+    /** From the cable to Wi-Fi or back, taking the page's settings, style, notes and list along. */
+    private fun changeTo(url: String, ca: String?, byItself: Boolean) {
+        fun go(kept: String?) {
+            if (kept != null) prefs.carry = kept
+            bring = prefs.carry
+            main.removeCallbacksAndMessages(null)
+            prefs.url = url // remembers the Wi-Fi setup it leaves, so before the pin
+            prefs.caPin = ca
+            prefs.certAlias = null
+            prefs.autoWifi = byItself && url != Prefs.USB_URL
+            homeKey = null // the native pages must connect afresh, with the key or certificate of the new way
+            awayFromPanel = false
+            retryMs = 2_000L
+            WebView.clearClientCertPreferences { open(url) }
+        }
+        if (failed || !sameOrigin(Uri.parse(web.url ?: return go(null)))) go(null)
+        else web.evaluateJavascript(PACK) { raw -> go(packed(raw)) }
+    }
+
+    private fun packed(raw: String?): String? =
+        runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()?.takeIf { it.startsWith("{") && it.length > 2 && it.length < 200_000 }
+
+    /** Gives the page that just opened at the other address what was carried over; it reloads only if that changed anything. */
+    private fun unpack() {
+        val kept = bring ?: return
+        if (!sameOrigin(Uri.parse(web.url ?: return))) return
+        bring = null
+        web.evaluateJavascript("($UNPACK)($kept)", null)
     }
 
     private fun startScan() {
@@ -597,12 +722,14 @@ class MainActivity : ComponentActivity() {
         web.evaluateJavascript("document.documentElement.dataset.pcAway || ''") { raw ->
             val gone = raw == "\"1\""
             pcGone(gone)
+            if (gone) lookElsewhere()
             if (!gone) prefs.lastOk = System.currentTimeMillis()
         }
     }
 
     private fun readPanelPrefs() {
         if (failed || !sameOrigin(Uri.parse(web.url ?: return))) return
+        if (bring == null) web.evaluateJavascript(PACK) { raw -> packed(raw)?.let { prefs.carry = it } }
         web.evaluateJavascript("JSON.stringify([localStorage.getItem('phonebox.settings'), localStorage.getItem('phonebox.wake'), localStorage.getItem('phonebox.theme'), document.documentElement.dataset.clock24 || ''])") { raw ->
             runCatching {
                 val arr = org.json.JSONArray(org.json.JSONTokener(raw).nextValue() as String)
@@ -635,7 +762,8 @@ class MainActivity : ComponentActivity() {
             wake = { wakePc() },
             retry = { retryMs = 2_000L; open(prefs.url) },
             scan = { startScan() },
-            useUsb = { prefs.url = Prefs.USB_URL; prefs.certAlias = null; prefs.caPin = null; retryMs = 2_000L; open(prefs.url) },
+            useUsb = { changeTo(Prefs.USB_URL, null, byItself = false) },
+            useWifi = { prefs.wifiUrl?.let { changeTo(it, prefs.wifiCa, byItself = false) } },
         )
         setContent { AwayScreen(awayState, awayVisible, actions) }
     }
@@ -654,6 +782,7 @@ class MainActivity : ComponentActivity() {
             theme = look.optString("theme", "graphite"), clock24 = look.optBoolean("clock24", false),
             nightOn = night.optBoolean("on", false), nightStart = night.optString("start"), nightEnd = night.optString("end"),
             nightLevel = night.optDouble("level", 0.4).toFloat(), lastOk = prefs.lastOk,
+            canUseWifi = prefs.url == Prefs.USB_URL && prefs.wifiUrl != null,
         )
     }
 
@@ -661,6 +790,13 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "PhoneDeck"
+        /** what the page keeps on this phone that is worth carrying; the pairing key is not in it */
+        private const val PACK = "JSON.stringify(Object.fromEntries(['phonebox.settings','phonebox.theme','phonebox.notes','phonebox.checklist','phonebox.counter','phonebox.gameFavs','pd.pcSoundVolume'].map(k=>[k,localStorage.getItem(k)]).filter(e=>e[1]!==null)))"
+        /** the first time, notes and a list already written at the other address are kept as well; after that both are the same */
+        private const val UNPACK = "function(kept){let first=!localStorage.getItem('phonebox.carried'),changed=false;for(let [k,v] of Object.entries(kept)){const old=localStorage.getItem(k);if(old===v)continue;" +
+            "if(first&&old&&k==='phonebox.notes'&&old.trim()&&!v.includes(old))v=v.trim()?v+'\\n\\n'+old:old;" +
+            "if(first&&old&&k==='phonebox.checklist'){try{const a=JSON.parse(v),b=JSON.parse(old);v=JSON.stringify(a.concat(b.filter(x=>!a.some(y=>y.text===x.text))))}catch(e){}}" +
+            "if(old!==v){localStorage.setItem(k,v);changed=true}}localStorage.setItem('phonebox.carried','1');if(changed)location.reload()}"
         private val GRAPHITE = Color.parseColor("#100F0E")
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './SettingsApp';
+import { api } from './api';
 
 interface Report { kind: 'crash' | 'error' | 'bug' | 'idea'; where: 'pc' | 'phone' | 'screen'; app: string; os: string; message: string; stack: string; at?: number }
 interface View { configured: boolean; auto: boolean | null; waiting: number; sent: Report[] }

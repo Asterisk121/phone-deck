@@ -203,9 +203,9 @@ input[type="search"]::-webkit-search-cancel-button { appearance: none; -webkit-a
 .shell[data-pills] .page { --app-h: calc(var(--shell-h) - 46px - var(--sat, 0px)); padding-top: 4px; padding-bottom: 20px; }
 .shell[data-pills] .slide { min-height: 0; }
 .pills { display: flex; gap: 8px; justify-content: safe center; overflow-x: auto; scrollbar-width: none; height: calc(42px + var(--sat, 0px)); padding: calc(8px + var(--sat, 0px)) 16px 0; align-items: flex-start; }
-.pill { flex: none; display: flex; align-items: center; gap: 8px; max-width: 280px; height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--tile-bg, var(--surface)); color: var(--text); box-shadow: var(--tile-edge); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pill i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.pills .pill { flex: none; display: flex; align-items: center; gap: 8px; max-width: 280px; height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--tile-bg, var(--surface)); color: var(--text); box-shadow: var(--tile-edge); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pills .pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pills .pill i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .pill[data-pill="weather"] i { background: #78c8ff; }
 .pill[data-pill="prayer"] i { background: #8ce6be; }
 .pill[data-pill="now-playing"] i { background: #ffaac8; }

@@ -200,4 +200,36 @@ describe('LocalExtras', () => {
     assert.deepEqual(on.latest().containers, [{ name: 'db', running: true, status: 'Up 3 hours' }]);
     assert.deepEqual(calls[0], ['docker', 'ps', '--all', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}']);
   });
+
+  it('says when Docker is not running or not installed, and keeps the list when it is only slow', async () => {
+    let fail: object | null = null;
+    const exec: Exec = async () => { if (fail) throw Object.assign(new Error('no'), fail); return 'db\trunning\tUp 3 hours\n'; };
+    const x = new LocalExtras({ platform: 'win32', env, exec, docker: { enabled: true } });
+    await x.sampleContainers();
+    assert.equal(x.latest().dockerDown, undefined);
+    fail = { killed: true };
+    await x.sampleContainers();
+    assert.equal(x.latest().containers!.length, 1);
+    assert.equal(x.latest().dockerDown, undefined);
+    fail = { code: 1 };
+    await x.sampleContainers();
+    assert.deepEqual([x.latest().containers, x.latest().dockerDown], [[], 'stopped']);
+    fail = { code: 'ENOENT' };
+    await x.sampleContainers();
+    assert.equal(x.latest().dockerDown, 'missing');
+    fail = null;
+    await x.sampleContainers();
+    assert.deepEqual([x.latest().containers!.length, x.latest().dockerDown], [1, undefined]);
+  });
+
+  it('does not judge what is busy from a reading made before a rest', async () => {
+    let t = 1000;
+    let secs = 100;
+    const x = new LocalExtras({ platform: 'win32', env, exec: async () => `chrome\t${secs}`, now: () => t, cores: 1 });
+    await x.sampleTopCpu();
+    t += 600_000; secs = 400; await x.sampleTopCpu();
+    assert.equal(x.latest().topCpu, undefined);
+    t += 10_000; secs = 405; await x.sampleTopCpu();
+    assert.deepEqual(x.latest().topCpu, [{ name: 'chrome', cpuPercent: 50 }]);
+  });
 });

@@ -60,9 +60,10 @@ data class AwayState(
     val nightEnd: String = "",
     val nightLevel: Float = .4f,
     val lastOk: Long = 0L,
+    val canUseWifi: Boolean = false, // on the cable, with a Wi-Fi setup kept from before
 )
 
-class AwayActions(val wake: () -> Unit, val retry: () -> Unit, val scan: () -> Unit, val useUsb: () -> Unit)
+class AwayActions(val wake: () -> Unit, val retry: () -> Unit, val scan: () -> Unit, val useUsb: () -> Unit, val useWifi: () -> Unit)
 
 /** One style's colours, lettering and corners: the panel's own tokens (panel/src/themes.css, art-*.css). */
 data class Look(
@@ -178,7 +179,8 @@ fun AwayScreen(s: AwayState, visible: Boolean, actions: AwayActions) {
                 Column(Modifier.widthIn(max = 620.dp).padding(16.dp).background(Color(look.surface), RoundedCornerShape(look.corner)).tap { }.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Label("Connection help", look.font, 600, 19.sp, look.text)
                     Choice("Scan pairing code", "When Settings on the PC shows a QR code, for a new PC or a new Wi-Fi setup.", look, s.theme) { help = false; actions.scan() }
-                    Choice("Use USB", "Go back to the cable, if this phone was set up for Wi-Fi.", look, s.theme) { help = false; actions.useUsb() }
+                    if (s.canUseWifi) Choice("Use Wi-Fi", "Go back to the Wi-Fi setup this phone already has.", look, s.theme) { help = false; actions.useWifi() }
+                    else Choice("Use USB", "Go back to the cable. A Wi-Fi setup is kept for later.", look, s.theme) { help = false; actions.useUsb() }
                     Label("Over USB: USB debugging on, Phone Deck running on the PC. Over Wi-Fi: both on the same network.", look.font, 400, 14.sp, look.muted)
                     Press("Close", look, s.theme, modifier = Modifier.align(Alignment.End)) { help = false }
                 }

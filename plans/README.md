@@ -1,6 +1,6 @@
 # Animation plans
 
-Written 2026-11-19 from an animation audit of the phone panel (`panel/src`). The project is not a git repository, so plans are dated instead of stamped with a commit. Each plan is self-contained and can be handed to any agent.
+Written 2026-11-19 from an animation audit of the phone panel (`panel/src`). These early plans use dates. Current development is tracked in Git. Each plan is self-contained and can be handed to any agent.
 
 | # | Plan | Severity | Status |
 |---|---|---|---|

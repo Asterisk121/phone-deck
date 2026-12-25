@@ -38,7 +38,12 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: |
-          cd panel; npm ci; cd ..
+          cd panel
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cd ..
           ./scripts/build-release.ps1
       - uses: actions/upload-artifact@v4
         with:
@@ -55,6 +60,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      - name: Android unit tests
+        working-directory: android
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Build and sign
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}

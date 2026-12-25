@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { realExec, type Exec } from './exec.ts';
 import { snapshot, type Metrics } from './metrics.ts';
+import { Pulse } from './pulse.ts';
 
 // ---- data the panel can show (read-only; no PIDs, paths or command lines) ----
 export interface DiskStat { name: string; usedPercent: number; freeGB: number; totalGB: number }
@@ -176,6 +177,8 @@ export interface SamplerOptions {
   topCount?: number;
   /** Paths to report instead of auto-detecting drives. */
   disks?: string[];
+  /** decides when to measure, shared by everything that does; rests while no phone looks */
+  pulse?: Pulse;
   log?: (message: string) => void;
 }
 
@@ -196,6 +199,7 @@ export class SystemSampler {
   private readonly topCount: number;
   private readonly diskPaths: string[] | null;
   private readonly log: (message: string) => void;
+  private readonly pulse: Pulse;
 
   private metrics: Metrics | null = null;
   private disks: DiskStat[] = [];
@@ -204,12 +208,14 @@ export class SystemSampler {
   private prevNet: { rx: number; tx: number; t: number } | null = null;
   private readonly hist: History = { stepSec: HISTORY_STEP_MS / 1000, cpu: [], mem: [], rx: [], tx: [] };
   private lastHist = 0;
+  /** chart points taken since the network was last read; filled in by the next reading */
+  private netGap = 0;
   private workingDisks: string[] | null = null;
   private diskRounds = 0;
   private readonly inflight = new Set<string>();
   private readonly lastError = new Map<string, string>();
   private readonly failStreak = new Map<string, number>();
-  private timers: NodeJS.Timeout[] = [];
+  private stops: (() => void)[] = [];
 
   constructor(o: SamplerOptions = {}) {
     this.exec = o.exec ?? realExec;
@@ -223,6 +229,7 @@ export class SystemSampler {
     this.topCount = o.topCount ?? 5;
     this.diskPaths = o.disks ?? null;
     this.log = o.log ?? (() => {});
+    this.pulse = o.pulse ?? new Pulse();
   }
 
   latest(): Stats {
@@ -245,6 +252,7 @@ export class SystemSampler {
     push(this.hist.mem, this.metrics?.memUsedPercent ?? 0);
     push(this.hist.rx, this.net?.rxBps ?? 0);
     push(this.hist.tx, this.net?.txBps ?? 0);
+    this.netGap++;
   }
 
   private async sampleNetwork(): Promise<void> {
@@ -255,9 +263,15 @@ export class SystemSampler {
         const dt = (t - this.prevNet.t) / 1000;
         if (dt > 0) {
           this.net = { rxBps: perSecond(this.prevNet.rx, cur.rx, dt), txBps: perSecond(this.prevNet.tx, cur.tx, dt) };
+          // after a rest this is the average over the whole rest, which is what the chart shows for it
+          if (this.netGap > 2) {
+            const n = Math.min(this.netGap, this.hist.rx.length);
+            this.hist.rx.fill(this.net.rxBps, this.hist.rx.length - n);
+            this.hist.tx.fill(this.net.txBps, this.hist.tx.length - n);
+          }
         }
       }
-      if (cur) this.prevNet = { ...cur, t };
+      if (cur) { this.prevNet = { ...cur, t }; this.netGap = 0; }
     });
   }
 
@@ -296,22 +310,18 @@ export class SystemSampler {
 
   start(): void {
     this.stop();
-    void this.sampleFast();
-    void this.sampleProcesses();
-    void this.sampleDisks();
-    const every = (ms: number, fn: () => Promise<void>) => {
-      const t = setInterval(() => { void fn(); }, ms);
-      t.unref(); // never keeps the process alive on its own
-      this.timers.push(t);
-    };
-    every(2_000, () => this.sampleFast());
-    every(5_000, () => this.sampleProcesses());
-    every(30_000, () => this.sampleDisks());
+    this.stops = [
+      // the processor and memory are read inside this program, so the charts go on while the rest is resting
+      this.pulse.every(2_000, async () => { this.metrics = this.metricsFn(); this.recordHistory(); }, true),
+      this.pulse.every(2_000, async () => { if (this.features.network) await this.sampleNetwork(); }),
+      this.pulse.every(5_000, () => this.sampleProcesses()),
+      this.pulse.every(30_000, () => this.sampleDisks()),
+    ];
   }
 
   stop(): void {
-    for (const t of this.timers) clearInterval(t);
-    this.timers = [];
+    for (const s of this.stops) s();
+    this.stops = [];
   }
 
   private candidateDisks(): string[] {

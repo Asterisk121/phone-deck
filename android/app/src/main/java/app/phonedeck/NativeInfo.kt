@@ -165,9 +165,14 @@ private fun Forecast(deck: Deck, order: Int, place: Modifier, days: List<JSONObj
     Tile(deck, order, place) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val count = (maxWidth.value / 46f).toInt().coerceIn(1, days.size)
+            val short = maxHeight < 56.dp
             val full = maxHeight >= 100.dp
-            Column(Modifier.fillMaxSize()) {
+            // one cell: only today, beside its name; a flat strip: the days say what it is
+            if (short && count == 1) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                 Title(deck, "Forecast")
+                Snug("${days[0].optInt("high")}°", look.numbers, look.clockWeight, 16f, look.text)
+            } else Column(Modifier.fillMaxSize()) {
+                if (!short) Title(deck, "Forecast")
                 Row(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     days.take(count).forEachIndexed { i, d ->
                         Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -232,6 +237,12 @@ private fun Sun(deck: Deck, order: Int, place: Modifier, j: JSONObject, clock24:
 private const val SYNODIC = 29.530588853
 private val PHASES = listOf("New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent")
 
+/** Just past full, the last full moon says more than the next one, four weeks off. */
+internal fun fullMoon(p: Double, days: Long): String {
+    val ago = Math.round((p - .5) * SYNODIC)
+    return if (days == 0L || ago == 0L) "full tonight" else if (ago in 1..3) "full $ago d ago" else "full in $days d"
+}
+
 @Composable
 private fun Moon(deck: Deck, order: Int, place: Modifier) {
     rememberNow()
@@ -268,7 +279,7 @@ private fun Moon(deck: Deck, order: Int, place: Modifier) {
                 }
                 if (words) {
                     Label(name, look.font, 700, 13.sp, look.text, Modifier.padding(top = 4.dp), oneLine = true)
-                    Label("$lit% lit · " + if (full == 0L) "full tonight" else "full in $full d", look.font, 400, 12.sp, look.data, oneLine = true)
+                    Label("$lit% lit · " + fullMoon(p, full), look.font, 400, 12.sp, look.data, oneLine = true)
                 }
             }
         }
@@ -313,7 +324,7 @@ private fun Prayer(deck: Deck, order: Int, place: Modifier, p: JSONObject?, cloc
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Title(deck, if (w < 120.dp) next.second else "Prayer · next ${next.second}")
-                    Label(clock(times.optString(next.first), clock24), look.numbers, look.clockWeight, size.sp, look.text, oneLine = true)
+                    Snug(clock(times.optString(next.first), clock24), look.numbers, look.clockWeight, size, look.text)
                     if (h >= 80.dp) Label("in ${diff / 60}h ${"%02d".format(diff % 60)}m", look.font, 400, 12.sp, look.data, oneLine = true)
                     if (list) all(Modifier.padding(top = 8.dp))
                     Spacer(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp).ambient("mosque", deck))

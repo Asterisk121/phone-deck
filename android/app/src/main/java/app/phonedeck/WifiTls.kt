@@ -19,8 +19,9 @@ import javax.net.ssl.X509TrustManager
  * phone shows its certificate only on these connections to the PC.
  */
 object WifiTls {
-    fun factory(context: Context, prefs: Prefs): SSLSocketFactory? {
-        val pin = prefs.caPin ?: return null
+    /** `caPin`: the PC to trust, normally the one in use; the saved one when looking whether it can be reached over Wi-Fi. */
+    fun factory(context: Context, prefs: Prefs, caPin: String? = prefs.caPin): SSLSocketFactory? {
+        val pin = caPin ?: return null
         val keys = object : X509ExtendedKeyManager() {
             // asked for on the network thread, where reading Android's key stores is allowed
             private val own by lazy {

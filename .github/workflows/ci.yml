@@ -22,10 +22,13 @@ jobs:
       - name: Agent tests
         working-directory: agent
         run: npm test
-      - name: Panel build (type check included)
+      - name: Panel tests and production build
         working-directory: panel
         run: |
           npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
 
   android:
@@ -37,6 +40,6 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - name: Debug build
+      - name: Android unit tests and debug build
         working-directory: android
-        run: bash ./gradlew --no-daemon assembleDebug
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug

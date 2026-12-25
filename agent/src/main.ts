@@ -21,6 +21,7 @@ import { driverState, installDriver } from './vdd.ts';
 import { PcControls } from './controls.ts';
 import { CameraAccess, DeviceBatteries } from './devices.ts';
 import { LocalExtras } from './local-extras.ts';
+import { Pulse } from './pulse.ts';
 import { OnlineFeeds } from './online.ts';
 import { SystemSampler } from './sampler.ts';
 import { powerShellIconReader, ShortcutIcons } from './icons.ts';
@@ -56,7 +57,10 @@ const panelDir = process.env.PHONEBOX_PANEL ?? join(import.meta.dirname, '..', '
 
 // Read-only machine stats, sampled in the background and cached (one sampler however many panels poll).
 const statsCfg = config.stats ?? {};
+// They all rest while no phone or page asks for the figures.
+const pulse = new Pulse();
 const sampler = new SystemSampler({
+  pulse,
   features: { disks: statsCfg.disks, network: statsCfg.network, processes: statsCfg.processes },
   disks: statsCfg.diskPaths,
   log: (m) => console.log(m),
@@ -65,6 +69,7 @@ sampler.start();
 
 // Optional local extras (GPU, battery, Wi-Fi signal, top by CPU, ping, containers) and internet feeds (weather, ...).
 const extras = new LocalExtras({
+  pulse,
   features: { gpu: statsCfg.gpu, battery: statsCfg.battery, processes: statsCfg.processes, wifi: statsCfg.wifi, wifiName: statsCfg.wifiName },
   ping: statsCfg.ping,
   docker: statsCfg.docker,
@@ -73,7 +78,7 @@ const extras = new LocalExtras({
 extras.start();
 
 // Connected Bluetooth device batteries (read-only), off unless enabled.
-const devices = new DeviceBatteries({ log: (m) => console.log(m) });
+const devices = new DeviceBatteries({ pulse, log: (m) => console.log(m) });
 if (statsCfg.deviceBatteries === true) devices.start();
 
 // Live cameras on your own network (off unless some are set up in config.json).
@@ -244,7 +249,7 @@ const agent = createAgent({
     updates: { version: build.version, configured: !!build.repo, check: () => checkForUpdate(build.version, build.repo), install: canSelfUpdate ? () => update() : undefined } },
   app: bundledApp,
   reports,
-  stats: () => ({ ...sampler.latest(), ...extras.latest(), ...feeds.latest(), ...devices.latest(), controls: controls.info }),
+  stats: () => (pulse.asked(), { ...sampler.latest(), ...extras.latest(), ...feeds.latest(), ...devices.latest(), controls: controls.info }),
   panelDir: existsSync(join(panelDir, 'index.html')) ? panelDir : undefined,
   shortcuts: config.shortcuts ?? [],
   rules: config.rules ?? [],
@@ -292,7 +297,7 @@ async function startUsb(): Promise<void> {
   const adb = await resolveAdb(adbCandidates(process.env, adbCfg.path, dataDir));
   adbFound = !!adb;
   if (!adb) {
-    console.log('adb not found, so the phone tunnel is off. Get it from the Settings page (Phone connection).');
+    console.log('adb not found, so the phone tunnel is off. Get it from the Settings page (Phone, Connection options).');
     return;
   }
   try {

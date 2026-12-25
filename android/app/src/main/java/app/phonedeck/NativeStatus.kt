@@ -26,7 +26,7 @@ data class Status(
     val rxPast: List<Float> = emptyList(), val txPast: List<Float> = emptyList(), val stepSec: Int = 0,
     val wifi: Pair<Int, String?>? = null, val battery: Pair<Int, Boolean>? = null,
     val topCpu: List<Pair<String, String>> = emptyList(), val topMemory: List<Pair<String, String>> = emptyList(),
-    val ping: List<Pair<String, Int?>> = emptyList(), val containers: List<Pair<String, String>>? = null,
+    val ping: List<Pair<String, Int?>> = emptyList(), val containers: List<Pair<String, String>>? = null, val dockerDown: String = "",
 )
 
 internal fun statusOf(j: JSONObject): Status {
@@ -42,7 +42,7 @@ internal fun statusOf(j: JSONObject): Status {
         topCpu = list(j.optJSONArray("topCpu")) { it.optString("name") to "${it.optInt("cpuPercent")}%" },
         topMemory = list(j.optJSONArray("top")) { it.optString("name") to memory(it.optDouble("memMB", 0.0)) },
         ping = list(j.optJSONArray("ping")) { it.optString("name") to if (it.isNull("ms")) null else it.optInt("ms") },
-        containers = j.optJSONArray("containers")?.let { a -> list(a) { it.optString("name") to it.optString("status") } },
+        dockerDown = j.optString("dockerDown"), containers = j.optJSONArray("containers")?.let { a -> list(a) { it.optString("name") to it.optString("status") } },
     )
 }
 
@@ -79,7 +79,7 @@ internal fun StatusWidget(deck: Deck, order: Int, place: Modifier, item: Placed,
         "top-cpu" -> Rows(deck, order, place, "Top by CPU", item.limit, "Nothing is busy right now", st.topCpu.map { Line(it.first, it.second) }, short = "Top CPU", shortEmpty = "Idle", art = "race", press = end)
         "top-memory" -> Rows(deck, order, place, "Top by memory", item.limit, "No program data", st.topMemory.map { Line(it.first, it.second) }, short = "Top RAM", art = "pile", press = end)
         "ping" -> Rows(deck, order, place, "Latency", item.limit, "Add hosts in Settings", st.ping.map { Line(it.first, it.second?.let { ms -> "$ms ms" } ?: "no reply", bad = it.second == null) }, art = "pingpong")
-        "containers" -> Rows(deck, order, place, "Containers", item.limit, if (st.containers == null) "Containers are off" else "None", st.containers.orEmpty().map { Line(it.first, it.second) }, short = "Docker", shortEmpty = if (st.containers == null) "Off" else "None", art = "crates", press = box)
+        "containers" -> Rows(deck, order, place, "Containers", item.limit, if (st.containers == null) "Containers are off" else if (st.dockerDown == "missing") "Docker isn't installed" else if (st.dockerDown.isNotEmpty()) "Docker isn't running" else "No containers", st.containers.orEmpty().map { Line(it.first, it.second) }, short = "Docker", shortEmpty = if (st.containers == null || st.dockerDown.isNotEmpty()) "Off" else "None", art = "crates", press = box)
         "gauge" -> Gauge(deck, order, place, item.metric ?: "cpu", s)
         "stat" -> Chart(deck, order, place, item.metric ?: "cpu", s)
         else -> return false
@@ -109,6 +109,7 @@ internal fun Rows(deck: Deck, order: Int, place: Modifier, title: String, limit:
         val narrow = maxWidth < 120.dp
         val metered = lines.any { it.meter != null }
         val each = if (narrow) 36f else if (metered || press != null) 32f else 24f
+        val tiny = narrow && maxHeight < 56.dp // one cell: every line of it counts
         val fit = ((maxHeight.value - 20f) / each).toInt().coerceAtLeast(1)
         // a very wide tile takes two columns
         val across = if (maxWidth > 500.dp && lines.size > fit) 2 else 1
@@ -116,16 +117,16 @@ internal fun Rows(deck: Deck, order: Int, place: Modifier, title: String, limit:
             Title(deck, if (narrow) short else title, live = art == "race" || art == "pile")
             if (lines.isEmpty()) Label(if (narrow) shortEmpty else empty, look.font, 400, 12.sp, look.muted, Modifier.padding(top = 4.dp))
             lines.take(minOf(fit * across, limit ?: Int.MAX_VALUE)).chunked(across).forEach { row ->
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = if (tiny) 1.dp else 4.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     row.forEach { l ->
                         // a line that can be pressed is a little taller, for a finger
                         val touch = if (press == null) Modifier else Modifier.background(Color(look.raised), RoundedCornerShape(look.button))
-                            .clickable { press(l) }.padding(horizontal = 6.dp, vertical = 4.dp)
+                            .clickable { press(l) }.padding(horizontal = if (tiny) 4.dp else 6.dp, vertical = if (tiny) 0.dp else 4.dp)
                         Column(Modifier.weight(1f).then(touch)) {
                             val ink = if (l.bad) 0xFFFF9C8F else look.text
                             if (narrow) {
-                                Label(l.name, look.font, 400, 11.sp, look.data, oneLine = true)
-                                Label(l.value, look.numbers, 400, 12.sp, ink, oneLine = true)
+                                Label(l.name, look.font, 400, if (tiny) 10.sp else 11.sp, look.data, oneLine = true)
+                                Snug(l.value, look.numbers, 400, if (tiny) 11f else 12f, ink)
                             } else Row(verticalAlignment = Alignment.CenterVertically) {
                                 Label(l.name, look.font, look.labelWeight, 13.sp, look.text, Modifier.weight(1f), oneLine = true)
                                 Label(l.value, look.numbers, 400, 13.sp, ink, Modifier.padding(start = 8.dp), oneLine = true)

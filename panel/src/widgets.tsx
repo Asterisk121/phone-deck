@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { zoneCity, zoneId } from './settings';
 import type { MediaAction, PowerAction, Shortcut, State } from './api';
+import { noContainers, shortStatus } from './containers';
 import { HoldButton } from './HoldButton';
 import { AnalogClock, MessagesTile, NoticeChips, PhoneBatteryTile, ProgressTile, TrendsTile, wordTime } from './extras';
 import { Flap, level, Meter, Tile, TileTitle, type Level } from './tiles';
@@ -680,12 +681,12 @@ export function SystemPage({ state, onEnd, onContainer }: { state: State | null;
   ) });
   if (state.containers) cells.push({ key: 'containers', units: 2, render: (cls) => (
     <Tile label="Containers" className={cls}>
-      {state.containers!.length === 0 && <span className="dim">None</span>}
+      {state.containers!.length === 0 && <span className="dim">{noContainers(state)}</span>}
       {state.containers!.slice(0, lim).map((c) => (
         <div className="row" key={c.name}>
           <span className="name">{c.name}</span>
           <span className="dim">
-            <span className={c.running ? 'pill good' : 'pill'}>{c.status}</span>
+            <span className={c.running ? 'pill good' : 'pill'}><span title={c.status}>{shortStatus(c)}</span></span>
             {state.controls?.docker && onContainer && <button className="endbtn ctl" aria-label={`Start, stop or restart ${c.name}`} onClick={() => onContainer(c.name)}><IconPower /></button>}
           </span>
         </div>

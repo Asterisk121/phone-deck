@@ -11,8 +11,8 @@ android {
         applicationId = "app.phonedeck"
         minSdk = 26 // Android 8
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.0.0-beta.21"
+        versionCode = 25
+        versionName = "1.0.0-beta.25"
     }
 
     buildTypes {
@@ -32,6 +32,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-ktx:1.11.0")
     // Jetpack Compose (Apache 2.0), for the native screens (plans/native-app.md)

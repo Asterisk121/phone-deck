@@ -26,6 +26,8 @@ export interface State {
   battery?: { percent: number; charging: boolean } | null;
   ping?: { name: string; ms: number | null }[];
   containers?: { name: string; running: boolean; status: string }[];
+  /** why there is no container list: Docker is not running, or not on this PC */
+  dockerDown?: 'stopped' | 'missing';
   // optional internet feeds, fetched by the agent (absent unless configured)
   weather?: { name: string; temp: number; feels: number; humidity: number; wind: number; text: string; icon: string; high: number | null; low: number | null; units: 'metric' | 'imperial'; days?: { date: string; text: string; high: number; low: number; sunrise: string | null; sunset: string | null; uv: number | null }[] };
   air?: { aqi: number; pm25: number | null; level: string };

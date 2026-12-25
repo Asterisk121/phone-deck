@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -690,14 +692,24 @@ internal fun Modifier.live(deck: Deck): Modifier = composed {
     }
 }
 
-/** New text prints in from the top in five steps. */
+/** What [printed] last drew: two recordings used in turn, so the old text is still there while the new one covers it. */
+private class Printing { var asked: String? = null; var drawn: String? = null; var front = 0 }
+
+/** New text prints over the old from the top, in five steps; the space is never blank and what didn't change stays still. */
 internal fun Modifier.printed(text: String, deck: Deck): Modifier = if (!deck.signal && deck.theme != "matrix") this else composed {
-    var step by remember { mutableIntStateOf(5) }
-    var last by remember { mutableStateOf(text) }
-    LaunchedEffect(text) {
-        if (text != last) { last = text; for (i in 1..5) { step = i; delay(64) } }
+    val layers = arrayOf(rememberGraphicsLayer(), rememberGraphicsLayer())
+    val was = remember { Printing() }
+    // starts at 0 in the same frame as the new text, so that text never shows before its turn
+    val step = remember(text) { mutableIntStateOf(if (was.asked == null) 5 else 0).also { was.asked = text } }
+    LaunchedEffect(step) { while (step.intValue < 5) { step.intValue++; delay(64) } }
+    drawWithContent {
+        if (was.drawn != text) { was.front = 1 - was.front; was.drawn = text }
+        val fresh = layers[was.front]
+        fresh.record { this@drawWithContent.drawContent() }
+        val line = size.height * step.intValue / 5f
+        if (step.intValue < 5) clipRect(right = Float.MAX_VALUE, top = line) { drawLayer(layers[1 - was.front]) }
+        clipRect(right = if (step.intValue < 5) Float.MAX_VALUE else size.width, bottom = line) { drawLayer(fresh) }
     }
-    drawWithContent { clipRect(bottom = size.height * step / 5f) { this@drawWithContent.drawContent() } }
 }
 
 /** Blocks jumping across the spare room, taller the louder the volume. */

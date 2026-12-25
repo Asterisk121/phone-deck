@@ -71,7 +71,8 @@ class DarkRoomDimmer(context: Context, private val window: Window) : SensorEvent
     val available get() = light != null
 
     private val later = Handler(Looper.getMainLooper())
-    private val dimAgain = Runnable { if (listening && darkSince != 0L) setDim(true) }
+    private var dimQueued = false // Handler.hasCallbacks needs Android 10; the app supports 8
+    private val dimAgain = Runnable { dimQueued = false; if (listening && darkSince != 0L) setDim(true) }
     private var swallowing = false
 
     /**
@@ -82,8 +83,8 @@ class DarkRoomDimmer(context: Context, private val window: Window) : SensorEvent
         if (action == MotionEvent.ACTION_DOWN) {
             swallowing = dim
             if (dim) setDim(false)
-            later.removeCallbacks(dimAgain)
-            if (darkSince != 0L) later.postDelayed(dimAgain, AWAKE_MS)
+            later.removeCallbacks(dimAgain); dimQueued = false
+            if (darkSince != 0L) { later.postDelayed(dimAgain, AWAKE_MS); dimQueued = true }
         }
         return swallowing
     }
@@ -92,13 +93,13 @@ class DarkRoomDimmer(context: Context, private val window: Window) : SensorEvent
         if (on == listening || light == null) return
         listening = on
         if (on) sensors.registerListener(this, light, SensorManager.SENSOR_DELAY_NORMAL)
-        else { sensors.unregisterListener(this); later.removeCallbacks(dimAgain); setDim(false) }
+        else { sensors.unregisterListener(this); later.removeCallbacks(dimAgain); dimQueued = false; setDim(false) }
     }
 
     override fun onSensorChanged(e: SensorEvent) {
         val lux = e.values.firstOrNull() ?: return
         val now = System.currentTimeMillis()
-        if (lux < DARK_LUX) { brightSince = 0; if (darkSince == 0L) darkSince = now; if (!dim && !later.hasCallbacks(dimAgain) && now - darkSince > SETTLE_MS) setDim(true) }
+        if (lux < DARK_LUX) { brightSince = 0; if (darkSince == 0L) darkSince = now; if (!dim && !dimQueued && now - darkSince > SETTLE_MS) setDim(true) }
         else if (lux > BRIGHT_LUX) { darkSince = 0; if (brightSince == 0L) brightSince = now; if (dim && now - brightSince > SETTLE_MS / 3) setDim(false) }
     }
 

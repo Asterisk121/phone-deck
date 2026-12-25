@@ -1,4 +1,5 @@
 import { realExec, type Exec } from './exec.ts';
+import { Pulse } from './pulse.ts';
 
 /**
  * Two small Windows-only readers and one setting:
@@ -37,7 +38,7 @@ const BATTERY_SCRIPT =
   "if ($p -and $null -ne $p.Data) { $r += [pscustomobject]@{ name = $_.FriendlyName; percent = [int]$p.Data } } }; " +
   'ConvertTo-Json -Compress -InputObject @($r)';
 
-export interface DeviceBatteriesOptions { exec?: Exec; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; log?: (m: string) => void; everyMs?: number }
+export interface DeviceBatteriesOptions { exec?: Exec; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; log?: (m: string) => void; everyMs?: number; pulse?: Pulse }
 
 export class DeviceBatteries {
   private readonly exec: Exec;
@@ -46,8 +47,10 @@ export class DeviceBatteries {
   private readonly log: (m: string) => void;
   private readonly everyMs: number;
   private items: DeviceBattery[] = [];
-  private timer: NodeJS.Timeout | undefined;
+  private readonly pulse: Pulse;
+  private stopIt: (() => void) | undefined;
   private lastError = '';
+  private fails = 0;
 
   constructor(o: DeviceBatteriesOptions = {}) {
     this.exec = o.exec ?? realExec;
@@ -55,6 +58,7 @@ export class DeviceBatteries {
     this.env = o.env ?? process.env;
     this.log = o.log ?? (() => {});
     this.everyMs = o.everyMs ?? 120_000;
+    this.pulse = o.pulse ?? new Pulse();
   }
 
   latest(): { deviceBatteries: DeviceBattery[] } { return { deviceBatteries: this.items.map((d) => ({ ...d })) }; }
@@ -65,19 +69,19 @@ export class DeviceBatteries {
       const root = this.env.SystemRoot ?? 'C:\\Windows';
       this.items = parseBatteries(await this.exec(`${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, ['-NoProfile', '-NonInteractive', '-Command', BATTERY_SCRIPT]));
       this.lastError = '';
+      this.fails = 0;
     } catch (e) {
       const msg = String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 140);
-      if (msg !== this.lastError) { this.lastError = msg; this.log(`devices: ${msg}`); }
+      // one slow run that the next one fixes is not worth a log line
+      if (++this.fails >= 2 && msg !== this.lastError) { this.lastError = msg; this.log(`devices: ${msg}`); }
     }
   }
 
   start(): void {
     this.stop();
-    void this.sample();
-    this.timer = setInterval(() => { void this.sample(); }, this.everyMs);
-    this.timer.unref();
+    this.stopIt = this.pulse.every(this.everyMs, () => this.sample());
   }
-  stop(): void { if (this.timer) clearInterval(this.timer); this.timer = undefined; }
+  stop(): void { this.stopIt?.(); this.stopIt = undefined; }
 }
 
 // ---------------------------------------------------------------- camera access (the per-user privacy switch)

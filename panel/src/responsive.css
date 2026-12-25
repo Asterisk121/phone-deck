@@ -132,6 +132,7 @@
 .lay .tile[data-sw="xxs"] .shortcut small, .fit-rows.lay .tile[data-sh="xxs"] .shortcut small { display: none; }
 .lay .tile[data-sw="xxs"] .media > :not(:nth-child(2)), .fit-rows.lay .tile[data-sh="xxs"] .media > :not(:nth-child(2)) { display: none; }
 .lay .tile[data-sw="xxs"] .media, .fit-rows.lay .tile[data-sh="xxs"] .media { grid-template-columns: 1fr; }
+.lay .tile.tile[data-sw="xxs"] .pc .big { font-size: 13px; white-space: nowrap; }
 .lay .tile[data-sw="xxs"] .pc .next, .fit-rows.lay .tile[data-sh="xxs"] .pc .next { display: none; }
 .lay .tile[data-sw="xxs"] .zones > :nth-child(n + 2), .fit-rows.lay .tile[data-sh="xxs"] .zones > :nth-child(n + 2) { display: none; }
 .lay .tile[data-sw="xxs"] .row, .fit-rows.lay .tile[data-sh="xxs"] .row { min-height: 0; font-size: 13px; }
@@ -225,7 +226,8 @@
 /* rows: a value that is too long for a narrow tile is shortened instead of pushing the tile wider; a status pill (containers) keeps inside its row */
 .lay .row .dim { min-width: 0; }
 .lay .row .dim { flex: 0 1 auto; }
-.lay .row .dim .pill { display: block; min-width: 0; max-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lay .row .dim .pill { flex: 0 1 auto; min-width: 0; max-width: 9em; overflow: hidden; white-space: nowrap; }
+.lay .row .dim .pill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lay .row .dim:not(:has(svg, button)) { display: block; max-width: 68%; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .lay .row.wrapit .dim { max-width: 100%; white-space: normal; }
 /* one cell: the label of a row gives way to its value */

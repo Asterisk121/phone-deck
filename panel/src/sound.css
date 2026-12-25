@@ -149,6 +149,10 @@
 .fit-rows.lay .mixer[data-sw="xl"][data-sh="m"] .mx-vol { grid-area: vol; align-self: start; }
 
 /* the one-line reason a widget with nothing to show gives: small, and never taller than three lines */
+.empty-note .off { display: none; }
+/* one cell has no room for the directions: it says Off, and its title says what is off */
+.tile[data-sw="xxs"] .empty-note .long:has(+ .off) { display: none; }
+.tile[data-sw="xxs"] .empty-note .long + .off { display: inline; }
 .tile .empty-note { font-size: .875rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* the mixer: a button next to the main slider, and the list it opens (also a widget of its own) */

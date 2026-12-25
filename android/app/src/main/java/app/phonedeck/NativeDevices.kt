@@ -259,7 +259,8 @@ private fun AudioDevices(deck: Deck, order: Int, place: Modifier, cache: HomeCac
                 Title(deck, "Audio devices")
                 Column(Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp)) {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Devices(outputs)
+                        // the one in use first: a small tile shows only the top of the list
+                        Devices(outputs.sortedByDescending { it.optBoolean("isDefault") })
                         if (inputs.size > 1) { Label("Microphone", look.font, 700, 11.sp, look.muted, Modifier.padding(top = 4.dp)); Devices(inputs) }
                     }
                     Spacer(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp).ambient("waves", deck))
@@ -328,6 +329,9 @@ private fun Panic(deck: Deck, order: Int, place: Modifier, cache: HomeCache, say
     }
 }
 
+/** How long a finger rests on Push to talk before it counts as a hold and not as the start of a swipe. */
+private const val HOLD_MS = 180L
+
 /** Hold to talk. The hold is renewed while the finger is down; if renewing stops, the PC closes the microphone itself. */
 @Composable
 private fun Talk(deck: Deck, order: Int, place: Modifier, cache: HomeCache, say: (String, Boolean) -> Unit) {
@@ -363,11 +367,23 @@ private fun Talk(deck: Deck, order: Int, place: Modifier, cache: HomeCache, say:
         }
     }
     val live = audio.value?.let { !it.optBoolean("micMuted") } == true
+    val tapped by rememberUpdatedState({ say(if (live) "The microphone is already live" else "Keep holding to talk", false) })
     val word = if (talking) "Talking" else if (live) "Mic is live" else "Hold to talk"
     Tile(deck, order, place, Color(if (talking) look.accent else look.surface), padding = 4) {
         Box(Modifier.fillMaxSize().semantics { contentDescription = word }.pointerInput(Unit) {
             awaitEachGesture {
-                awaitFirstDown().consume()
+                // not taken yet: a finger that moves straight away is turning the page, and must not open the microphone
+                val down = awaitFirstDown()
+                val passing = withTimeoutOrNull(HOLD_MS) {
+                    var left = false
+                    while (!left) {
+                        val finger = awaitPointerEvent().changes.first()
+                        if (!finger.pressed) tapped()
+                        left = !finger.pressed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop
+                    }
+                    true
+                }
+                if (passing == true) return@awaitEachGesture
                 held = true
                 try {
                     while (true) {

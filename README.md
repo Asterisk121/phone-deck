@@ -8,9 +8,28 @@ changed and why. MIT licence (LICENSE); see also PRIVACY.md, SECURITY.md and CHA
 
 ![The Phone Deck app on an Android phone: clock, CPU, GPU, memory, power buttons, network, sound and shortcuts](docs/screenshots/phone-home.png)
 
-- `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs 315 tests.
+- `agent/` — Node 24+ / TypeScript, **zero runtime dependencies**. `npm test` runs the agent suite.
 - `panel/` — React + Vite: the Settings page on this PC, and a web version of the phone screen. The agent serves its production build, so one process is enough.
 - `android/` — the native Android app (`app.phonedeck`, Kotlin). It shows the phone screens and talks to the agent.
+
+
+## Local checks
+
+Run these from the repository root with Node 24 or newer, JDK 21 and Android SDK 36.
+The test runners report the current counts. Android needs a configured SDK path in
+`android/local.properties` or `ANDROID_HOME`.
+
+```powershell
+npm.cmd --prefix agent test
+npm.cmd --prefix panel ci
+npm.cmd --prefix panel test
+npm.cmd --prefix panel run build
+.\android\gradlew.bat -p android :app:testDebugUnitTest :app:assembleDebug
+```
+
+The panel tests cover network grouping and editing settings. The Android tests cover
+saved Wi-Fi details and address selection. Also try USB → Wi-Fi → USB → Wi-Fi on a real phone,
+then revoke it from Settings and check that the app can no longer connect over Wi-Fi.
 
 ## Run (production: one process)
 
@@ -287,7 +306,16 @@ webhook keys are ignored on that listener. The CA is name-constrained to private
 (10/8, 172.16/12, 192.168/16, Tailscale 100.64/10, loopback), so even a stolen CA key could not
 impersonate real websites to a phone that trusts it. Host and cross-site checks still apply.
 
-**Set up (on the PC, in `agent/`):**
+### Android app
+
+Follow [the USB and Wi-Fi setup steps](docs/SETUP.md#3-connect-them). Keep the USB cable connected for
+the first Wi-Fi scan. The app exchanges the single-use code through the cable and stores its own
+certificate. To switch back, choose **Connection help → Use USB**. **Use Wi-Fi** restores the saved pairing.
+
+### Chrome on Android (manual certificate setup)
+
+Use the following commands in the agent folder if you want the web panel in Chrome.
+The native app handles its certificate during QR pairing.
 
 ```powershell
 npm.cmd run wifi -- init                       # creates the CA and the server certificate
@@ -385,9 +413,16 @@ themselves; each copy asks once, and nothing goes until the answer is yes. Repor
 
 ## Releasing
 
-Installed copies only update to a release signed on your PC. After building, run `scripts\make-update-key.ps1` once, then
-`scripts\android-release.ps1`, `scripts\build-release.ps1`, then `scripts\sign-release.ps1`, and put the four files it lists on the release,
-replacing any that the workflow attached. A release without `SHA256SUMS.txt.sig` is never installed.
+Use the existing Android and update keystores. For the first release of a new project only,
+set up the update key before building. Keep both private keys outside the repository.
+
+1. Set matching versions in the agent package and Android Gradle configuration. Increment the Android version code.
+2. Run the checks above, then run `scripts\android-release.ps1` and `scripts\build-release.ps1` in order.
+3. Run `scripts\sign-release.ps1` in a local PowerShell console. Enter the update password at the hidden
+   Java prompt. It verifies the signature and both files using the updater's public key. A pending file is
+   unfinished work. After an interrupted run, sign again and verify the result before sharing anything.
+4. Run `node scripts/verify-release.mjs`. Only use the matching installer, APK, `SHA256SUMS.txt` and
+   `SHA256SUMS.txt.sig` from this build. Keep older releases in their own version folders.
 
 Pushing a tag such as `v1.0.0` (it must match `agent/package.json`) runs `.github/workflows/release.yml`:
 the agent tests, the Windows installer and, if the signing secrets are set, the signed APK. It ends in a

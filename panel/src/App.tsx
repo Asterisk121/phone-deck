@@ -737,11 +737,12 @@ export function App() {
         data-stale={stale || authLost}
         onTouchStart={(e) => {
           const t = e.touches[0]!;
-          drag.current = editing || (e.target as HTMLElement).closest('textarea, input, select, .cam, .ptt-key, .screen-page[data-touch]') ? null : { x: t.clientX, y: t.clientY, on: false };
+          drag.current = editing || (e.target as HTMLElement).closest('textarea, input, select, .cam, .screen-page[data-touch]') ? null : { x: t.clientX, y: t.clientY, on: false };
         }}
         onTouchMove={(e) => {
           const a = drag.current;
           if (!a) return;
+          if ((e.target as HTMLElement).closest('.ptt-key[data-hold]')) { drag.current = null; return; } // talking: the finger may wander
           const t = e.touches[0]!;
           const dx = t.clientX - a.x, dy = t.clientY - a.y;
           if (!a.on && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5) a.on = true;

@@ -5,6 +5,7 @@ panel/archive/
 *.log
 *.png
 !panel/public/*.png
+!docs/screenshots/*.png
 .env*
 release/
 tray/*.exe

@@ -32,17 +32,24 @@ Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup t
    itself. If it asks for a code, open **Pair the Phone Deck app** in Settings and scan the QR code with the
    app's **Scan pairing code** button.
 
-### Over home Wi-Fi (no cable)
+### Over home Wi-Fi
 
-1. In Settings › **Phone › Wi-Fi**, press **Set up Wi-Fi**, turn on **Let phones connect over Wi-Fi**, then save.
-2. If Windows Firewall would block it, press **Allow on home networks** and approve the Windows prompt.
-3. Under **Add a phone**, type a name and press **Add phone**. If the phone is plugged in, its two files go
-   straight into its Download folder. Note the password, which is shown only once.
-4. On the phone, search Settings for **certificate**, then **Install a certificate**:
-   - **CA certificate**: pick `phonebox-ca.crt`. Android warns you, which is expected.
-   - **VPN and app user certificate**: pick the `.p12` file and type the password.
-5. In Settings, open **Set up the Phone Deck app on Wi-Fi**. In the app, tap **Scan pairing code** and scan
-   the QR code. The app trusts only this PC's certificate.
+1. Connect the Android app by USB as above. Keep the cable attached for the first Wi-Fi setup.
+   Connect the phone to the same home network as the PC.
+2. On the PC, open **Settings → Phone → Wi-Fi**. Choose **Set up Wi-Fi** if needed, enable
+   **Let phones connect over Wi-Fi**, then **Review and save → Save and apply**.
+3. If offered, choose **Allow on home networks** and approve the Windows prompt for your private network.
+4. Open **Set up the Phone Deck app on Wi-Fi → Show a Wi-Fi code**. On the phone, choose
+   **Scan pairing code**. Scan the code labeled with the PC address on your home network.
+   **Other networks** lists additional adapters. Each code works once and expires after five minutes.
+5. Once the app connects over Wi-Fi, unplug the cable. The app stores its own certificate.
+   Manual certificate installation under **Add a phone** is for the [browser setup](../README.md#chrome-on-android-manual-certificate-setup).
+
+From beta.25, a phone set up both ways uses the cable while it is in and Wi-Fi while it is out.
+
+If disconnected, open **Connection help → Use USB** to return to the cable. From beta.22,
+**Use Wi-Fi** brings back the saved pairing. If the PC address changed or the phone was removed,
+reconnect the cable and scan a fresh code.
 
 ## 4. Make it yours
 
@@ -53,8 +60,8 @@ Phone Deck turns an Android phone into a desk panel for your Windows PC. Setup t
 - **Start with the phone:** on a desk phone, long-press the Phone Deck icon, tap **Start with the phone** and
   switch it on. The panel then opens by itself after a restart. On Android 10 and later this switch is
   "Display over other apps". Phone Deck never draws over anything; Android just requires the switch.
-- **Daily phone:** Phone Deck keeps the screen on only while the phone is charging, and does nothing in the
-  background.
+- **Daily phone** — The screen stays awake while the app is open by default. Under **Screen**, turn off
+  **Keep the screen on** to limit this to charging.
 
 ## The six styles
 

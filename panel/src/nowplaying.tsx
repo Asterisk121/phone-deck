@@ -258,14 +258,23 @@ export function PanicTile({ className = '', onToast }: { className?: string; onT
   );
 }
 
+/** How long a finger rests before it counts as a hold and not as the start of a swipe, and how far it may move in that time. */
+const HOLD_MS = 180, HOLD_SLOP = 12;
+
 /** Hold to talk. The phone renews the hold while the finger is down; if it stops, the PC closes the microphone by itself. */
 export function TalkTile({ className = '', onToast }: { className?: string; onToast: (t: string, bad?: boolean) => void }) {
   const { f, refresh } = useFlags();
   const [talking, setTalking] = useState(false);
+  const [holding, setHolding] = useState(false); // from the press on, so App.tsx knows this finger is no longer turning the page
+  const pressed = useRef<{ x: number; y: number; timer: number } | null>(null); // down, but not yet a hold
   const held = useRef(false);
   const timer = useRef<number | undefined>(undefined);
 
+  const forget = () => { window.clearTimeout(pressed.current?.timer); pressed.current = null; };
+
   const stop = useCallback(() => {
+    forget();
+    setHolding(false);
     if (!held.current) return;
     held.current = false;
     window.clearInterval(timer.current);
@@ -274,8 +283,10 @@ export function TalkTile({ className = '', onToast }: { className?: string; onTo
   }, [refresh]);
 
   const start = async () => {
+    forget();
     if (held.current) return;
     held.current = true;
+    setHolding(true);
     const r = await setPtt(true);
     if (!held.current) { void setPtt(false); return; } // already let go
     if (r !== 'open') {
@@ -300,10 +311,15 @@ export function TalkTile({ className = '', onToast }: { className?: string; onTo
   return (
     <Tile label="Push to talk" live={false} className={`talk ${className}`}>
       <button
-        className="big-key ptt-key" data-on={talking ? '' : undefined} data-live={live && !talking ? '' : undefined} aria-pressed={talking}
+        className="big-key ptt-key" data-hold={holding ? '' : undefined} data-on={talking ? '' : undefined} data-live={live && !talking ? '' : undefined} aria-pressed={talking}
         aria-label={live && !talking ? 'The microphone is already live' : 'Press and hold to talk'}
-        onPointerDown={(e: RPointerEvent<HTMLButtonElement>) => { e.currentTarget.setPointerCapture(e.pointerId); void start(); }}
-        onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}
+        onPointerDown={(e: RPointerEvent<HTMLButtonElement>) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          forget();
+          pressed.current = { x: e.clientX, y: e.clientY, timer: window.setTimeout(() => void start(), HOLD_MS) };
+        }}
+        onPointerMove={(e) => { const p = pressed.current; if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > HOLD_SLOP) forget(); }}
+        onPointerUp={() => { if (pressed.current) onToast(live ? 'The microphone is already live' : 'Keep holding to talk'); stop(); }} onPointerCancel={stop} onLostPointerCapture={stop}
         onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); void start(); } }}
         onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') stop(); }}
         onBlur={stop} onContextMenu={(e) => e.preventDefault()}

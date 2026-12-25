@@ -9,7 +9,32 @@ class Prefs(context: Context) {
 
     var url: String
         get() = p.getString("url", USB_URL) ?: USB_URL
-        set(v) = p.edit().putString("url", v).apply()
+        set(v) {
+            val old = url
+            // leaving a Wi-Fi address (for the cable, or anything else) keeps it, so the phone can go back without a new code
+            val edit = p.edit().putString("url", v)
+            wifiToRemember(old, caPin, v)?.let {
+                edit.putString("wifiUrl", it.url).putString("wifiCa", it.ca)
+            }
+            edit.apply()
+        }
+
+    /** the Wi-Fi address the phone last used before it left it, and that PC's CA pin */
+    val wifiUrl: String? get() = p.getString("wifiUrl", null)
+    val wifiCa: String? get() = p.getString("wifiCa", null)
+
+    /** Wi-Fi is in use because the cable was out, so the app may go back to the cable by itself */
+    var autoWifi: Boolean
+        get() = p.getBoolean("autoWifi", false)
+        set(v) = p.edit().putBoolean("autoWifi", v).apply()
+
+    /**
+     * The page's own settings, style, notes and list (JSON). The cable and Wi-Fi are two addresses, and a page keeps its
+     * storage per address, so these are carried across when the app changes over. Never the pairing key.
+     */
+    var carry: String?
+        get() = p.getString("carry", null)
+        set(v) = p.edit().putString("carry", v).apply()
 
     /** the KeyChain alias of the phone's Wi-Fi certificate, once the owner has picked it */
     var certAlias: String?
@@ -60,6 +85,27 @@ class Prefs(context: Context) {
         set(v) = p.edit().putBoolean("boot", v).apply()
 
     companion object {
+        internal data class SavedWifi(val url: String, val ca: String)
+
+        /** A null result leaves the existing saved pairing untouched. */
+        internal fun wifiToRemember(current: String, pin: String?, next: String): SavedWifi? {
+            if (current == next || !current.startsWith("https://") || pin.isNullOrBlank()) return null
+            return SavedWifi(current, pin)
+        }
+
+        /**
+         * Where else to look for the PC: from the cable to the saved Wi-Fi setup, and to the cable only if Wi-Fi was not
+         * chosen by hand since the cable last went in. Null: nowhere else.
+         */
+        internal fun otherWay(url: String, saved: SavedWifi?, hasCert: Boolean, autoWifi: Boolean): SavedWifi? = when {
+            url == USB_URL -> saved?.takeIf { hasCert && it.url.startsWith("https://") && it.ca.isNotBlank() }
+            autoWifi -> SavedWifi(USB_URL, "")
+            else -> null
+        }
+
+        /** Only a Wi-Fi setup the app can come back to (its PC is pinned) may be left for the cable. */
+        internal fun mayLeaveWifi(url: String, pin: String?): Boolean = url.startsWith("https://") && !pin.isNullOrBlank()
+
         /** the agent, reached through `adb reverse` over the USB cable */
         const val USB_URL = "http://127.0.0.1:8765/"
 

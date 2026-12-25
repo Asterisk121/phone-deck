@@ -3,6 +3,7 @@ import { FriendsTile, GameNowTile, HistoryTile } from './gameextras';
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './a11y';
 import type { MediaAction, PowerAction, Shortcut, State } from './api';
+import { noContainers, shortStatus } from './containers';
 import { byCell, metaFor, moveTo, pageTitle, place, stepTo, unpin, resolveFull, SIZE_ORDER, SIZE_SPAN, spanLabel, spanOf, WIDGETS, withSpan, type Item, type Layout, type OptionValue, type PageId, type Span, type WidgetMeta } from './catalog';
 import { BatteriesTile, CameraAccessTile, CameraSheet, CameraTile, ScreenSheet, ScreenTile, SoundTile } from './devices';
 import { MessagesTile, PhoneBatteryTile, ProgressTile, TrendsTile } from './extras';
@@ -134,12 +135,12 @@ const REGISTRY: Record<string, Render> = {
   ) : null),
   containers: (c, cls, o) => (c.state?.containers ? (
     <Tile label="Containers" className={cls}>
-      {c.state.containers.length === 0 && <span className="dim">None</span>}
+      {c.state.containers.length === 0 && <span className="dim">{noContainers(c.state)}</span>}
       {c.state.containers.slice(0, rowsOf(o)).map((x) => (
         <div className="row" key={x.name}>
           <span className="name">{x.name}</span>
           <span className="dim">
-            <span className={x.running ? 'pill good' : 'pill'}>{x.running ? <IconPlay size={14} /> : <IconPause size={14} />}{x.status}</span>
+            <span className={x.running ? 'pill good' : 'pill'}>{x.running ? <IconPlay size={14} /> : <IconPause size={14} />}<span title={x.status}>{shortStatus(x)}</span></span>
             {c.state?.controls?.docker && <button className="endbtn ctl" aria-label={`Start, stop or restart ${x.name}`} onClick={() => c.onContainer(x.name)}><IconMore /></button>}
           </span>
         </div>
@@ -263,7 +264,7 @@ const EMPTY: Record<string, [label: string, message: string]> = {
 for (const [key, [label, message]] of Object.entries(EMPTY)) {
   const draw = REGISTRY[key];
   if (!draw) continue;
-  REGISTRY[key] = (c, cls, o) => draw(c, cls, o) ?? (c.state ? <Tile label={label} className={cls}><div className="dim empty-note">{message}</div></Tile> : null);
+  REGISTRY[key] = (c, cls, o) => draw(c, cls, o) ?? (c.state ? <Tile label={label} className={cls}><div className="dim empty-note">{/Turn /.test(message) ? <><span className="long">{message}</span><span className="off" aria-hidden="true">Off</span></> : message}</div></Tile> : null);
 }
 
 const tileBucketW = (v: number) => ['xxs', 'xs', 's', 'm', 'l', 'xl'][[100, 150, 230, 360, 560].filter((n) => v >= n).length]!;
